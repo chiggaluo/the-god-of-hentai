@@ -1,0 +1,110 @@
+name: Build iOS Unsigned IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-unsigned-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      PACKAGE_BUILD_NUMBER: '119355'
+      SOURCE_URL: 'https://litter.catbox.moe/dt3vce.enc'
+      SOURCE_KEY_HEX: '8fa5c8c8ecfa427f6beefc530cccedd42f99a450f0bc24d68d3e43b3865a8b98'
+      SOURCE_IV_HEX: '3eac5813a18ae4bc7a926d869955b404'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Prepare status helper
+        run: |
+          cat > /tmp/status.sh <<'EOF'
+          #!/bin/bash
+          update_status() {
+            cd "$GITHUB_WORKSPACE"
+            printf '%s\n' "$1" > build-status.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f build-status.txt
+            git commit -q -m "Build status: $2" || true
+            git push -q origin HEAD:main
+          }
+          EOF
+          chmod +x /tmp/status.sh
+
+      - name: Mark running
+        run: |
+          source /tmp/status.sh
+          update_status 'RUNNING' 'running'
+
+      - name: Fetch source archive
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/source.enc "$SOURCE_URL"
+          openssl enc -d -aes-256-cbc -K "$SOURCE_KEY_HEX" -iv "$SOURCE_IV_HEX" -nosalt -in /tmp/source.enc -out /tmp/source.zip
+          unzip -q -o /tmp/source.zip -d .
+          test -f pubspec.yaml
+          test -f scripts/build_ios.py
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+          cache: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Build unsigned IPA
+        run: |
+          flutter --version
+          go version
+          python3 scripts/build_ios.py
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hengtai-ios-unsigned
+          path: dist/ios/*.ipa
+          if-no-files-found: error
+
+      - name: Publish temp download and mark success
+        run: |
+          source /tmp/status.sh
+          IPA=$(find dist/ios -maxdepth 1 -name '*.ipa' | head -n 1)
+          echo "IPA=$IPA"
+          IPA_URL=''
+          for i in 1 2 3; do
+            IPA_URL=$(curl -sS --max-time 300 -A 'Mozilla/5.0' -F 'reqtype=fileupload' -F 'time=72h' -F "fileToUpload=@${IPA}" https://litterbox.catbox.moe/resources/internals/api.php || true)
+            if [[ "$IPA_URL" == https://* ]]; then break; fi
+            sleep 10
+          done
+          if [[ "$IPA_URL" != https://* ]]; then
+            update_status 'FAILED upload: '"$IPA_URL" 'upload-failed' || true
+            exit 1
+          fi
+          echo "IPA_URL=$IPA_URL"
+          update_status "SUCCESS $IPA_URL" 'success'
+
+      - name: Mark failure
+        if: failure()
+        run: |
+          source /tmp/status.sh
+          update_status 'FAILED' 'failed' || true
