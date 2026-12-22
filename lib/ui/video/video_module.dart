@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../hanime/hanime_module.dart';
-import '../../kiko/src/widgets/liquid_glass.dart';
+import '../irm/irmlab_view.dart';
 import '../jav/jav_api.dart';
 import '../jav/jav_page_cache.dart';
 import '../jav/jav_store.dart';
@@ -12,14 +12,14 @@ import '../jav/jav_widgets.dart';
 import '../jav/javdb_view.dart';
 import '../jav/javlib_view.dart';
 import '../jav/missav_web_bridge.dart';
-import '../shell/collapsible_left_rail.dart';
+import '../shell/floating_section_nav.dart';
 import '../western/dickdrainers_view.dart';
 import '../western/western_web.dart';
 
 /// 统一「视频」大板块。
 ///
-/// 左侧导航固定为：资讯 / 片源 / 我的喜爱，排布样式与音频板块一致。
-/// 资讯内包含 Dick Drainer、JAVDB、JAVLib；片源与我的喜爱复用 Hanime 模块。
+/// 顶部二级「资讯 / 片源 / 我的喜爱」导航以浮动胶囊形式显示在全局底部大胶囊
+/// 正上方；资讯内包含 Dick Drainer、IRMLAB、JAVDB、JAVLib，片源与我的喜爱复用 Hanime 模块。
 class VideoModule extends StatefulWidget {
   const VideoModule({super.key});
 
@@ -55,42 +55,31 @@ class _VideoModuleState extends State<VideoModule> {
 
   @override
   Widget build(BuildContext context) {
-    return CollapsibleLeftRail(
-      rail: KikoGlassSurface(
-        borderRadius: BorderRadius.circular(30),
-        padding: const EdgeInsets.symmetric(
-          vertical: 12,
-          horizontal: 8,
+    return FloatingSectionNav(
+      accent: const Color(0xFFFF8A7A),
+      items: [
+        FloatingSectionNavItem(
+          icon: Icons.article_outlined,
+          selectedIcon: Icons.article_rounded,
+          label: '资讯',
+          selected: _navIndex == 0,
+          onTap: () => _selectNav(0),
         ),
-        tintAlpha: 0.08,
-        borderAlpha: 0.30,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            _VideoRailItem(
-              icon: Icons.article_outlined,
-              selectedIcon: Icons.article_rounded,
-              label: '资讯',
-              selected: _navIndex == 0,
-              onTap: () => _selectNav(0),
-            ),
-            _VideoRailItem(
-              icon: Icons.video_library_outlined,
-              selectedIcon: Icons.video_library_rounded,
-              label: '片源',
-              selected: _navIndex == 1,
-              onTap: () => _selectNav(1),
-            ),
-            _VideoRailItem(
-              icon: Icons.favorite_border_rounded,
-              selectedIcon: Icons.favorite_rounded,
-              label: '我的喜爱',
-              selected: _navIndex == 2,
-              onTap: () => _selectNav(2),
-            ),
-          ],
+        FloatingSectionNavItem(
+          icon: Icons.video_library_outlined,
+          selectedIcon: Icons.video_library_rounded,
+          label: '片源',
+          selected: _navIndex == 1,
+          onTap: () => _selectNav(1),
         ),
-      ),
+        FloatingSectionNavItem(
+          icon: Icons.favorite_border_rounded,
+          selectedIcon: Icons.favorite_rounded,
+          label: '我的喜爱',
+          selected: _navIndex == 2,
+          onTap: () => _selectNav(2),
+        ),
+      ],
       child: PageStorage(
         bucket: _bucket,
         child: IndexedStack(
@@ -106,93 +95,6 @@ class _VideoModuleState extends State<VideoModule> {
             else
               const SizedBox.shrink(),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _VideoRailItem extends StatelessWidget {
-  const _VideoRailItem({
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  static const _accent = Color(0xFFFF8A7A);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          color: selected
-              ? Colors.white.withValues(alpha: 0.15)
-              : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? Colors.white.withValues(alpha: 0.30)
-                : Colors.transparent,
-            width: 0.8,
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: _accent.withValues(alpha: 0.18),
-                    blurRadius: 16,
-                    spreadRadius: -4,
-                  ),
-                ]
-              : null,
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(22),
-            onTap: onTap,
-            child: SizedBox(
-              height: 64,
-              width: 62,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    selected ? selectedIcon : icon,
-                    size: 22,
-                    color: selected
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.66),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0.62),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -289,11 +191,8 @@ class _VideoInfoViewState extends State<_VideoInfoView> {
       icon: Icons.public_rounded,
       accent: Color(0xFF6CB8FF),
     ),
-    (
-      label: 'JAVDB',
-      icon: Icons.storage_rounded,
-      accent: Color(0xFFFFB454),
-    ),
+    (label: 'IRMLAB', icon: Icons.science_rounded, accent: Color(0xFFFF8AA8)),
+    (label: 'JAVDB', icon: Icons.storage_rounded, accent: Color(0xFFFFB454)),
     (
       label: 'JAVLib',
       icon: Icons.library_books_rounded,
@@ -344,10 +243,14 @@ class _VideoInfoViewState extends State<_VideoInfoView> {
               else
                 const SizedBox.shrink(),
               if (_visited.contains(1))
-                const JavDbView(key: PageStorageKey('video-javdb'))
+                const IrmlabView(key: PageStorageKey('video-irm'))
               else
                 const SizedBox.shrink(),
               if (_visited.contains(2))
+                const JavDbView(key: PageStorageKey('video-javdb'))
+              else
+                const SizedBox.shrink(),
+              if (_visited.contains(3))
                 const JavLibView(key: PageStorageKey('video-javlib'))
               else
                 const SizedBox.shrink(),

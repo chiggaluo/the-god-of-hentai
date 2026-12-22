@@ -8,6 +8,7 @@ import '../models/dlsite_work.dart';
 import '../providers/dlsite_provider.dart';
 import '../providers/dlsite_saved_provider.dart';
 import '../providers/dlsite_source_search_provider.dart';
+import '../providers/work_card_display_provider.dart';
 import '../widgets/dlsite_image_gallery.dart';
 import '../widgets/entity_favorite_sheet.dart';
 import 'dlsite_detail_screen.dart';
@@ -34,6 +35,9 @@ class DlsiteSavedScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final saved = ref.watch(dlsiteSavedWorksProvider);
+    final gridColumns = ref.watch(
+      workCardDisplayProvider.select((settings) => settings.gridColumns),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -92,7 +96,7 @@ class DlsiteSavedScreen extends ConsumerWidget {
               )
             : LayoutBuilder(
                 builder: (context, constraints) {
-                  const crossCount = 4;
+                  final crossCount = gridColumns;
                   const spacing = 8.0;
                   const horizontal = 12.0;
                   final width =

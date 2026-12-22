@@ -1,5 +1,29 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// 列表网格默认列数：手机端默认一行 2 个，桌面端保持一行 4 个。
+int defaultWorkCardGridColumns() {
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.iOS || TargetPlatform.android => 2,
+    _ => 4,
+  };
+}
+
+/// 解析持久化的列数设置。
+///
+/// 旧版本在手机端也把默认值 4 写进过本地配置；如果没有明确点过列数选项，
+/// 移动端直接沿用新默认值 2；其它已保存的列数（例如用户手动选过的 3/5）
+/// 仍然保留。
+int resolveWorkCardGridColumns({int? savedColumns, bool customized = false}) {
+  final fallback = defaultWorkCardGridColumns();
+  if (savedColumns == null) return fallback;
+  if (customized || savedColumns != 4 || fallback == 4) {
+    return savedColumns.clamp(2, 6);
+  }
+  return fallback;
+}
 
 enum WorkCardSize {
   normal('normal', 0),
@@ -11,10 +35,7 @@ enum WorkCardSize {
   final String value;
   final int columnReduction;
 
-  int applyToCrossAxisCount(
-    int crossAxisCount, {
-    int minCrossAxisCount = 1,
-  }) {
+  int applyToCrossAxisCount(int crossAxisCount, {int minCrossAxisCount = 1}) {
     final minCount = minCrossAxisCount.clamp(1, crossAxisCount).toInt();
     return (crossAxisCount - columnReduction)
         .clamp(minCount, crossAxisCount)
@@ -61,6 +82,7 @@ class WorkCardDisplaySettings {
   final bool showAgeRating;
   final WorkCardSize cardSize;
   final WorkCardFontScale fontScale;
+
   /// 音声主页 / 搜索 / 我的 页面的网格列数。
   final int gridColumns;
 
@@ -106,10 +128,7 @@ class WorkCardDisplaySettings {
     );
   }
 
-  int applyCardSize(
-    int crossAxisCount, {
-    int minCrossAxisCount = 1,
-  }) {
+  int applyCardSize(int crossAxisCount, {int minCrossAxisCount = 1}) {
     return cardSize.applyToCrossAxisCount(
       crossAxisCount,
       minCrossAxisCount: minCrossAxisCount,
@@ -135,10 +154,16 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
   static const String keyCardSize = '${_keyPrefix}card_size';
   static const String keyFontScale = '${_keyPrefix}font_scale';
   static const String keyGridColumns = '${_keyPrefix}grid_columns';
+  static const String keyGridColumnsCustomized =
+      '${_keyPrefix}grid_columns_customized';
 
   final Set<String> _dirtyKeys = {};
+  bool _gridColumnsCustomized = false;
 
-  WorkCardDisplayNotifier() : super(const WorkCardDisplaySettings()) {
+  WorkCardDisplayNotifier()
+    : super(
+        WorkCardDisplaySettings(gridColumns: defaultWorkCardGridColumns()),
+      ) {
     _loadSettings();
   }
 
@@ -147,6 +172,11 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
 
+      final savedColumns = prefs.getInt(keyGridColumns);
+      final loadedCustomized = prefs.getBool(keyGridColumnsCustomized) ?? false;
+      if (!_dirtyKeys.contains(keyGridColumnsCustomized)) {
+        _gridColumnsCustomized = loadedCustomized;
+      }
       final loadedSettings = WorkCardDisplaySettings(
         showRating: prefs.getBool(_keyRating) ?? true,
         showPrice: prefs.getBool(_keyPrice) ?? true,
@@ -158,7 +188,10 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
         showAgeRating: prefs.getBool(keyAgeRating) ?? false,
         cardSize: WorkCardSize.fromValue(prefs.getString(keyCardSize)),
         fontScale: WorkCardFontScale.fromValue(prefs.getString(keyFontScale)),
-        gridColumns: (prefs.getInt(keyGridColumns) ?? 4).clamp(2, 6),
+        gridColumns: resolveWorkCardGridColumns(
+          savedColumns: savedColumns,
+          customized: loadedCustomized,
+        ),
       );
 
       if (_dirtyKeys.isEmpty) {
@@ -170,19 +203,24 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
         showRating: _dirtyKeys.contains(_keyRating) ? state.showRating : null,
         showPrice: _dirtyKeys.contains(_keyPrice) ? state.showPrice : null,
         showSales: _dirtyKeys.contains(_keySales) ? state.showSales : null,
-        showReleaseDate:
-            _dirtyKeys.contains(_keyReleaseDate) ? state.showReleaseDate : null,
+        showReleaseDate: _dirtyKeys.contains(_keyReleaseDate)
+            ? state.showReleaseDate
+            : null,
         showCircle: _dirtyKeys.contains(_keyCircle) ? state.showCircle : null,
-        showDuration:
-            _dirtyKeys.contains(_keyDuration) ? state.showDuration : null,
-        showSubtitleTag:
-            _dirtyKeys.contains(_keySubtitleTag) ? state.showSubtitleTag : null,
-        showAgeRating:
-            _dirtyKeys.contains(keyAgeRating) ? state.showAgeRating : null,
+        showDuration: _dirtyKeys.contains(_keyDuration)
+            ? state.showDuration
+            : null,
+        showSubtitleTag: _dirtyKeys.contains(_keySubtitleTag)
+            ? state.showSubtitleTag
+            : null,
+        showAgeRating: _dirtyKeys.contains(keyAgeRating)
+            ? state.showAgeRating
+            : null,
         cardSize: _dirtyKeys.contains(keyCardSize) ? state.cardSize : null,
         fontScale: _dirtyKeys.contains(keyFontScale) ? state.fontScale : null,
-        gridColumns:
-            _dirtyKeys.contains(keyGridColumns) ? state.gridColumns : null,
+        gridColumns: _dirtyKeys.contains(keyGridColumns)
+            ? state.gridColumns
+            : null,
       );
       _dirtyKeys.clear();
     } catch (e) {
@@ -204,18 +242,12 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
   }
 
   Future<void> togglePrice() async {
-    _applyLocalChange(
-      state.copyWith(showPrice: !state.showPrice),
-      _keyPrice,
-    );
+    _applyLocalChange(state.copyWith(showPrice: !state.showPrice), _keyPrice);
     await _saveSettings();
   }
 
   Future<void> toggleSales() async {
-    _applyLocalChange(
-      state.copyWith(showSales: !state.showSales),
-      _keySales,
-    );
+    _applyLocalChange(state.copyWith(showSales: !state.showSales), _keySales);
     await _saveSettings();
   }
 
@@ -271,11 +303,14 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
 
   Future<void> updateGridColumns(int columns) async {
     final next = columns.clamp(2, 6);
+    _gridColumnsCustomized = true;
+    _dirtyKeys.add(keyGridColumnsCustomized);
     _applyLocalChange(state.copyWith(gridColumns: next), keyGridColumns);
     await _saveSettings();
   }
 
   Future<void> resetToDefault() async {
+    _gridColumnsCustomized = false;
     _dirtyKeys.addAll({
       _keyRating,
       _keyPrice,
@@ -288,8 +323,9 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
       keyCardSize,
       keyFontScale,
       keyGridColumns,
+      keyGridColumnsCustomized,
     });
-    state = const WorkCardDisplaySettings();
+    state = WorkCardDisplaySettings(gridColumns: defaultWorkCardGridColumns());
     await _saveSettings();
   }
 
@@ -307,6 +343,7 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
       await prefs.setString(keyCardSize, state.cardSize.value);
       await prefs.setString(keyFontScale, state.fontScale.value);
       await prefs.setInt(keyGridColumns, state.gridColumns);
+      await prefs.setBool(keyGridColumnsCustomized, _gridColumnsCustomized);
     } catch (e) {
       // 保存失败时静默处理
     }
@@ -315,5 +352,5 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
 
 final workCardDisplayProvider =
     StateNotifierProvider<WorkCardDisplayNotifier, WorkCardDisplaySettings>(
-  (ref) => WorkCardDisplayNotifier(),
-);
+      (ref) => WorkCardDisplayNotifier(),
+    );

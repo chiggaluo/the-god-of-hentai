@@ -8,6 +8,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../app_device.dart';
 import '../../kiko/src/providers/settings_provider.dart';
 import '../../kiko/src/services/translation_service.dart';
 import '../unified/unified_chrome.dart';
@@ -48,7 +49,12 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   int _totalPages = 1;
   double _progress = 0;
   Timer? _saveTimer;
+  Timer? _batteryTimer;
+  ({int level, bool charging})? _battery;
+  bool _batteryLoading = false;
   bool _showTranslationBusy = false;
+
+  static const double _statusStripHeight = 28;
 
   // EPUB 内嵌音频：由 WebView 内的 HTML5 Audio 直接播放（与 Readest 一致），
   // 手动点按卡片后才播放，不自动播放；Flutter 侧只负责同步全局倍速。
@@ -65,11 +71,32 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       }),
     );
     _prepare();
+    unawaited(_pollBattery());
+    _batteryTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(_pollBattery()),
+    );
+  }
+
+  Future<void> _pollBattery() async {
+    if (_batteryLoading) return;
+    _batteryLoading = true;
+    try {
+      final battery = await AppDevice.battery();
+      if (!mounted || battery == null) return;
+      if (_battery?.level != battery.level ||
+          _battery?.charging != battery.charging) {
+        setState(() => _battery = battery);
+      }
+    } finally {
+      _batteryLoading = false;
+    }
   }
 
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _batteryTimer?.cancel();
     EpubAudioSettings.speed.removeListener(_applyAudioSpeed);
     super.dispose();
   }
@@ -682,12 +709,41 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     );
     final settings = ref.watch(novelReaderSettingsProvider);
     final bg = _parseHex(settings.backgroundColor) ?? const Color(0xFFCCE8CF);
+    final fg = _parseHex(settings.textColor) ?? const Color(0xFF203126);
+    final readerVisible = !_preparing && _error == null && _htmlPath != null;
+    final safeBottom = MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
       backgroundColor: bg,
       body: Stack(
         children: [
           Positioned.fill(child: _buildReaderBody()),
+          // 右缘常驻进度条：平时为细竖条，点按展开后拖动定位。
+          if (readerVisible)
+            Positioned(
+              top: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                left: false,
+                bottom: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    top: 18,
+                    bottom: _statusStripHeight + safeBottom + 10,
+                  ),
+                  child: _ReaderEdgeProgress(
+                    key: const ValueKey('novel-edge-progress'),
+                    progress: _progress,
+                    foreground: fg,
+                    background: bg,
+                    onChanged: _seekProgress,
+                  ),
+                ),
+              ),
+            ),
+          // 屏幕最下方常驻横条：电量、页数、阅读百分比。
+          if (readerVisible) _buildStatusStrip(bg, fg, safeBottom),
           Positioned(
             left: 0,
             right: 0,
@@ -709,7 +765,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: readerVisible
+                ? safeBottom + _statusStripHeight + 8
+                : 0,
             child: IgnorePointer(
               ignoring: !_chromeVisible,
               child: AnimatedSlide(
@@ -719,12 +777,98 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                 child: AnimatedOpacity(
                   opacity: _chromeVisible ? 1 : 0,
                   duration: const Duration(milliseconds: 160),
-                  child: _buildBottomBar(book, settings),
+                  child: SafeArea(
+                    top: false,
+                    bottom: !readerVisible,
+                    child: _buildBottomBar(book, settings),
+                  ),
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStatusStrip(Color bg, Color fg, double safeBottom) {
+    final percent = (_progress.clamp(0.0, 1.0) * 100).round();
+    final subtle = fg.withValues(alpha: 0.74);
+    final battery = _battery;
+    final numbersStyle = TextStyle(
+      color: subtle,
+      fontSize: 11.5,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: Container(
+        decoration: BoxDecoration(
+          color: bg.withValues(alpha: 0.92),
+          border: Border(
+            top: BorderSide(color: fg.withValues(alpha: 0.10), width: 0.6),
+          ),
+        ),
+        padding: EdgeInsets.only(bottom: safeBottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 2,
+              child: LayoutBuilder(
+                builder: (context, constraints) => Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(color: fg.withValues(alpha: 0.06)),
+                    ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width:
+                          constraints.maxWidth *
+                          _progress.clamp(0.0, 1.0).toDouble(),
+                      child: ColoredBox(color: fg.withValues(alpha: 0.36)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 26,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (battery != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _ReaderBatteryBadge(
+                          battery: battery,
+                          color: subtle,
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.center,
+                      child: Text(
+                        '第 $_currentPage / $_totalPages 页',
+                        style: numbersStyle,
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text('$percent%', style: numbersStyle),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -906,79 +1050,104 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   }
 
   Widget _buildBottomBar(NovelBook book, NovelReaderSettings settings) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(18, 12, 12, 10),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.42),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '第 $_currentPage / $_totalPages 页',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.42),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
                         ),
-                        const SizedBox(height: 5),
-                        Text(
-                          book.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white60,
-                            fontSize: 11.5,
-                          ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        settings.translationEnabled
+                            ? '自动翻译已开启（只翻译外文行，跳过中文行）'
+                            : '点击正文可隐藏 / 显示上下界面',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: settings.translationEnabled
+                              ? const Color(0xFF7CFFB2)
+                              : Colors.white54,
+                          fontSize: 10.5,
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          settings.translationEnabled
-                              ? '自动翻译已开启（只翻译外文行，跳过中文行）'
-                              : '点击正文可隐藏 / 显示上下界面',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: settings.translationEnabled
-                                ? const Color(0xFF7CFFB2)
-                                : Colors.white38,
-                            fontSize: 10.5,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 30,
-                    height: 126,
-                    child: _AppleBooksVerticalProgress(
-                      progress: _progress,
-                      onChanged: _seekProgress,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 底部状态条左侧的电量标识。
+class _ReaderBatteryBadge extends StatelessWidget {
+  const _ReaderBatteryBadge({required this.battery, required this.color});
+
+  final ({int level, bool charging}) battery;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    const levels = [
+      Icons.battery_0_bar_rounded,
+      Icons.battery_1_bar_rounded,
+      Icons.battery_2_bar_rounded,
+      Icons.battery_3_bar_rounded,
+      Icons.battery_4_bar_rounded,
+      Icons.battery_5_bar_rounded,
+      Icons.battery_6_bar_rounded,
+      Icons.battery_full_rounded,
+    ];
+    final level = battery.level.clamp(0, 100);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          battery.charging
+              ? Icons.battery_charging_full_rounded
+              : levels[(level * 7 / 100).round()],
+          size: 15,
+          color: color,
+        ),
+        const SizedBox(width: 2),
+        Text(
+          '$level%',
+          style: TextStyle(
+            color: color,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [ui.FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1079,95 +1248,257 @@ class _SheetActionChip extends StatelessWidget {
   }
 }
 
-/// 类似 Apple Books 的竖向阅读进度条，支持点击和上下拖动。
-class _AppleBooksVerticalProgress extends StatelessWidget {
-  const _AppleBooksVerticalProgress({
+/// 常驻阅读屏右缘的竖向进度条。
+///
+/// 平时是靠近屏幕边缘的细竖条，只展示当前阅读位置；
+/// 点按后展开成更宽的“完全体”胶囊形态，方便上下拖动定位，
+/// 停止操作几秒后自动收回，不遮挡正文阅读。
+class _ReaderEdgeProgress extends StatefulWidget {
+  const _ReaderEdgeProgress({
+    super.key,
     required this.progress,
+    required this.foreground,
+    required this.background,
     required this.onChanged,
   });
 
   final double progress;
+  final Color foreground;
+  final Color background;
   final ValueChanged<double> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final height = constraints.maxHeight;
-        void update(Offset local) {
-          final ratio = (local.dy / height).clamp(0.0, 1.0);
-          onChanged(ratio);
-        }
+  State<_ReaderEdgeProgress> createState() => _ReaderEdgeProgressState();
+}
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => update(d.localPosition),
-          onVerticalDragUpdate: (d) => update(d.localPosition),
-          child: CustomPaint(
-            painter: _VerticalProgressPainter(progress),
-            size: Size(constraints.maxWidth, height),
-          ),
-        );
-      },
+class _ReaderEdgeProgressState extends State<_ReaderEdgeProgress> {
+  static const double _collapsedWidth = 24;
+  static const double _expandedWidth = 50;
+  static const double _verticalInset = 12;
+
+  bool _expanded = false;
+  bool _dragging = false;
+  double? _dragProgress;
+  Timer? _collapseTimer;
+
+  double get _shownProgress {
+    final base = _dragging && _dragProgress != null
+        ? _dragProgress!
+        : widget.progress;
+    return base.clamp(0.0, 1.0).toDouble();
+  }
+
+  @override
+  void dispose() {
+    _collapseTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleCollapse([Duration delay = const Duration(seconds: 3)]) {
+    _collapseTimer?.cancel();
+    _collapseTimer = Timer(delay, () {
+      if (!mounted || _dragging) return;
+      setState(() {
+        _expanded = false;
+        _dragProgress = null;
+      });
+    });
+  }
+
+  void _expand() {
+    if (_expanded) return;
+    setState(() => _expanded = true);
+    _scheduleCollapse(const Duration(seconds: 5));
+  }
+
+  void _seek(Offset local, double height) {
+    final usable = height - _verticalInset * 2;
+    if (usable <= 0) return;
+    final ratio = ((local.dy - _verticalInset) / usable).clamp(0.0, 1.0);
+    setState(() => _dragProgress = ratio);
+    widget.onChanged(ratio);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '阅读进度',
+      value: '${(_shownProgress * 100).round()}%',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final height = constraints.maxHeight;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (details) {
+              _collapseTimer?.cancel();
+              if (!_expanded) {
+                _expand();
+                return;
+              }
+              _seek(details.localPosition, height);
+              _scheduleCollapse(const Duration(milliseconds: 1400));
+            },
+            onVerticalDragStart: (details) {
+              _collapseTimer?.cancel();
+              if (!_expanded) setState(() => _expanded = true);
+              setState(() => _dragging = true);
+              _seek(details.localPosition, height);
+            },
+            onVerticalDragUpdate: (details) {
+              _seek(details.localPosition, height);
+            },
+            onVerticalDragEnd: (_) {
+              setState(() {
+                _dragging = false;
+                _dragProgress = null;
+              });
+              _scheduleCollapse(const Duration(milliseconds: 2200));
+            },
+            onVerticalDragCancel: () {
+              setState(() {
+                _dragging = false;
+                _dragProgress = null;
+              });
+              _scheduleCollapse(const Duration(milliseconds: 1600));
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              width: _expanded ? _expandedWidth : _collapsedWidth,
+              child: CustomPaint(
+                painter: _EdgeProgressPainter(
+                  progress: _shownProgress,
+                  foreground: widget.foreground,
+                  background: widget.background,
+                  expanded: _expanded,
+                  dragging: _dragging,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
 
-class _VerticalProgressPainter extends CustomPainter {
-  _VerticalProgressPainter(this.progress);
+class _EdgeProgressPainter extends CustomPainter {
+  _EdgeProgressPainter({
+    required this.progress,
+    required this.foreground,
+    required this.background,
+    required this.expanded,
+    required this.dragging,
+  });
+
   final double progress;
+  final Color foreground;
+  final Color background;
+  final bool expanded;
+  final bool dragging;
+
+  static const double _inset = 12;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final fg = foreground;
+    final value = progress.clamp(0.0, 1.0).toDouble();
     final cx = size.width / 2;
-    final top = 8.0;
-    final bottom = size.height - 8;
-    final trackRect = RRect.fromRectAndRadius(
-      Rect.fromLTRB(cx - 2, top, cx + 2, bottom),
-      const Radius.circular(2),
-    );
-    canvas.drawRRect(
-      trackRect,
-      Paint()..color = Colors.white.withValues(alpha: 0.22),
-    );
+    final top = _inset;
+    final bottom = size.height - _inset;
+    if (bottom <= top) return;
 
-    // 刻度线，模拟书页分段
-    final tickPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.22)
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 10; i++) {
-      final y = top + (bottom - top) * (i / 10);
-      canvas.drawLine(Offset(cx - 7, y), Offset(cx - 4, y), tickPaint);
+    if (expanded) {
+      final pillRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 0, size.width - 8, size.height),
+        const Radius.circular(22),
+      );
+      canvas.drawRRect(
+        pillRect.shift(const Offset(-1, 0)),
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.14)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+      final pillColor = Color.alphaBlend(
+        fg.withValues(alpha: 0.06),
+        background.withValues(alpha: 0.94),
+      );
+      canvas.drawRRect(pillRect, Paint()..color = pillColor);
+      canvas.drawRRect(
+        pillRect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = fg.withValues(alpha: 0.16),
+      );
+
+      // 展开时显示少量刻度，方便定位长书中的大致位置。
+      final tickPaint = Paint()
+        ..color = fg.withValues(alpha: 0.17)
+        ..strokeWidth = 1;
+      for (var i = 0; i <= 10; i++) {
+        final y = top + (bottom - top) * (i / 10);
+        final half = i % 5 == 0 ? 7.0 : 4.5;
+        canvas.drawLine(Offset(cx - half, y), Offset(cx + half, y), tickPaint);
+      }
     }
 
-    final value = progress.clamp(0.0, 1.0);
-    final thumbY = top + (bottom - top) * value;
+    final trackWidth = expanded ? 8.0 : 3.6;
+    final radius = trackWidth / 2;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTRB(cx - 2, top, cx + 2, thumbY.clamp(top, bottom)),
-        const Radius.circular(2),
+        Rect.fromLTRB(cx - radius, top, cx + radius, bottom),
+        Radius.circular(radius),
       ),
-      Paint()..color = Colors.white.withValues(alpha: 0.92),
+      Paint()..color = fg.withValues(alpha: expanded ? 0.16 : 0.18),
     );
 
+    final thumbY = top + (bottom - top) * value;
+    if (thumbY > top + 0.5) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(cx - radius, top, cx + radius, thumbY),
+          Radius.circular(radius),
+        ),
+        Paint()..color = fg.withValues(alpha: expanded ? 0.86 : 0.74),
+      );
+    }
+
+    final thumbRadius = expanded ? (dragging ? 8.5 : 7.5) : 4.2;
+    if (expanded) {
+      canvas.drawCircle(
+        Offset(cx, thumbY),
+        thumbRadius + 4,
+        Paint()..color = fg.withValues(alpha: dragging ? 0.20 : 0.12),
+      );
+      canvas.drawCircle(
+        Offset(cx, thumbY),
+        thumbRadius + 2,
+        Paint()..color = background.withValues(alpha: 0.95),
+      );
+    }
     canvas.drawCircle(
       Offset(cx, thumbY),
-      7,
-      Paint()..color = const Color(0xFFFFD54F),
+      thumbRadius,
+      Paint()..color = fg.withValues(alpha: expanded ? 0.95 : 0.84),
     );
-    canvas.drawCircle(
-      Offset(cx, thumbY),
-      7,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = Colors.black.withValues(alpha: 0.35),
-    );
+    if (expanded) {
+      canvas.drawCircle(
+        Offset(cx, thumbY),
+        thumbRadius * 0.34,
+        Paint()..color = background.withValues(alpha: 0.92),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _VerticalProgressPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _EdgeProgressPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.foreground != foreground ||
+      oldDelegate.background != background ||
+      oldDelegate.expanded != expanded ||
+      oldDelegate.dragging != dragging;
 }
 
 class _ReaderSettingsSheet extends ConsumerStatefulWidget {
@@ -1542,7 +1873,7 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                         ),
                         SizedBox(height: 3),
                         Text(
-                          '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex），失败自动回退 Google 2、有道、Microsoft。',
+                          '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex），所选引擎失败时自动回退其余可用引擎。',
                           style: TextStyle(
                             color: Colors.white54,
                             fontSize: 11.5,

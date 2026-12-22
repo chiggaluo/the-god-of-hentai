@@ -28,10 +28,20 @@ class MiniPlayer extends ConsumerStatefulWidget {
   /// Playback and the Mini Player state remain active behind the modal route.
   final bool suppressLiquidGlassSurface;
 
+  /// 全局悬浮小播放器：左右滑动收起到屏幕边缘，供外层壳控制停靠与箭头。
+  final ValueChanged<DragStartDetails>? onDockDragStart;
+  final ValueChanged<DragUpdateDetails>? onDockDragUpdate;
+  final ValueChanged<DragEndDetails>? onDockDragEnd;
+  final VoidCallback? onDockDragCancel;
+
   const MiniPlayer({
     super.key,
     this.enableArtworkHero = true,
     this.suppressLiquidGlassSurface = false,
+    this.onDockDragStart,
+    this.onDockDragUpdate,
+    this.onDockDragEnd,
+    this.onDockDragCancel,
   });
 
   @override
@@ -161,42 +171,58 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                 builder: (layoutContext, constraints) {
                   final boxWidth = constraints.maxWidth;
                   final screenSize = MediaQuery.sizeOf(layoutContext);
+                  final dockSwipeEnabled =
+                      widget.onDockDragStart != null &&
+                      widget.onDockDragUpdate != null &&
+                      widget.onDockDragEnd != null;
+                  // 全局悬浮小播放器启用左右滑动收边后，桌面端也保留长按
+                  // 左右拖动调进度 / 上下移动位置，避免功能丢失。
+                  final useLongPressGesture =
+                      dockSwipeEnabled || !isDesktopPlatform;
                   return GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    // 桌面端：鼠标拖动方向自动区分——左右调进度，上下移动播放器。
-                    onHorizontalDragStart: isDesktopPlatform
+                    // 桌面端在没有停靠回调时保持原行为：左右调进度、上下移动。
+                    onHorizontalDragStart: dockSwipeEnabled
+                        ? widget.onDockDragStart
+                        : isDesktopPlatform
                         ? (details) =>
                               _updateDragAt(details.localPosition.dx, boxWidth)
                         : null,
-                    onHorizontalDragUpdate: isDesktopPlatform
+                    onHorizontalDragUpdate: dockSwipeEnabled
+                        ? widget.onDockDragUpdate
+                        : isDesktopPlatform
                         ? (details) =>
                               _updateDragAt(details.localPosition.dx, boxWidth)
                         : null,
-                    onHorizontalDragEnd: isDesktopPlatform
+                    onHorizontalDragEnd: dockSwipeEnabled
+                        ? widget.onDockDragEnd
+                        : isDesktopPlatform
                         ? (_) => _finishDrag()
                         : null,
-                    onHorizontalDragCancel: isDesktopPlatform
+                    onHorizontalDragCancel: dockSwipeEnabled
+                        ? widget.onDockDragCancel
+                        : isDesktopPlatform
                         ? _cancelDrag
                         : null,
                     onVerticalDragUpdate: isDesktopPlatform
                         ? (details) =>
                               _movePlayer(details.delta, screenSize, boxWidth)
                         : null,
-                    // 移动端：长按小播放器后，左右拖动调进度，上下拖动移动位置。
-                    onLongPressStart: !isDesktopPlatform
+                    // 长按小播放器后，左右拖动调进度，上下拖动移动位置。
+                    onLongPressStart: useLongPressGesture
                         ? (_) => _beginLongPress()
                         : null,
-                    onLongPressMoveUpdate: !isDesktopPlatform
+                    onLongPressMoveUpdate: useLongPressGesture
                         ? (details) => _handleLongPressMove(
                             details,
                             boxWidth,
                             screenSize,
                           )
                         : null,
-                    onLongPressEnd: !isDesktopPlatform
+                    onLongPressEnd: useLongPressGesture
                         ? (_) => _finishDrag()
                         : null,
-                    onLongPressCancel: !isDesktopPlatform ? _cancelDrag : null,
+                    onLongPressCancel: useLongPressGesture ? _cancelDrag : null,
                     child: Column(
                       children: [
                         // Lyric display / drag time preview

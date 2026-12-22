@@ -7,6 +7,7 @@ import '../services/jasmr_api_service.dart';
 import '../services/jasmr_session.dart';
 import '../screens/jasmr_verify_screen.dart';
 import '../../l10n/app_localizations.dart';
+import '../../../ui/shell/floating_section_nav.dart';
 import 'jasmr_work_card.dart';
 
 /// Japanese ASMR 列表视图：下拉刷新、触底加载更多，以及加载/错误/空状态。
@@ -81,8 +82,10 @@ class JasmrWorksListView extends ConsumerWidget {
             const spacing = 8.0;
             final resolvedPadding = padding.resolve(Directionality.of(context));
             final availableWidth =
-                (constraints.maxWidth - resolvedPadding.horizontal)
-                    .clamp(0.0, double.infinity);
+                (constraints.maxWidth - resolvedPadding.horizontal).clamp(
+                  0.0,
+                  double.infinity,
+                );
             final tileWidth =
                 ((availableWidth - spacing * (gridColumns - 1)) / gridColumns)
                     .clamp(72.0, 420.0)
@@ -95,13 +98,12 @@ class JasmrWorksListView extends ConsumerWidget {
                 SliverPadding(
                   padding: resolvedPadding,
                   sliver: SliverGrid(
-                    gridDelegate:
-                        SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: gridColumns,
-                          crossAxisSpacing: spacing,
-                          mainAxisSpacing: spacing,
-                          mainAxisExtent: tileExtent,
-                        ),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: gridColumns,
+                      crossAxisSpacing: spacing,
+                      mainAxisSpacing: spacing,
+                      mainAxisExtent: tileExtent,
+                    ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) => JasmrWorkCard(
                         key: ValueKey(works[index].id),
@@ -117,7 +119,10 @@ class JasmrWorksListView extends ConsumerWidget {
                     padding: EdgeInsets.only(
                       left: resolvedPadding.left,
                       right: resolvedPadding.right,
-                      bottom: resolvedPadding.bottom + 12,
+                      bottom: floatingSectionBottomInset(
+                        context,
+                        minimum: resolvedPadding.bottom + 12,
+                      ),
                     ),
                     child: _buildFooter(context, theme, s),
                   ),

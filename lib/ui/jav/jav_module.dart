@@ -46,6 +46,7 @@ class _JavModuleState extends State<JavModule> {
 
   @override
   Widget build(BuildContext context) {
+    final javDbColumns = javDbDefaultGridColumns(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -77,7 +78,7 @@ class _JavModuleState extends State<JavModule> {
               ),
               const SizedBox(width: 8),
               Text(
-                '每行 3 封面 · 统一内置播放器',
+                'JavDB $javDbColumns 列 · JavLib 3 列',
                 style: TextStyle(
                   fontSize: 11,
                   color: Colors.white.withValues(alpha: 0.4),

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../kiko/src/widgets/liquid_glass.dart';
-import '../ui/shell/collapsible_left_rail.dart';
+import '../ui/shell/floating_section_nav.dart';
 import 'manga_desktop.dart';
 import 'manga_detail_screen.dart';
 import 'manga_favorite_sync.dart';
@@ -14,10 +14,9 @@ import 'manga_quick_search.dart';
 import 'manga_store.dart';
 import 'manga_widgets.dart';
 
-/// 漫画板块：沿用音声板块的左侧玻璃导航结构，导航项来自原版 JHenTai
-/// 左侧抽屉中保留的六项——主页、搜索、收藏、关注、历史、随机抽。
-/// 桌面宽屏采用主从分栏：左侧画廊流/搜索，右侧当前画廊详情；
-/// 手机/窄屏保持点击进入全屏详情。右侧往左滑可打开快速搜索抽屉。
+/// 漫画板块：主页、搜索、收藏、关注、历史、随机抽、快搜组成浮动子导航胶囊，
+/// 固定在全局底部大胶囊正上方。桌面宽屏采用主从分栏：左侧画廊流/搜索，
+/// 右侧当前画廊详情；手机/窄屏保持点击进入全屏详情。右往左滑可打开快速搜索抽屉。
 class MangaModule extends StatefulWidget {
   const MangaModule({super.key});
 
@@ -72,12 +71,19 @@ class _MangaModuleState extends State<MangaModule> {
               .clamp(0.30, 0.70);
         });
       }
-      final hasInitialEnv = Platform.environment['MANGA_INITIAL_SECTION'] != null;
+      final hasInitialEnv =
+          Platform.environment['MANGA_INITIAL_SECTION'] != null;
       if (!hasInitialEnv && snap.resumeBrowsingPosition) {
         final session = await JhentaiStore.instance.loadBrowsingSession();
-        final savedSection = (session['section'] is num) ? (session['section'] as num).toInt().clamp(0, 5) : 0;
-        final savedOffset = (session['offset'] is num) ? (session['offset'] as num).toDouble() : 0.0;
-        if (mounted && session.isNotEmpty && (savedSection != 0 || savedOffset > 0)) {
+        final savedSection = (session['section'] is num)
+            ? (session['section'] as num).toInt().clamp(0, 5)
+            : 0;
+        final savedOffset = (session['offset'] is num)
+            ? (session['offset'] as num).toDouble()
+            : 0.0;
+        if (mounted &&
+            session.isNotEmpty &&
+            (savedSection != 0 || savedOffset > 0)) {
           final names = ['主页', '搜索', '收藏', '关注', '历史', '随机抽'];
           final title = (session['title'] ?? '').toString();
           final choice = await showDialog<bool>(
@@ -204,15 +210,79 @@ class _MangaModuleState extends State<MangaModule> {
       child: IndexedStack(
         index: _index,
         children: [
-          _visited.contains(0) ? MangaHomePage(resumeSavedOffset: _resumeHomeOffset) : const SizedBox.shrink(),
-          _visited.contains(1) ? MangaSearchPage(request: _searchRequest) : const SizedBox.shrink(),
-          _visited.contains(2) ? const MangaFavoritePage() : const SizedBox.shrink(),
-          _visited.contains(3) ? const MangaWatchedPage() : const SizedBox.shrink(),
-          _visited.contains(4) ? const MangaHistoryPage() : const SizedBox.shrink(),
-          _visited.contains(5) ? const MangaRandomPage() : const SizedBox.shrink(),
+          _visited.contains(0)
+              ? MangaHomePage(resumeSavedOffset: _resumeHomeOffset)
+              : const SizedBox.shrink(),
+          _visited.contains(1)
+              ? MangaSearchPage(request: _searchRequest)
+              : const SizedBox.shrink(),
+          _visited.contains(2)
+              ? const MangaFavoritePage()
+              : const SizedBox.shrink(),
+          _visited.contains(3)
+              ? const MangaWatchedPage()
+              : const SizedBox.shrink(),
+          _visited.contains(4)
+              ? const MangaHistoryPage()
+              : const SizedBox.shrink(),
+          _visited.contains(5)
+              ? const MangaRandomPage()
+              : const SizedBox.shrink(),
         ],
       ),
     );
+
+    final navItems = <FloatingSectionNavItem>[
+      FloatingSectionNavItem(
+        icon: Icons.home_outlined,
+        selectedIcon: Icons.home_rounded,
+        label: '主页',
+        selected: _index == 0,
+        onTap: () => _select(0),
+      ),
+      FloatingSectionNavItem(
+        icon: Icons.search_rounded,
+        selectedIcon: Icons.search_rounded,
+        label: '搜索',
+        selected: _index == 1,
+        onTap: () => _select(1),
+      ),
+      FloatingSectionNavItem(
+        icon: Icons.favorite_border_rounded,
+        selectedIcon: Icons.favorite_rounded,
+        label: '收藏',
+        selected: _index == 2,
+        onTap: () => _select(2),
+      ),
+      FloatingSectionNavItem(
+        icon: Icons.visibility_outlined,
+        selectedIcon: Icons.visibility_rounded,
+        label: '关注',
+        selected: _index == 3,
+        onTap: () => _select(3),
+      ),
+      FloatingSectionNavItem(
+        icon: Icons.history_rounded,
+        selectedIcon: Icons.history_rounded,
+        label: '历史',
+        selected: _index == 4,
+        onTap: () => _select(4),
+      ),
+      FloatingSectionNavItem(
+        icon: Icons.casino_outlined,
+        selectedIcon: Icons.casino_rounded,
+        label: '随机抽',
+        selected: _index == 5,
+        onTap: () => _select(5),
+      ),
+      FloatingSectionNavItem(
+        icon: Icons.travel_explore_outlined,
+        selectedIcon: Icons.travel_explore_rounded,
+        label: '快搜',
+        selected: false,
+        onTap: _openQuickSearch,
+      ),
+    ];
 
     return Scaffold(
       key: _scaffoldKey,
@@ -233,10 +303,15 @@ class _MangaModuleState extends State<MangaModule> {
           if (!wide) {
             mainContent = pages;
           } else {
-            // 左侧固定导航栏占 14 + 82 + 10 = 106px，分栏比例按真实可用宽度计算，
-// 这样无论拉到哪里，右侧详情面板都至少保留约 380px。
-            final available = (constraints.maxWidth - 106).clamp(600.0, double.infinity);
-            final leftWidth = (available * _splitRatio).clamp(360.0, available - 380.0);
+            // 子导航已改为底部浮动胶囊，内容区域不再为左侧导航栏让出宽度。
+            final available = constraints.maxWidth.clamp(
+              600.0,
+              double.infinity,
+            );
+            final leftWidth = (available * _splitRatio).clamp(
+              360.0,
+              available - 380.0,
+            );
             final dividerActive = _splitHover || _splitDragging;
             mainContent = MangaDesktopScope(
               controller: _detailController,
@@ -267,21 +342,28 @@ class _MangaModuleState extends State<MangaModule> {
                           setState(() => _splitDragging = true);
                         },
                         onHorizontalDragUpdate: (d) {
-                          _setSplitRatio(_splitRatio + (d.primaryDelta ?? 0) / available);
+                          _setSplitRatio(
+                            _splitRatio + (d.primaryDelta ?? 0) / available,
+                          );
                         },
                         onHorizontalDragEnd: (_) {
                           setState(() => _splitDragging = false);
                           _persistSplitRatio();
                         },
                         onHorizontalDragCancel: () {
-                          if (_splitDragging) setState(() => _splitDragging = false);
+                          if (_splitDragging) {
+                            setState(() => _splitDragging = false);
+                          }
                         },
                         onLongPressStart: (_) {
                           _splitDragStartRatio = _splitRatio;
                           setState(() => _splitDragging = true);
                         },
                         onLongPressMoveUpdate: (d) {
-                          _setSplitRatio(_splitDragStartRatio + d.offsetFromOrigin.dx / available);
+                          _setSplitRatio(
+                            _splitDragStartRatio +
+                                d.offsetFromOrigin.dx / available,
+                          );
                         },
                         onLongPressEnd: (_) {
                           setState(() => _splitDragging = false);
@@ -303,7 +385,9 @@ class _MangaModuleState extends State<MangaModule> {
                                 boxShadow: dividerActive
                                     ? [
                                         BoxShadow(
-                                          color: mangaAccent.withValues(alpha: 0.55),
+                                          color: mangaAccent.withValues(
+                                            alpha: 0.55,
+                                          ),
                                           blurRadius: 14,
                                           spreadRadius: 1,
                                         ),
@@ -337,12 +421,17 @@ class _MangaModuleState extends State<MangaModule> {
                                     Icon(
                                       Icons.auto_stories_outlined,
                                       size: 54,
-                                      color: Colors.white.withValues(alpha: 0.22),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.22,
+                                      ),
                                     ),
                                     const SizedBox(height: 14),
                                     const Text(
                                       '选择一部作品查看详情',
-                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
@@ -351,7 +440,9 @@ class _MangaModuleState extends State<MangaModule> {
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         height: 1.55,
-                                        color: Colors.white.withValues(alpha: 0.50),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.50,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -360,7 +451,9 @@ class _MangaModuleState extends State<MangaModule> {
                             );
                           }
                           return MangaDetailScreen(
-                            key: ValueKey('desktop_${selected.gid}_${selected.token}'),
+                            key: ValueKey(
+                              'desktop_${selected.gid}_${selected.token}',
+                            ),
                             gallery: selected,
                             embedded: true,
                             onSearchText: _searchFromDetail,
@@ -374,150 +467,12 @@ class _MangaModuleState extends State<MangaModule> {
             );
           }
 
-          return CollapsibleLeftRail(
-            rail: KikoGlassSurface(
-              borderRadius: BorderRadius.circular(30),
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-              tintAlpha: 0.08,
-              borderAlpha: 0.30,
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  children: [
-                    _MangaRailItem(
-                      icon: Icons.home_outlined,
-                      selectedIcon: Icons.home_rounded,
-                      label: '主页',
-                      selected: _index == 0,
-                      onTap: () => _select(0),
-                    ),
-                    _MangaRailItem(
-                      icon: Icons.search_rounded,
-                      selectedIcon: Icons.search_rounded,
-                      label: '搜索',
-                      selected: _index == 1,
-                      onTap: () => _select(1),
-                    ),
-                    _MangaRailItem(
-                      icon: Icons.favorite_border_rounded,
-                      selectedIcon: Icons.favorite_rounded,
-                      label: '收藏',
-                      selected: _index == 2,
-                      onTap: () => _select(2),
-                    ),
-                    _MangaRailItem(
-                      icon: Icons.visibility_outlined,
-                      selectedIcon: Icons.visibility_rounded,
-                      label: '关注',
-                      selected: _index == 3,
-                      onTap: () => _select(3),
-                    ),
-                    _MangaRailItem(
-                      icon: Icons.history_rounded,
-                      selectedIcon: Icons.history_rounded,
-                      label: '历史',
-                      selected: _index == 4,
-                      onTap: () => _select(4),
-                    ),
-                    _MangaRailItem(
-                      icon: Icons.casino_outlined,
-                      selectedIcon: Icons.casino_rounded,
-                      label: '随机抽',
-                      selected: _index == 5,
-                      onTap: () => _select(5),
-                    ),
-                    const SizedBox(height: 6),
-                    Divider(color: Colors.white.withValues(alpha: 0.14), height: 12),
-                    _MangaRailItem(
-                      icon: Icons.travel_explore_outlined,
-                      selectedIcon: Icons.travel_explore_rounded,
-                      label: '快搜',
-                      selected: false,
-                      onTap: _openQuickSearch,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          return FloatingSectionNav(
+            accent: mangaAccent,
+            items: navItems,
             child: mainContent,
           );
         },
-      ),
-    );
-  }
-}
-
-class _MangaRailItem extends StatelessWidget {
-  const _MangaRailItem({
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          color: selected ? Colors.white.withValues(alpha: 0.15) : Colors.transparent,
-          border: Border.all(
-            color: selected ? Colors.white.withValues(alpha: 0.30) : Colors.transparent,
-            width: 0.8,
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: mangaAccent.withValues(alpha: 0.18),
-                    blurRadius: 16,
-                    spreadRadius: -4,
-                  ),
-                ]
-              : null,
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(22),
-            onTap: onTap,
-            child: SizedBox(
-              height: 62,
-              width: 62,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    selected ? selectedIcon : icon,
-                    size: 22,
-                    color: selected ? Colors.white : Colors.white.withValues(alpha: 0.66),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected ? Colors.white : Colors.white.withValues(alpha: 0.62),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

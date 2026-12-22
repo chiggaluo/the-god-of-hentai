@@ -75,7 +75,9 @@ class DlsiteWork {
       imageUrl: detail.images.isNotEmpty
           ? detail.images.first
           : (fallback?.imageUrl ?? ''),
-      circle: detail.circle.isNotEmpty ? detail.circle : (fallback?.circle ?? ''),
+      circle: detail.circle.isNotEmpty
+          ? detail.circle
+          : (fallback?.circle ?? ''),
       author: detail.voiceActors.isNotEmpty
           ? detail.voiceActors.join(' / ')
           : (fallback?.author ?? ''),
@@ -152,6 +154,9 @@ class DlsiteWorkDetail {
   final int? sales;
   final int? favorites;
 
+  /// 网络抓取失败时用本地卡片信息生成的兜底详情；下拉刷新会重新抓取完整页面。
+  final bool isPartial;
+
   const DlsiteWorkDetail({
     required this.id,
     required this.title,
@@ -166,7 +171,33 @@ class DlsiteWorkDetail {
     required this.originalPriceText,
     required this.sales,
     required this.favorites,
+    this.isPartial = false,
   });
+
+  /// 用列表/收藏卡片里已有的基础信息拼出一个可打开的详情页兜底数据，
+  /// 避免 DLsite 详情页偶发抓取失败时整个详情页打不开。
+  factory DlsiteWorkDetail.fromWork(
+    DlsiteWork work, {
+    String? url,
+    bool isPartial = false,
+  }) {
+    return DlsiteWorkDetail(
+      id: work.id,
+      title: work.title.isNotEmpty ? work.title : work.id,
+      url: url?.isNotEmpty == true ? url! : work.url,
+      circle: work.circle,
+      description: '',
+      images: work.imageUrl.isNotEmpty ? [work.imageUrl] : const [],
+      voiceActors: work.author.isNotEmpty ? [work.author] : const [],
+      genres: const [],
+      info: const {},
+      priceText: work.priceText,
+      originalPriceText: null,
+      sales: work.sales,
+      favorites: null,
+      isPartial: isPartial,
+    );
+  }
 
   DlsiteWorkDetail copyWith({
     String? id,
@@ -182,6 +213,7 @@ class DlsiteWorkDetail {
     Object? originalPriceText = _unset,
     int? sales,
     int? favorites,
+    bool? isPartial,
   }) {
     return DlsiteWorkDetail(
       id: id ?? this.id,
@@ -199,6 +231,7 @@ class DlsiteWorkDetail {
           : originalPriceText as String?,
       sales: sales ?? this.sales,
       favorites: favorites ?? this.favorites,
+      isPartial: isPartial ?? this.isPartial,
     );
   }
 }

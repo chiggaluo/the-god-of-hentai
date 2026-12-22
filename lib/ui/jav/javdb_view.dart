@@ -303,9 +303,9 @@ class _JavDbViewState extends ConsumerState<JavDbView> {
       }
       if (hadCache) {
         if (silent) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            const SnackBar(content: Text('后台刷新未获取到新内容，已保留本地缓存')),
-          );
+          ScaffoldMessenger.maybeOf(
+            context,
+          )?.showSnackBar(const SnackBar(content: Text('后台刷新未获取到新内容，已保留本地缓存')));
         }
         return;
       }
@@ -441,9 +441,9 @@ class _JavDbViewState extends ConsumerState<JavDbView> {
     if (_syncing) return;
     final auth = ref.read(javDbAuthProvider);
     if (!auth.isLoggedIn) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('请先登录 JavDB，再同步清单')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('请先登录 JavDB，再同步清单')));
       return;
     }
     setState(() {
@@ -475,20 +475,14 @@ class _JavDbViewState extends ConsumerState<JavDbView> {
       if (mounted) {
         setState(() => _syncing = false);
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('JavDB 登录已失效，本次未完成同步；已保存的本地清单仍然保留'),
-          ),
+          const SnackBar(content: Text('JavDB 登录已失效，本次未完成同步；已保存的本地清单仍然保留')),
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _syncing = false);
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(
-              javErrorMessage(e, fallback: '同步清单失败，请稍后重试'),
-            ),
-          ),
+          SnackBar(content: Text(javErrorMessage(e, fallback: '同步清单失败，请稍后重试'))),
         );
       }
     }
@@ -815,6 +809,7 @@ class _JavDbViewState extends ConsumerState<JavDbView> {
           blur: settings.coverBlur,
           favorites: favorites,
           marks: marks,
+          crossAxisCount: javDbDefaultGridColumns(context),
           coverFit: BoxFit.cover,
           showDate: true,
           dynamicCoverRatio: true,
@@ -1327,6 +1322,7 @@ class _JavDbListScreenState extends ConsumerState<JavDbListScreen> {
         blur: settings.coverBlur,
         favorites: favorites,
         marks: marks,
+        crossAxisCount: javDbDefaultGridColumns(context),
         coverFit: BoxFit.cover,
         showDate: true,
         dynamicCoverRatio: true,

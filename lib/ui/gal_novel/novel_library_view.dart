@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../kiko/src/utils/file_picker_compat.dart';
+import '../shell/floating_section_nav.dart';
 
 import 'epub_service.dart';
 import 'novel_book_editor_screen.dart';
@@ -21,66 +22,133 @@ class NovelLibraryView extends ConsumerStatefulWidget {
 
 class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
   bool _importing = false;
+  int _importDone = 0;
+  int _importTotal = 0;
+
+  String get _importLabel =>
+      _importTotal > 1 ? '导入中 $_importDone/$_importTotal' : '导入中';
 
   Future<void> _refresh() async {
     await ref.read(novelBooksProvider.notifier).reload();
   }
 
+  /// 文件选择器没有给出本地路径时（部分平台只给 content URI / 内存流），
+  /// 用流式写入，避免把整本大 EPUB 一次性读进内存。
+  Future<void> _writePickedFile(PlatformFile picked, File target) async {
+    final sink = target.openWrite();
+    try {
+      await sink.addStream(picked.readAsByteStream());
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+  }
+
   Future<void> _importEpub() async {
     if (_importing) return;
-    setState(() => _importing = true);
-    String? createdBookId;
+    setState(() {
+      _importing = true;
+      _importDone = 0;
+      _importTotal = 0;
+    });
+    final imported = <NovelBook>[];
+    final errors = <Object>[];
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['epub'],
-        withData: true,
+        allowMultiple: true,
+        withData: false,
       );
       if (result == null || result.files.isEmpty) return;
-      final picked = result.files.single;
-      var bytes = await picked.readAsBytes();
-      if (bytes.isEmpty && (picked.path?.isNotEmpty ?? false)) {
-        // 某些平台的文件选择器不会返回内存数据，回退为按路径读取。
-        bytes = await File(picked.path!).readAsBytes();
+      final files = result.files;
+      if (mounted) {
+        setState(() {
+          _importTotal = files.length;
+          _importDone = 0;
+        });
       }
-      if (bytes.isEmpty) {
-        throw StateError('所选 EPUB 文件为空');
-      }
-      final id = 'novel_${DateTime.now().microsecondsSinceEpoch}';
-      createdBookId = id;
       final booksDir = await novelBooksDir();
-      final target = File(p.join(booksDir.path, '$id.epub'));
-      await target.writeAsBytes(bytes, flush: true);
-      final prepared = await EpubService.prepareBook(
-        bookId: id,
-        epubPath: target.path,
-      );
-      final now = DateTime.now();
-      final book = NovelBook(
-        id: id,
-        title: prepared.title,
-        author: prepared.author,
-        filePath: target.path,
-        coverPath: prepared.coverPath,
-        addedAt: now,
-      );
-      await ref.read(novelBooksProvider.notifier).addBook(book);
-      createdBookId = null;
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('已导入《${book.title}》')));
-    } catch (e) {
-      final failedId = createdBookId;
-      if (failedId != null) {
-        await cleanupNovelBookFiles(failedId);
+      for (var i = 0; i < files.length; i++) {
+        final picked = files[i];
+        final id = 'novel_${DateTime.now().microsecondsSinceEpoch}_$i';
+        final target = File(p.join(booksDir.path, '$id.epub'));
+        try {
+          // 导入只做「复制原文件 + 读元数据/封面」，不再在导入时解包整本书。
+          final EpubImportResult meta;
+          final sourcePath = picked.path;
+          if (sourcePath != null &&
+              sourcePath.isNotEmpty &&
+              await File(sourcePath).exists()) {
+            meta = await EpubService.importFromPath(
+              bookId: id,
+              sourcePath: sourcePath,
+              fallbackTitle: picked.name,
+            );
+          } else {
+            await _writePickedFile(picked, target);
+            meta = await EpubService.inspectImportedBook(
+              bookId: id,
+              epubPath: target.path,
+              fallbackTitle: picked.name,
+            );
+          }
+          final now = DateTime.now();
+          final book = NovelBook(
+            id: id,
+            title: meta.title,
+            author: meta.author,
+            filePath: target.path,
+            coverPath: meta.coverPath,
+            addedAt: now,
+          );
+          await ref.read(novelBooksProvider.notifier).addBook(book);
+          imported.add(book);
+        } catch (e) {
+          await cleanupNovelBookFiles(id);
+          errors.add(e);
+        }
+        if (mounted) setState(() => _importDone = i + 1);
+      }
+      // 正文缓存交给后台队列逐本预热；点开时命中缓存即可秒开。
+      for (final book in imported) {
+        EpubService.schedulePrepare(bookId: book.id, epubPath: book.filePath);
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('导入失败：${friendlyEpubError(e)}')));
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      if (errors.isEmpty) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              imported.length == 1
+                  ? '已导入《${imported.first.title}》'
+                  : '已导入 ${imported.length} 本 EPUB',
+            ),
+          ),
+        );
+      } else if (imported.isEmpty) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('导入失败：${friendlyEpubError(errors.first)}')),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '已导入 ${imported.length} 本，${errors.length} 本失败：'
+              '${friendlyEpubError(errors.first)}',
+            ),
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _importing = false);
+      if (mounted) {
+        setState(() {
+          _importing = false;
+          _importDone = 0;
+          _importTotal = 0;
+        });
+      }
     }
   }
 
@@ -255,7 +323,7 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.add_rounded, size: 18),
-                label: Text(_importing ? '导入中' : '导入 EPUB'),
+                label: Text(_importing ? _importLabel : '导入 EPUB'),
               ),
             ],
           ),
@@ -272,7 +340,12 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
                           height: constraints.maxHeight,
                           child: Center(
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(24, 12, 24, 130),
+                              padding: const EdgeInsets.fromLTRB(
+                                24,
+                                12,
+                                24,
+                                130,
+                              ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -332,7 +405,13 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
                       onRefresh: _refresh,
                       child: GridView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(6, 4, 14, 130),
+                        padding: const EdgeInsets.fromLTRB(6, 4, 14, 130)
+                            .copyWith(
+                              bottom: floatingSectionBottomInset(
+                                context,
+                                minimum: 130,
+                              ),
+                            ),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossCount,
                           crossAxisSpacing: 12,

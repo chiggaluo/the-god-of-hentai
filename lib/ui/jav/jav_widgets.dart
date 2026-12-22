@@ -6,11 +6,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
+import '../app_scope.dart';
+import '../shell/floating_section_nav.dart';
 import 'jav_api.dart';
 import 'jav_models.dart';
 import 'jav_playback.dart';
 import 'jav_store.dart';
 import 'jav_web.dart';
+
+/// JavDB 手机端默认一行 2 个封面；桌面窗口保持原有 3 列。
+int javDbDefaultGridColumns(BuildContext context) =>
+    AppScope.formFactorOf(context) == FormFactor.phone ? 2 : 3;
 
 const javAccent = Color(0xFFFF7A8A);
 const javDarkPanel = Color(0xFF171922);
@@ -120,7 +126,9 @@ class JavTopSwitchButton extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected ? Colors.white : Colors.white.withValues(alpha: 0.68),
+                  color: selected
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.68),
                 ),
               ),
             ],
@@ -268,8 +276,7 @@ class _JavCoverCardState extends State<JavCoverCard> {
   @override
   void initState() {
     super.initState();
-    _aspectRatio =
-        JavCoverRatioCache.get(work.cover) ?? _fallbackAspectRatio;
+    _aspectRatio = JavCoverRatioCache.get(work.cover) ?? _fallbackAspectRatio;
   }
 
   @override
@@ -329,17 +336,14 @@ class _JavCoverCardState extends State<JavCoverCard> {
     _detachRatioStream();
     _ratioUrl = url;
     final stream = provider.resolve(const ImageConfiguration());
-    final listener = ImageStreamListener(
-      (info, _) {
-        final w = info.image.width.toDouble();
-        final h = info.image.height.toDouble();
-        if (w <= 0 || h <= 0) return;
-        final ratio = (w / h).clamp(0.35, 2.5).toDouble();
-        JavCoverRatioCache.put(url, ratio);
-        _applyRatioEventually(url, ratio);
-      },
-      onError: (_, _) {},
-    );
+    final listener = ImageStreamListener((info, _) {
+      final w = info.image.width.toDouble();
+      final h = info.image.height.toDouble();
+      if (w <= 0 || h <= 0) return;
+      final ratio = (w / h).clamp(0.35, 2.5).toDouble();
+      JavCoverRatioCache.put(url, ratio);
+      _applyRatioEventually(url, ratio);
+    }, onError: (_, _) {});
     _ratioStream = stream;
     _ratioListener = listener;
     stream.addListener(listener);
@@ -652,19 +656,23 @@ class JavCoverGrid extends StatelessWidget {
             ),
           );
 
+    final safeBottomPadding = floatingSectionBottomInset(
+      context,
+      minimum: padding.bottom,
+    );
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverPadding(
           padding: footer == null
-              ? padding
+              ? padding.copyWith(bottom: safeBottomPadding)
               : padding.copyWith(bottom: 12),
           sliver: gridSliver,
         ),
         if (footer != null)
           SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(4, 8, 14, padding.bottom),
+              padding: EdgeInsets.fromLTRB(4, 8, 14, safeBottomPadding),
               child: Center(child: footer!),
             ),
           ),
@@ -844,10 +852,7 @@ class JavEmptyView extends StatelessWidget {
                 ),
               ),
             ],
-            if (action != null) ...[
-              const SizedBox(height: 16),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 16), action!],
           ],
         ),
       ),
@@ -950,19 +955,14 @@ class JavErrorView extends StatelessWidget {
   }
 }
 
-Widget _wrapJavRefresh(
-  Widget content,
-  Future<void> Function()? onRefresh,
-) {
+Widget _wrapJavRefresh(Widget content, Future<void> Function()? onRefresh) {
   if (onRefresh == null) return content;
   return RefreshIndicator(
     onRefresh: onRefresh,
     child: LayoutBuilder(
       builder: (context, constraints) => ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          SizedBox(height: constraints.maxHeight, child: content),
-        ],
+        children: [SizedBox(height: constraints.maxHeight, child: content)],
       ),
     ),
   );
@@ -991,7 +991,10 @@ Future<void> showJavWorkMenu(
         return ListTile(
           dense: true,
           leading: Icon(icon, color: color ?? Colors.white70, size: 21),
-          title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 13.5)),
+          title: Text(
+            title,
+            style: const TextStyle(color: Colors.white, fontSize: 13.5),
+          ),
           onTap: () => Navigator.of(ctx).pop(value),
         );
       }
@@ -1031,18 +1034,14 @@ Future<void> showJavWorkMenu(
                 color: const Color(0xFFFF6B8B),
               ),
               tile(
-                marked
-                    ? Icons.bookmark_rounded
-                    : Icons.bookmark_border_rounded,
+                marked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
                 marked ? '取消本地标记' : '本地标记',
                 'mark',
                 color: const Color(0xFFFFD166),
               ),
               if (work.source == 'javdb')
                 tile(
-                  want
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_outlined,
+                  want ? Icons.visibility_rounded : Icons.visibility_outlined,
                   want ? '取消想看（本地）' : '想看（离线本地）',
                   'want',
                   color: const Color(0xFFFFB454),
@@ -1073,9 +1072,7 @@ Future<void> showJavWorkMenu(
   if (!context.mounted || action == null) return;
   switch (action) {
     case 'favorite':
-      final added = await ref
-          .read(javFavoritesProvider.notifier)
-          .toggle(work);
+      final added = await ref.read(javFavoritesProvider.notifier).toggle(work);
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text(added ? '已加入本地收藏（离线）' : '已取消本地收藏')),
@@ -1089,9 +1086,7 @@ Future<void> showJavWorkMenu(
         );
       }
     case 'want':
-      final added = await ref
-          .read(javLocalWantProvider.notifier)
-          .toggle(work);
+      final added = await ref.read(javLocalWantProvider.notifier).toggle(work);
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text(added ? '已加入「我想看的」（离线本地）' : '已取消想看')),
@@ -1112,26 +1107,23 @@ Future<void> showJavWorkMenu(
     case 'copy':
       await Clipboard.setData(ClipboardData(text: work.displayCode));
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('已复制番号 ${work.displayCode}')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text('已复制番号 ${work.displayCode}')));
       }
   }
 }
 
 /// JavDB 登录页返回后的持久化辅助。
-Future<bool> loginJavDbWithWebView(
-  BuildContext context,
-  WidgetRef ref,
-) async {
-  final result = await Navigator.of(context, rootNavigator: true).push<JavWebLoginResult>(
-    MaterialPageRoute(builder: (_) => const JavLoginWebScreen()),
-  );
+Future<bool> loginJavDbWithWebView(BuildContext context, WidgetRef ref) async {
+  final result = await Navigator.of(context, rootNavigator: true)
+      .push<JavWebLoginResult>(
+        MaterialPageRoute(builder: (_) => const JavLoginWebScreen()),
+      );
   if (result == null) return false;
-  await ref.read(javDbAuthProvider.notifier).save(
-    cookie: result.cookie,
-    userAgent: result.userAgent,
-  );
+  await ref
+      .read(javDbAuthProvider.notifier)
+      .save(cookie: result.cookie, userAgent: result.userAgent);
   return true;
 }
 
@@ -1143,9 +1135,9 @@ Future<void> showJavStoredListSheet(
 ) async {
   final auth = ref.read(javDbAuthProvider);
   if (!auth.isLoggedIn) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('请先登录 JavDB，再存入账号清单')),
-    );
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(const SnackBar(content: Text('请先登录 JavDB，再存入账号清单')));
     return;
   }
   final action = await showModalBottomSheet<String>(
@@ -1170,7 +1162,10 @@ Future<void> showJavStoredListSheet(
             children: [
               Row(
                 children: [
-                  const Icon(Icons.playlist_add_rounded, color: Color(0xFFFFB454)),
+                  const Icon(
+                    Icons.playlist_add_rounded,
+                    color: Color(0xFFFFB454),
+                  ),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
@@ -1184,7 +1179,10 @@ Future<void> showJavStoredListSheet(
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(ctx).pop(),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                    ),
                   ),
                 ],
               ),
@@ -1226,7 +1224,10 @@ Future<void> showJavStoredListSheet(
                             snap.error!,
                             fallback: '获取清单失败，请稍后重试',
                           ),
-                          style: const TextStyle(color: Color(0xFFFFC46B), fontSize: 12),
+                          style: const TextStyle(
+                            color: Color(0xFFFFC46B),
+                            fontSize: 12,
+                          ),
                         ),
                       );
                     }
@@ -1244,10 +1245,15 @@ Future<void> showJavStoredListSheet(
                             ),
                             title: Text(
                               list.title,
-                              style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                              ),
                             ),
                             subtitle: Text(
-                              list.count.isEmpty ? 'JavDB 清单' : '共 ${list.count} 部',
+                              list.count.isEmpty
+                                  ? 'JavDB 清单'
+                                  : '共 ${list.count} 部',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.45),
                                 fontSize: 11,
@@ -1258,7 +1264,8 @@ Future<void> showJavStoredListSheet(
                               color: Colors.white54,
                               size: 20,
                             ),
-                            onTap: () => Navigator.of(ctx).pop('list:${list.id}'),
+                            onTap: () =>
+                                Navigator.of(ctx).pop('list:${list.id}'),
                           ),
                         if (lists.isEmpty)
                           Padding(
@@ -1333,9 +1340,9 @@ Future<void> showJavStoredListSheet(
         userAgent: auth.effectiveUserAgent,
       );
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('已创建清单「${newName.trim()}」并存入')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text('已创建清单「${newName.trim()}」并存入')));
       }
     } else if (listId != null && listId.isNotEmpty) {
       await JavApiService.saveJavDbVideoToList(
@@ -1346,9 +1353,9 @@ Future<void> showJavStoredListSheet(
         userAgent: auth.effectiveUserAgent,
       );
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('已存入 JavDB 清单')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(const SnackBar(content: Text('已存入 JavDB 清单')));
       }
     }
   } catch (e) {

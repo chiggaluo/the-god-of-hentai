@@ -122,6 +122,13 @@ final dlsiteGameApiServiceProvider = Provider<DlsiteApiService>((ref) {
   return DlsiteApiService(catalog: DlsiteCatalog.game);
 });
 
+/// GAL 游戏详情：和音声详情共用同一套抓取/翻译/缓存逻辑，但走游戏自己的
+/// DLsite 服务实例，确保列表与详情使用相同的线路状态和请求配置。
+final dlsiteGameWorkDetailProvider = FutureProvider.autoDispose
+    .family<DlsiteWorkDetail, String>((ref, url) {
+      return ref.watch(dlsiteGameApiServiceProvider).fetchWorkDetail(url);
+    });
+
 final dlsiteBrowseProvider =
     StateNotifierProvider<DlsiteBrowseNotifier, DlsiteState>((ref) {
       return DlsiteBrowseNotifier(ref.read(dlsiteApiServiceProvider));
@@ -139,11 +146,9 @@ final dlsiteGameBrowseProvider =
     });
 
 class DlsiteBrowseNotifier extends StateNotifier<DlsiteState> {
-  DlsiteBrowseNotifier(
-    this._api, {
-    String prefsPrefix = 'dlsite',
-  }) : _prefsPrefix = prefsPrefix,
-       super(const DlsiteState());
+  DlsiteBrowseNotifier(this._api, {String prefsPrefix = 'dlsite'})
+    : _prefsPrefix = prefsPrefix,
+      super(const DlsiteState());
 
   static const _thresholdKey = 'min_sales';
   static const _hideUnknownKey = 'hide_unknown_sales';

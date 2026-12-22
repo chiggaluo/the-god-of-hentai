@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../../ui/shell/floating_section_nav.dart';
 import '../providers/asmr_online_collection_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/my_reviews_provider.dart';
@@ -58,7 +59,9 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          error != null ? '${s.syncFailed}: $error' : '已同步 ASMR.one 收藏与播放列表：$count 部作品',
+          error != null
+              ? '${s.syncFailed}: $error'
+              : '已同步 ASMR.one 收藏与播放列表：$count 部作品',
         ),
       ),
     );
@@ -81,32 +84,34 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
         .where((e) => e.isNotEmpty)
         .toList(growable: false);
 
-    return entries.where((entry) {
-      if (_starFilter != null && entry.rating != _starFilter) {
-        return false;
-      }
-      if (effectivePlaylistFilter == _favoritesOnly) {
-        if (!entry.isFavorite) return false;
-      } else if (effectivePlaylistFilter != _allPlaylists) {
-        final inPlaylist = entry.playlists.any(
-          (p) => p.id == effectivePlaylistFilter,
-        );
-        if (!inPlaylist) return false;
-      }
-      if (tokens.isNotEmpty) {
-        final work = entry.work;
-        final haystack = [
-          work.title,
-          work.name ?? '',
-          work.displayId,
-          ...?work.vas?.map((va) => va.name),
-          ...?work.tags?.map((tag) => tag.name),
-          ...entry.playlists.map((p) => p.name),
-        ].join(' ').toLowerCase();
-        if (!tokens.every(haystack.contains)) return false;
-      }
-      return true;
-    }).toList(growable: false);
+    return entries
+        .where((entry) {
+          if (_starFilter != null && entry.rating != _starFilter) {
+            return false;
+          }
+          if (effectivePlaylistFilter == _favoritesOnly) {
+            if (!entry.isFavorite) return false;
+          } else if (effectivePlaylistFilter != _allPlaylists) {
+            final inPlaylist = entry.playlists.any(
+              (p) => p.id == effectivePlaylistFilter,
+            );
+            if (!inPlaylist) return false;
+          }
+          if (tokens.isNotEmpty) {
+            final work = entry.work;
+            final haystack = [
+              work.title,
+              work.name ?? '',
+              work.displayId,
+              ...?work.vas?.map((va) => va.name),
+              ...?work.tags?.map((tag) => tag.name),
+              ...entry.playlists.map((p) => p.name),
+            ].join(' ').toLowerCase();
+            if (!tokens.every(haystack.contains)) return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
   }
 
   @override
@@ -204,7 +209,8 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
                           child: ChoiceChip(
                             label: const Text('全部星级'),
                             selected: _starFilter == null,
-                            onSelected: (_) => setState(() => _starFilter = null),
+                            onSelected: (_) =>
+                                setState(() => _starFilter = null),
                           ),
                         ),
                         for (var star = 1; star <= 5; star++)
@@ -318,7 +324,12 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                8,
+                12,
+                floatingSectionBottomInset(context, minimum: 100),
+              ),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: gridColumns,
@@ -327,8 +338,7 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
                   childAspectRatio: 0.62,
                 ),
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) =>
-                      _OnlineMarkCard(entry: entries[index]),
+                  (context, index) => _OnlineMarkCard(entry: entries[index]),
                   childCount: entries.length,
                 ),
               ),
@@ -399,9 +409,7 @@ class _OnlineMarkCard extends ConsumerWidget {
       child: InkWell(
         onTap: () {
           Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => WorkDetailScreen(work: work),
-            ),
+            MaterialPageRoute(builder: (_) => WorkDetailScreen(work: work)),
           );
         },
         child: Column(
@@ -424,7 +432,10 @@ class _OnlineMarkCard extends ConsumerWidget {
                         if (entry.isFavorite)
                           const _Pill(label: '已收藏', color: Color(0xFF66D683)),
                         if (stateLabel.isNotEmpty)
-                          _Pill(label: stateLabel, color: theme.colorScheme.primary),
+                          _Pill(
+                            label: stateLabel,
+                            color: theme.colorScheme.primary,
+                          ),
                       ],
                     ),
                   ),
@@ -533,7 +544,9 @@ class _OnlineMarkCard extends ConsumerWidget {
                                     textAlign: TextAlign.right,
                                     style: theme.textTheme.labelSmall?.copyWith(
                                       fontSize: 9.5,
-                                      color: Colors.white.withValues(alpha: 0.55),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.55,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -581,6 +594,7 @@ class _InfoLine extends StatelessWidget {
     );
   }
 }
+
 class _Pill extends StatelessWidget {
   final String label;
   final Color color;

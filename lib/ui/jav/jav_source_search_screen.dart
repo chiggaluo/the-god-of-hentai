@@ -23,7 +23,8 @@ class JavSourceSearchScreen extends ConsumerStatefulWidget {
   final String sourceName;
 
   @override
-  ConsumerState<JavSourceSearchScreen> createState() => _JavSourceSearchScreenState();
+  ConsumerState<JavSourceSearchScreen> createState() =>
+      _JavSourceSearchScreenState();
 }
 
 class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
@@ -123,7 +124,10 @@ class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
       _needVerify = false;
       _nextPageUrl = '';
     });
-    if (q.isEmpty && (widget.source == 'javdb' || widget.source == 'javlib' || widget.source == 'missav')) {
+    if (q.isEmpty &&
+        (widget.source == 'javdb' ||
+            widget.source == 'javlib' ||
+            widget.source == 'missav')) {
       setState(() {
         _works = const [];
         _loading = false;
@@ -152,7 +156,8 @@ class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
       setState(() {
         _loading = false;
         _error = message;
-        _needVerify = widget.source == 'missav' &&
+        _needVerify =
+            widget.source == 'missav' &&
             (message.contains('Cloudflare') || message.contains('拦截'));
       });
     }
@@ -185,7 +190,9 @@ class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
         'https://www.javlibrary.com/cn/vl_searchbyid.php?keyword=${Uri.encodeQueryComponent(_query)}';
     final result = await Navigator.of(context, rootNavigator: true)
         .push<JavLibWebResult>(
-          MaterialPageRoute(builder: (_) => JavLibVerifyScreen(initialUrl: url)),
+          MaterialPageRoute(
+            builder: (_) => JavLibVerifyScreen(initialUrl: url),
+          ),
         );
     if (result == null || !mounted) return;
     await JavLibBridge.instance.reset();
@@ -193,9 +200,10 @@ class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
   }
 
   void _openDetail(JavWork work) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)),
-    );
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)));
   }
 
   @override
@@ -317,6 +325,9 @@ class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
         blur: settings.coverBlur,
         favorites: favorites,
         marks: marks,
+        crossAxisCount: widget.source == 'javdb'
+            ? javDbDefaultGridColumns(context)
+            : 3,
         coverFit: BoxFit.cover,
         showDate: widget.source == 'javdb',
         dynamicCoverRatio: widget.source == 'javdb',

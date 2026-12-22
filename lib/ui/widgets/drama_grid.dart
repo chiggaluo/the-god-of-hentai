@@ -152,7 +152,9 @@ int naturalCoverColumns(
   final form = AppScope.formFactorOf(context);
   final gap = form == FormFactor.phone ? 10.0 : 14.0;
   final baseWidth = switch (form) {
-    FormFactor.phone => 108.0,
+    // 手机竖屏默认一行 2 个封面（缩放 1.0 时约为 156px 目标宽度），
+    // 用户用右下角缩放控件缩小封面后仍可切换到 3 列及以上。
+    FormFactor.phone => 156.0,
     FormFactor.television => 116.0,
     FormFactor.pad => 156.0,
     FormFactor.window => 176.0,
@@ -283,8 +285,7 @@ class _DramaSliverGridState extends State<DramaSliverGrid> {
         columnsRef: _columns,
       ),
       itemCount: widget.items.length,
-      itemBuilder: (context, index) =>
-          _tile(context, index, _columns.value),
+      itemBuilder: (context, index) => _tile(context, index, _columns.value),
     );
   }
 }

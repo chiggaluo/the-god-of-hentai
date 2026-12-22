@@ -487,9 +487,18 @@ class ReadestYandexTranslator {
   /// 与 Readest 的 Yandex 免费接口并发上限一致。
   int get concurrency => 3;
 
-  /// 提前创建 Yandex 会话，避免第一段翻译额外等待会话握手。
+  /// 提前创建 Yandex 会话并预热翻译域名连接。
+  ///
+  /// Yandex 会话在 translate.yandex.ru、翻译请求在 translate.yandex.net，
+  /// 两个域名都需要各自完成 TLS 握手；提前发一条极短预热请求可以把后续
+  /// 真正翻译的等待时间明显降下来。
   Future<void> warmUp() async {
-    await _getSession();
+    try {
+      await _getSession();
+      await _translateChunk('hello', 'en', 'zh', retrySession: false);
+    } catch (_) {
+      // 预热失败不影响后续正式翻译，正式请求会自行重试/回退。
+    }
   }
 
   static const _origin = 'https://translate.yandex.ru';

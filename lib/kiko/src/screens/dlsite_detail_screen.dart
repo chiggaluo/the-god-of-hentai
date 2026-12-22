@@ -12,6 +12,7 @@ import '../providers/dlsite_liked_provider.dart';
 import '../providers/dlsite_provider.dart';
 import '../providers/dlsite_saved_provider.dart';
 import '../providers/dlsite_source_search_provider.dart';
+import '../services/dlsite_api_service.dart';
 import '../services/translation_service.dart';
 import '../utils/rj_code_utils.dart';
 import '../widgets/dlsite_game_review_dialog.dart';
@@ -54,20 +55,37 @@ class DlsiteDetailScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _refreshDetail(WidgetRef ref) async {
-    ref.invalidate(dlsiteWorkDetailProvider(work.url));
+  Future<void> _refreshDetail(
+    WidgetRef ref,
+    String detailUrl, {
+    required bool game,
+  }) async {
+    if (game) {
+      ref.invalidate(dlsiteGameWorkDetailProvider(detailUrl));
+      try {
+        await ref.read(dlsiteGameWorkDetailProvider(detailUrl).future);
+      } catch (_) {}
+      return;
+    }
+    ref.invalidate(dlsiteWorkDetailProvider(detailUrl));
     try {
-      await ref.read(dlsiteWorkDetailProvider(work.url).future);
+      await ref.read(dlsiteWorkDetailProvider(detailUrl).future);
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final detailAsync = ref.watch(dlsiteWorkDetailProvider(work.url));
+    final gameCollection = !showCrossSource;
+    final detailUrl = DlsiteApiService.normalizeWorkUrl(
+      work.url.trim().isEmpty ? work.id : work.url,
+    );
+    // 详情抓取偶发失败时，用列表/收藏卡片已有信息兜底，保证详情页可打开。
+    DlsiteApiService.rememberCardFallback(work);
+    final detailAsync = gameCollection
+        ? ref.watch(dlsiteGameWorkDetailProvider(detailUrl))
+        : ref.watch(dlsiteWorkDetailProvider(detailUrl));
     final detail = detailAsync.valueOrNull;
     final titleId = detail?.id.isNotEmpty == true ? detail!.id : work.id;
-    // 游戏详情（不显示音声跨源检测）使用游戏专属收藏，与音声收藏完全分开。
-    final gameCollection = !showCrossSource;
     final savedWorks = gameCollection
         ? ref.watch(dlsiteGameSavedWorksProvider)
         : ref.watch(dlsiteSavedWorksProvider);
@@ -160,15 +178,28 @@ class DlsiteDetailScreen extends ConsumerWidget {
         ],
       ),
       body: detailAsync.when(
-        data: (data) => _DetailBody(
-          detail: data,
-          work: work,
-          showCrossSource: showCrossSource,
-          onRefresh: () => _refreshDetail(ref),
-          onOpenBrowser: () => _openInBrowser(context),
-        ),
+        data: (data) {
+          final body = _DetailBody(
+            detail: data,
+            work: work,
+            showCrossSource: showCrossSource,
+            onRefresh: () =>
+                _refreshDetail(ref, detailUrl, game: gameCollection),
+            onOpenBrowser: () => _openInBrowser(context),
+          );
+          if (!data.isPartial) return body;
+          return Column(
+            children: [
+              _PartialDetailBanner(
+                onRetry: () =>
+                    _refreshDetail(ref, detailUrl, game: gameCollection),
+              ),
+              Expanded(child: body),
+            ],
+          );
+        },
         loading: () => RefreshIndicator(
-          onRefresh: () => _refreshDetail(ref),
+          onRefresh: () => _refreshDetail(ref, detailUrl, game: gameCollection),
           child: LayoutBuilder(
             builder: (context, constraints) => SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -180,7 +211,7 @@ class DlsiteDetailScreen extends ConsumerWidget {
           ),
         ),
         error: (error, _) => RefreshIndicator(
-          onRefresh: () => _refreshDetail(ref),
+          onRefresh: () => _refreshDetail(ref, detailUrl, game: gameCollection),
           child: LayoutBuilder(
             builder: (context, constraints) => SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -189,7 +220,7 @@ class DlsiteDetailScreen extends ConsumerWidget {
                 child: _ErrorView(
                   error: error,
                   onRetry: () =>
-                      ref.invalidate(dlsiteWorkDetailProvider(work.url)),
+                      _refreshDetail(ref, detailUrl, game: gameCollection),
                   onOpenBrowser: () => _openInBrowser(context),
                 ),
               ),
@@ -281,6 +312,48 @@ class _ErrorView extends StatelessWidget {
               onPressed: onOpenBrowser,
               icon: const Icon(Icons.open_in_new),
               label: const Text('在浏览器打开原页面'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PartialDetailBanner extends StatelessWidget {
+  final RefreshCallback onRetry;
+
+  const _PartialDetailBanner({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.tertiaryContainer.withValues(alpha: 0.92),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 18,
+              color: theme.colorScheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'DLsite 详情暂时抓取失败，当前先显示本地保存的基础信息；下拉或点击重试可重新获取完整详情。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onTertiaryContainer,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                onRetry();
+              },
+              child: const Text('重试'),
             ),
           ],
         ),

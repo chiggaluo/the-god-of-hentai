@@ -9,18 +9,32 @@ import '../providers/content_favorites_provider.dart';
 import '../providers/dlsite_game_favorites_provider.dart';
 import '../providers/dlsite_provider.dart';
 import '../providers/dlsite_saved_provider.dart';
+import '../providers/work_card_display_provider.dart';
 import '../widgets/dlsite_game_review_dialog.dart';
 import '../widgets/entity_favorite_sheet.dart';
 import '../widgets/kiko_favorite_marker.dart';
-import '../../../../ui/widgets/pull_load_more.dart';
+import '../../../ui/shell/floating_section_nav.dart';
+import '../../../ui/widgets/pull_load_more.dart';
 import 'dlsite_detail_screen.dart';
 import 'dlsite_saved_screen.dart';
 import 'dlsite_search_screen.dart';
 
+String _gridColumnsLabel(int columns) {
+  return switch (columns) {
+    2 => '两列',
+    3 => '三列',
+    4 => '四列',
+    5 => '五列',
+    6 => '六列',
+    _ => '$columns列',
+  };
+}
+
 /// DLsite 音声更新资讯页。
 ///
 /// 列表按发售日从新到旧翻页，每页抓取 100 条后再在本地过滤低销量作品。
-/// 支持「详细卡片」和「四列视图」两种显示方式。点击卡片打开官方详情页，
+/// 支持「详细卡片」和网格视图两种显示方式；网格列数跟随作品卡片显示设置
+/// （手机默认 2 列、桌面默认 4 列）。点击卡片打开官方详情页，
 /// 试听、购买等能力仍由 DLsite 网页提供。
 class DlsiteBrowseView extends ConsumerStatefulWidget {
   final EdgeInsetsGeometry padding;
@@ -194,6 +208,9 @@ class _DlsiteBrowseViewState extends ConsumerState<DlsiteBrowseView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(_browseProvider);
+    final gridColumns = ref.watch(
+      workCardDisplayProvider.select((settings) => settings.gridColumns),
+    );
     final favorites = ref.watch(contentFavoritesProvider);
     final savedWorks = widget.games
         ? ref.watch(dlsiteGameSavedWorksProvider)
@@ -247,12 +264,15 @@ class _DlsiteBrowseViewState extends ConsumerState<DlsiteBrowseView> {
     }
 
     final basePad = widget.padding.resolve(Directionality.of(context));
-    final bottomPad = basePad.bottom > 16 ? basePad.bottom : 20.0;
+    final bottomPad = floatingSectionBottomInset(
+      context,
+      minimum: basePad.bottom > 16 ? basePad.bottom : 20.0,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final gridWidth = constraints.maxWidth - basePad.left - basePad.right;
-        const crossCount = 4;
+        final crossCount = gridColumns;
         const crossSpacing = 8.0;
         final tileWidth =
             (gridWidth - crossSpacing * (crossCount - 1)) / crossCount;
@@ -347,6 +367,7 @@ class _DlsiteBrowseViewState extends ConsumerState<DlsiteBrowseView> {
                           Navigator.of(context).push(DlsiteSavedScreen.route()),
                       onSearch: widget.games ? _openGameSearch : null,
                       onFilter: () => _openFilterDialog(state),
+                      gridColumns: gridColumns,
                       onToggleView: () => ref
                           .read(_browseProvider.notifier)
                           .setGridView(!state.gridView),
@@ -405,6 +426,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onOpenSaved;
   final VoidCallback? onSearch;
   final VoidCallback onFilter;
+  final int gridColumns;
   final VoidCallback onToggleView;
 
   const _Header({
@@ -414,6 +436,7 @@ class _Header extends StatelessWidget {
     required this.onOpenSaved,
     required this.onSearch,
     required this.onFilter,
+    required this.gridColumns,
     required this.onToggleView,
   });
 
@@ -479,7 +502,9 @@ class _Header extends StatelessWidget {
                         : Icons.grid_view_rounded,
                     size: 19,
                   ),
-                  label: Text(state.gridView ? '详细' : '四列'),
+                  label: Text(
+                    state.gridView ? '详细' : _gridColumnsLabel(gridColumns),
+                  ),
                 ),
               ],
             ),

@@ -332,6 +332,17 @@ body {
 }
 ''';
 
+/// 注入在 EPUB 原书 CSS 之后：原书字体族 / @font-face 保留生效，
+/// 字号与行距始终由阅读器设置控制（原书固定行高与绝对字号已预先剔除）。
+const String kNovelReaderOverrideCss = r'''
+#epub-root {
+  font-size: var(--reader-font-size);
+}
+#epub-root, #epub-root * {
+  line-height: var(--reader-line-height) !important;
+}
+''';
+
 const String kNovelReaderJs = r'''
 (function () {
   var readySent = false;
@@ -373,10 +384,16 @@ const String kNovelReaderJs = r'''
   var audioSpeed = 1;
   var audioLoadingTimer = null;
 
-  function call(handler, args) {
+  function call(handler) {
     try {
       if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
-        return window.flutter_inappwebview.callHandler(handler, args);
+        // 必须把额外参数原样透传给 Flutter；此前只转发第一个参数，
+        // 导致翻译请求丢失原文（Yandex / Azure 永远收不到待翻译文本）。
+        var extra = Array.prototype.slice.call(arguments, 1);
+        return window.flutter_inappwebview.callHandler.apply(
+          window.flutter_inappwebview,
+          [handler].concat(extra)
+        );
       }
     } catch (e) {}
     return Promise.resolve(null);
@@ -1159,7 +1176,8 @@ const String kNovelReaderJs = r'''
       holder: null,
       timer: null,
       finished: false,
-      controller: null
+      controller: null,
+      text: raw
     };
     translationPending[id] = req;
     if (isBlockInViewport(el)) {
@@ -1167,19 +1185,10 @@ const String kNovelReaderJs = r'''
     }
     req.timer = setTimeout(function () {
       finishBlockTranslation(id, '', false, '翻译超时 · 点按重试');
-    }, 45000);
-    if (isBrowserGoogleProvider()) {
-      translationDirectQueue.push({
-        id: id,
-        text: raw,
-        generation: generation,
-        el: el
-      });
-      pumpDirectTranslationQueue();
-    } else {
-      // 其他翻译源（Bing / Yandex 等）没有浏览器 CORS 授权，继续由 Dart 代理请求。
-      call('translate', id, raw);
-    }
+    }, 60000);
+    // Google / Azure / Yandex 统一走 Dart 原生请求：不依赖 WebView 的
+    // CORS，也能在失败时自动换下一个可用引擎（详见 TranslationService）。
+    call('translate', id, raw);
   }
 
   function finishBlockTranslation(id, text, ok, errorMessage) {
@@ -1207,6 +1216,7 @@ const String kNovelReaderJs = r'''
       clearBlockError(el);
       attachRequestHolder(req, String(text).trim(), false);
       el.setAttribute('data-translation-done', '1');
+      if (req.text) putCachedTranslation(req.text, String(text).trim());
     } else {
       var msg = errorMessage || '翻译失败 · 点按重试';
       removeTranslationHolder(req.holder);
@@ -1252,15 +1262,13 @@ const String kNovelReaderJs = r'''
       el.setAttribute('data-translation-skip', '1');
       return;
     }
-    if (isBrowserGoogleProvider()) {
-      var cached = getCachedTranslation(raw);
-      if (cached) {
-        clearBlockError(el);
-        el.removeAttribute('data-translating');
-        attachRequestHolder({ el: el, holder: null }, cached, false);
-        el.setAttribute('data-translation-done', '1');
-        return;
-      }
+    var cached = getCachedTranslation(raw);
+    if (cached) {
+      clearBlockError(el);
+      el.removeAttribute('data-translating');
+      attachRequestHolder({ el: el, holder: null }, cached, false);
+      el.setAttribute('data-translation-done', '1');
+      return;
     }
     startBlockTranslation(el, raw, generation);
   }

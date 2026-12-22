@@ -11,6 +11,7 @@ import '../../kiko/src/screens/dlsite_detail_screen.dart';
 import '../../kiko/src/widgets/dlsite_game_review_dialog.dart';
 import '../../kiko/src/widgets/dlsite_image_gallery.dart';
 import '../../safe_mode.dart';
+import '../shell/floating_section_nav.dart';
 import 'novel_models.dart';
 import 'novel_store.dart';
 
@@ -91,7 +92,12 @@ class _MyLikesViewState extends ConsumerState<MyLikesView> {
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(6, 4, 14, 130),
+        padding: EdgeInsets.fromLTRB(
+          6,
+          4,
+          14,
+          floatingSectionBottomInset(context, minimum: 130),
+        ),
         children: [
           Row(
             children: [

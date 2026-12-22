@@ -44,13 +44,9 @@ void showMangaResultSnack(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            success
-                ? Icons.check_circle_rounded
-                : Icons.error_outline_rounded,
+            success ? Icons.check_circle_rounded : Icons.error_outline_rounded,
             size: 19,
-            color: success
-                ? const Color(0xFF7CF0B8)
-                : const Color(0xFFFFA7B4),
+            color: success ? const Color(0xFF7CF0B8) : const Color(0xFFFFA7B4),
           ),
           const SizedBox(width: 9),
           Expanded(
@@ -1310,12 +1306,17 @@ class MangaGallerySliverGrid extends StatelessWidget {
           constraints.crossAxisExtent,
           maxColumns: maxColumns,
         );
+        // 避开全局底部胶囊 + 模块浮动子导航胶囊。
+        final dockBottom = MediaQuery.paddingOf(context).bottom + 16;
+        final resolvedBottom = bottomPadding > dockBottom
+            ? bottomPadding
+            : dockBottom;
         return SliverPadding(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
             4,
             horizontalPadding,
-            bottomPadding,
+            resolvedBottom,
           ),
           sliver: SliverMasonryGrid.count(
             crossAxisCount: cols,

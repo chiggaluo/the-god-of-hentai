@@ -32,15 +32,9 @@ class WorkCardDisplaySettingsScreen extends ConsumerWidget {
                 icon: Icons.grid_view_rounded,
                 title: '每行卡片数',
                 subtitle:
-                    '音声主页、搜索和「我的」页面通用 · 当前 ${settings.gridColumns} 列',
+                    '音声主页、搜索、「我的」及 DLsite 列表通用 · 当前 ${settings.gridColumns} 列（手机默认 2 列）',
                 selected: settings.gridColumns,
-                options: const {
-                  2: '2',
-                  3: '3',
-                  4: '4',
-                  5: '5',
-                  6: '6',
-                },
+                options: const {2: '2', 3: '3', 4: '4', 5: '5', 6: '6'},
                 onSelected: notifier.updateGridColumns,
               ),
               _SegmentedSettingTile<WorkCardSize>(
@@ -63,8 +57,9 @@ class WorkCardDisplaySettingsScreen extends ConsumerWidget {
                 options: {
                   WorkCardFontScale.normal: S.of(context).fontSizeNormal,
                   WorkCardFontScale.large: S.of(context).fontSizeLarge,
-                  WorkCardFontScale.extraLarge:
-                      S.of(context).fontSizeExtraLarge,
+                  WorkCardFontScale.extraLarge: S
+                      .of(context)
+                      .fontSizeExtraLarge,
                 },
                 onSelected: notifier.updateFontScale,
               ),
@@ -157,10 +152,7 @@ class _SegmentedSettingTile<T> extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
-            leading: Icon(
-              icon,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+            leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
             title: Text(title),
             subtitle: Text(subtitle),
           ),

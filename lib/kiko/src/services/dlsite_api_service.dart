@@ -95,28 +95,35 @@ class DlsiteApiService {
       'lang_options%5B0%5D/%E6%97%A5%E6%9C%AC%E8%AA%9E/'
       'lang_options%5B1%5D/%E8%A8%80%E8%AA%9E%E4%B8%8D%E8%A6%81';
 
-  /// 用户指定的「ゲーム」作品一覧原始链接（不再附加旧版 doujin / 语言过滤参数）。
-  /// 列表默认按 release_d（发售日从新到旧）排序，每页 100 条。
+  /// 「ゲーム」作品一覧：与音声列表使用同一套 DLsite 现代 fsr 参数格式，
+  /// 包含分类名、语言过滤、每页 100 条，并显式带 `/page/1/`。
+  /// 旧版裸参数地址会被 DLsite 重定向，表现为首页可正常加载而这里提示
+  /// 「列表加载失败」。
   static const String _gameBaseUrl =
       'https://www.dlsite.com/maniax/fsr/=/'
       'language/jp/'
       'sex_category%5B0%5D/male/'
-      'order/release_d/'
+      'order%5B0%5D/release_d/'
       'work_type_category%5B0%5D/game/'
       'work_type_category%5B1%5D/movie/'
+      'work_type_category_name%5B0%5D/%E3%82%B2%E3%83%BC%E3%83%A0/'
+      'work_type_category_name%5B1%5D/%E5%8B%95%E7%94%BB/'
       'options_and_or/and/'
       'options%5B0%5D/JPN/'
       'options%5B1%5D/NM/'
-      'per_page/100';
+      'options_name%5B0%5D/%E6%97%A5%E6%9C%AC%E8%AA%9E%E4%BD%9C%E5%93%81/'
+      'options_name%5B1%5D/%E8%A8%80%E8%AA%9E%E4%B8%8D%E5%95%8F%E4%BD%9C%E5%93%81/'
+      'per_page/100/'
+      'page/1/'
+      'show_type/3/'
+      'lang_options%5B0%5D/%E6%97%A5%E6%9C%AC%E8%AA%9E/'
+      'lang_options%5B1%5D/%E8%A8%80%E8%AA%9E%E4%B8%8D%E8%A6%81';
 
   String listUrl(int page) {
     final safePage = page < 1 ? 1 : page;
-    if (catalog == DlsiteCatalog.game) {
-      if (safePage <= 1) return _gameBaseUrl;
-      return '$_gameBaseUrl/page/$safePage/';
-    }
-    if (safePage <= 1) return _voiceBaseUrl;
-    return _voiceBaseUrl.replaceFirst('/page/1/', '/page/$safePage/');
+    final base = catalog == DlsiteCatalog.game ? _gameBaseUrl : _voiceBaseUrl;
+    if (safePage <= 1) return base;
+    return base.replaceFirst('/page/1/', '/page/$safePage/');
   }
 
   Future<void> _waitForDlsiteProxy() async {
@@ -150,30 +157,83 @@ class DlsiteApiService {
     try {
       existing?.close(force: true);
     } catch (_) {}
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 7),
-        receiveTimeout: const Duration(seconds: 12),
-        sendTimeout: const Duration(seconds: 7),
-        followRedirects: true,
-        headers: Map<String, dynamic>.from(_dio.options.headers),
-      ),
-    )..httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 7)
-          ..idleTimeout = const Duration(minutes: 2)
-          ..findProxy = (uri) =>
-              ProxyConfig.findProxyFor(uri, ignoreDlsiteProxy: true);
-        return client;
-      },
-    );
+    final dio =
+        Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 7),
+              receiveTimeout: const Duration(seconds: 12),
+              sendTimeout: const Duration(seconds: 7),
+              followRedirects: true,
+              headers: Map<String, dynamic>.from(_dio.options.headers),
+            ),
+          )
+          ..httpClientAdapter = IOHttpClientAdapter(
+            createHttpClient: () {
+              final client = HttpClient()
+                ..connectionTimeout = const Duration(seconds: 7)
+                ..idleTimeout = const Duration(minutes: 2)
+                ..findProxy = (uri) =>
+                    ProxyConfig.findProxyFor(uri, ignoreDlsiteProxy: true);
+              return client;
+            },
+          );
     _systemDioInstance = dio;
     _systemProxySignature = signature;
     return dio;
   }
 
   final Map<String, (DlsiteWorkDetail, DateTime)> _detailMemory = {};
+
+  /// 列表/搜索卡片的基础信息缓存：当 DLsite 详情页偶发网络失败时，
+  /// 用它拼出可打开的兜底详情，避免整页显示「详情加载失败」。
+  static final Map<String, DlsiteWork> _cardFallbacks = {};
+
+  static void rememberCardFallback(DlsiteWork work) {
+    if (work.id.trim().isNotEmpty) {
+      _cardFallbacks[work.id.trim().toUpperCase()] = work;
+    }
+    final url = normalizeWorkUrl(work.url);
+    if (url.isNotEmpty && url.contains('://')) {
+      _cardFallbacks[url] = work;
+    }
+    while (_cardFallbacks.length > 600) {
+      _cardFallbacks.remove(_cardFallbacks.keys.first);
+    }
+  }
+
+  static DlsiteWork? _lookupCardFallback(String url, String? id) {
+    if (id != null && id.isNotEmpty) {
+      final hit = _cardFallbacks[id.toUpperCase()];
+      if (hit != null) return hit;
+    }
+    return _cardFallbacks[url];
+  }
+
+  /// 将详情页地址统一成 DLsite 标准作品页，兼容收藏/旧记录里带参数的链接，
+  /// 同时让列表、搜索、详情共用同一份 HTML 缓存键。
+  ///
+  /// 保留原网址的分区（maniax / pro / aix 等）：游戏列表混有 VJ（pro）和
+  /// aix 作品，不能一律改写成 maniax。
+  static String normalizeWorkUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final id = RjCodeUtils.extract(trimmed);
+    if (id == null) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    final path = uri?.path.toLowerCase() ?? '';
+    if (uri != null &&
+        uri.host.toLowerCase().endsWith('dlsite.com') &&
+        path.contains('/work/')) {
+      final firstSegment = uri.pathSegments.isNotEmpty
+          ? uri.pathSegments.first.toLowerCase()
+          : 'maniax';
+      final section = RegExp(r'^[a-z0-9_-]+$').hasMatch(firstSegment)
+          ? firstSegment
+          : 'maniax';
+      return 'https://www.dlsite.com/$section/work/=/product_id/$id.html';
+    }
+    return workUrlForId(id);
+  }
 
   /// 列表页 / 搜索页 / 详情页共用的 HTML 缓存。命中时不再等待日本线路就绪，
   /// 失败时回退到过期缓存，减少转圈与偶发网络失败。
@@ -182,12 +242,16 @@ class DlsiteApiService {
     required Duration ttl,
     required String emptyMessage,
     required String errorMessage,
+    Duration receiveTimeout = const Duration(seconds: 11),
   }) async {
     final key = 'dlsite_html|$url';
     final hit = await AudioHttpCache.readText(key, ttl);
     if (hit != null) return hit;
     try {
-      final body = await _fetchHtmlWithFallback(url);
+      final body = await _fetchHtmlWithFallback(
+        url,
+        receiveTimeout: receiveTimeout,
+      );
       unawaited(AudioHttpCache.writeText(key, body));
       return body;
     } catch (_) {
@@ -199,13 +263,14 @@ class DlsiteApiService {
 
   Future<({String body, String finalUrl})> _requestHtml(
     Dio dio,
-    String url,
-  ) async {
+    String url, {
+    Duration receiveTimeout = const Duration(seconds: 11),
+  }) async {
     final response = await dio.get<String>(
       url,
       options: Options(
         responseType: ResponseType.plain,
-        receiveTimeout: const Duration(seconds: 11),
+        receiveTimeout: receiveTimeout,
         sendTimeout: const Duration(seconds: 7),
       ),
     );
@@ -244,8 +309,7 @@ class DlsiteApiService {
     if (body.length < 60000) {
       final lower = body.toLowerCase();
       if ((body.contains('お住まいの地域') &&
-              (body.contains('ご利用いただけません') ||
-                  body.contains('表示できません'))) ||
+              (body.contains('ご利用いただけません') || body.contains('表示できません'))) ||
           lower.contains('not available in your region') ||
           lower.contains('not available in your country')) {
         return true;
@@ -257,9 +321,10 @@ class DlsiteApiService {
   Future<({String body, String finalUrl})> _requestViaSystem(
     String url, {
     bool rebuild = false,
+    Duration receiveTimeout = const Duration(seconds: 11),
   }) async {
     final dio = await _systemDio(rebuild: rebuild);
-    return _requestHtml(dio, url);
+    return _requestHtml(dio, url, receiveTimeout: receiveTimeout);
   }
 
   static bool _isRetryableNetworkError(Object error) {
@@ -288,10 +353,12 @@ class DlsiteApiService {
         text.contains('timed out');
   }
 
-  Future<String> _fetchHtmlWithFallback(String url) async {
+  Future<String> _fetchHtmlWithFallback(
+    String url, {
+    Duration receiveTimeout = const Duration(seconds: 11),
+  }) async {
     final now = DateTime.now();
-    final preferJp =
-        _preferJpUntil != null && now.isBefore(_preferJpUntil!);
+    final preferJp = _preferJpUntil != null && now.isBefore(_preferJpUntil!);
     Object? systemError;
     bool systemGeoRestricted = false;
 
@@ -304,6 +371,7 @@ class DlsiteApiService {
           final result = await _requestViaSystem(
             url,
             rebuild: rebuild || attempt > 0,
+            receiveTimeout: receiveTimeout,
           );
           if (_looksGeoRestricted(url, result.body, result.finalUrl)) {
             systemGeoRestricted = true;
@@ -336,20 +404,32 @@ class DlsiteApiService {
     if (_jpProxyUsable || DlsiteJpProxyService.instance.enabled) {
       await _waitForDlsiteProxy();
       if (_jpProxyUsable) {
-        try {
-          final result = await _requestHtml(_dio, url);
-          if (!_looksGeoRestricted(url, result.body, result.finalUrl)) {
-            // 系统出口刚失败时，短时间优先走已验证可用的日本线路；
-            // 2 分钟后再重新探测系统出口，以便适应 VPN 节点切换。
-            if (systemError != null || systemGeoRestricted) {
-              _preferJpUntil = DateTime.now().add(const Duration(minutes: 2));
+        for (var attempt = 0; attempt < 2; attempt++) {
+          try {
+            final result = await _requestHtml(
+              _dio,
+              url,
+              receiveTimeout: receiveTimeout,
+            );
+            if (!_looksGeoRestricted(url, result.body, result.finalUrl)) {
+              // 系统出口刚失败时，短时间优先走已验证可用的日本线路；
+              // 2 分钟后再重新探测系统出口，以便适应 VPN 节点切换。
+              if (systemError != null || systemGeoRestricted) {
+                _preferJpUntil = DateTime.now().add(const Duration(minutes: 2));
+              }
+              return result.body;
             }
-            return result.body;
+            jpError = StateError('日本线路也被 DLsite 地区限制');
+            break;
+          } catch (e) {
+            jpError = e;
+            if (attempt == 0 && _isRetryableNetworkError(e)) {
+              await Future<void>.delayed(const Duration(milliseconds: 350));
+              continue;
+            }
+            _jpProxySkipUntil = DateTime.now().add(const Duration(minutes: 2));
+            break;
           }
-          jpError = StateError('日本线路也被 DLsite 地区限制');
-        } catch (e) {
-          jpError = e;
-          _jpProxySkipUntil = DateTime.now().add(const Duration(minutes: 2));
         }
       }
     }
@@ -382,7 +462,9 @@ class DlsiteApiService {
   static String workUrlForId(String id) {
     final normalized =
         RjCodeUtils.normalizeInput(id) ?? id.trim().toUpperCase();
-    return 'https://www.dlsite.com/maniax/work/=/product_id/$normalized.html';
+    // VJ 编号属于 DLsite Pro（商业/主机系）作品，其余默认走 maniax。
+    final section = normalized.startsWith('VJ') ? 'pro' : 'maniax';
+    return 'https://www.dlsite.com/$section/work/=/product_id/$normalized.html';
   }
 
   Future<DlsiteWorkDetail> fetchWorkDetailById(String id) {
@@ -438,13 +520,11 @@ class DlsiteApiService {
           'keyword/$encoded/';
     }
     if (safePage <= 1) return base;
-    return '$base' 'page/$safePage/';
+    return '$base'
+        'page/$safePage/';
   }
 
-  Future<DlsitePageResult> searchWorks(
-    String keyword, {
-    int page = 1,
-  }) async {
+  Future<DlsitePageResult> searchWorks(String keyword, {int page = 1}) async {
     final trimmed = keyword.trim();
     if (trimmed.isEmpty) {
       return const DlsitePageResult(works: [], hasNextPage: false);
@@ -493,44 +573,80 @@ class DlsiteApiService {
   }
 
   Future<DlsiteWorkDetail> fetchWorkDetail(String url) async {
-    final mem = _detailMemory[url];
+    final normalizedUrl = normalizeWorkUrl(url);
+    if (normalizedUrl.isEmpty) {
+      throw StateError('DLsite 详情页地址为空');
+    }
+    final id = RjCodeUtils.extract(normalizedUrl);
+    final mem = _detailMemory[normalizedUrl];
     if (mem != null &&
         DateTime.now().difference(mem.$2) < const Duration(minutes: 10)) {
       return mem.$1;
     }
-    final body = await _fetchHtml(
-      url,
-      ttl: const Duration(minutes: 15),
-      emptyMessage: 'DLsite 详情页返回内容为空',
-      errorMessage: 'DLsite 详情页请求失败',
-    );
-    var detail = parseDetailHtml(body, url: url);
-    // 类型标签统一显示中文；社团名 / CV 名保持原文。
     try {
-      final zhGenres =
-          await TagTranslationService.instance.translateTags(detail.genres);
-      if (zhGenres.isNotEmpty) {
-        detail = detail.copyWith(genres: zhGenres);
+      final body = await _fetchHtml(
+        normalizedUrl,
+        ttl: const Duration(minutes: 15),
+        emptyMessage: 'DLsite 详情页返回内容为空',
+        errorMessage: 'DLsite 详情页请求失败',
+        // 详情页包含画廊、简介和大量脚本，体积明显大于列表页；手机或
+        // 代理线路偏慢时 11 秒会误判超时，这里放宽到 22 秒。
+        receiveTimeout: const Duration(seconds: 22),
+      );
+      var detail = parseDetailHtml(body, url: normalizedUrl);
+      if (!_isUsableDetail(detail)) {
+        throw StateError('DLsite 详情页内容异常');
       }
+      // 类型标签统一显示中文；社团名 / CV 名保持原文。
+      try {
+        final zhGenres = await TagTranslationService.instance.translateTags(
+          detail.genres,
+        );
+        if (zhGenres.isNotEmpty) {
+          detail = detail.copyWith(genres: zhGenres);
+        }
+      } catch (_) {
+        // 标签翻译失败不影响详情页展示。
+      }
+      _detailMemory[normalizedUrl] = (detail, DateTime.now());
+      if (_detailMemory.length > 300) {
+        _detailMemory.remove(_detailMemory.keys.first);
+      }
+      return detail;
     } catch (_) {
-      // 标签翻译失败不影响详情页展示。
+      final fallback = _lookupCardFallback(normalizedUrl, id);
+      if (fallback != null) {
+        return DlsiteWorkDetail.fromWork(
+          fallback,
+          url: normalizedUrl,
+          isPartial: true,
+        );
+      }
+      rethrow;
     }
-    _detailMemory[url] = (detail, DateTime.now());
-    if (_detailMemory.length > 300) {
-      _detailMemory.remove(_detailMemory.keys.first);
-    }
-    return detail;
   }
 
-  static DlsiteWorkDetail parseDetailHtml(
-    String html, {
-    required String url,
-  }) {
+  static bool _isUsableDetail(DlsiteWorkDetail detail) {
+    if (detail.title.isEmpty) return false;
+    final hasRealTitle =
+        detail.id.isEmpty || detail.title.trim() != detail.id.trim();
+    final hasContent =
+        detail.images.isNotEmpty ||
+        detail.circle.isNotEmpty ||
+        detail.description.isNotEmpty ||
+        detail.genres.isNotEmpty ||
+        detail.info.isNotEmpty ||
+        detail.priceText.isNotEmpty;
+    return hasContent && (hasRealTitle || detail.images.isNotEmpty);
+  }
+
+  static DlsiteWorkDetail parseDetailHtml(String html, {required String url}) {
     final document = html_parser.parse(html);
 
     Map<String, dynamic>? product;
-    for (final script
-        in document.querySelectorAll('script[type="application/ld+json"]')) {
+    for (final script in document.querySelectorAll(
+      'script[type="application/ld+json"]',
+    )) {
       try {
         final decoded = jsonDecode(script.text);
         if (decoded is Map<String, dynamic> && decoded['@type'] == 'Product') {
@@ -542,15 +658,9 @@ class DlsiteApiService {
       }
     }
 
-    final urlId = RegExp(
-      r'(RJ\d+)',
-      caseSensitive: false,
-    ).firstMatch(url)?.group(1)?.toUpperCase();
+    final urlId = RjCodeUtils.extract(url);
     final rawId = _clean(product?['sku']?.toString()) ?? urlId ?? '';
-    final id =
-        RjCodeUtils.extract(rawId) ??
-        RjCodeUtils.extract(url) ??
-        rawId;
+    final id = RjCodeUtils.extract(rawId) ?? RjCodeUtils.extract(url) ?? rawId;
     final title =
         _clean(document.querySelector('#work_name')?.text) ??
         _clean(product?['name']?.toString()) ??
@@ -674,11 +784,9 @@ class DlsiteApiService {
 
     int? sales;
     int? favorites;
-    for (final item
-        in document.querySelectorAll('.c-productStatsItemPc')) {
+    for (final item in document.querySelectorAll('.c-productStatsItemPc')) {
       final term =
-          _clean(item.querySelector('.c-productStatsItemPc__term')?.text) ??
-          '';
+          _clean(item.querySelector('.c-productStatsItemPc__term')?.text) ?? '';
       final count = _toInt(
         _clean(item.querySelector('.c-productStatsItemPc__value')?.text),
       );
@@ -758,6 +866,7 @@ class DlsiteApiService {
       final work = _parseCard(card);
       if (work == null || work.id.isEmpty || !seenIds.add(work.id)) continue;
       works.add(work);
+      rememberCardFallback(work);
     }
 
     final nextLink = document.querySelector('link[rel="next"]');
@@ -768,8 +877,7 @@ class DlsiteApiService {
       'table.global_pagination a[href*="/page/"], '
       '.page_no a[data-value]',
     )) {
-      final raw =
-          link.attributes['data-value'] ?? _clean(link.text) ?? '';
+      final raw = link.attributes['data-value'] ?? _clean(link.text) ?? '';
       final value = int.tryParse(raw);
       if (value != null && value > page) {
         hasNumericNextPage = true;
@@ -788,17 +896,22 @@ class DlsiteApiService {
     final rawId =
         card.attributes['data-list_item_product_id']?.trim() ??
         card.attributes['data-product_id']?.trim() ??
-        card.querySelector('[data-product_id]')?.attributes['data-product_id']?.trim() ??
+        card
+            .querySelector('[data-product_id]')
+            ?.attributes['data-product_id']
+            ?.trim() ??
         '';
     final id = RjCodeUtils.extract(rawId) ?? rawId;
 
     final titleAnchor = card.querySelector(
       'a[data-component="search-result-title-link"], .work_name a',
     );
-    final title = _clean(titleAnchor?.attributes['title']) ??
+    final title =
+        _clean(titleAnchor?.attributes['title']) ??
         _clean(titleAnchor?.text) ??
         id;
-    final href = titleAnchor?.attributes['href']?.trim() ??
+    final href =
+        titleAnchor?.attributes['href']?.trim() ??
         (id.isNotEmpty
             ? 'https://www.dlsite.com/maniax/work/=/product_id/$id.html'
             : '');
@@ -882,9 +995,7 @@ class DlsiteApiService {
     final fromSpan = _toInt(countEl?.text);
     if (fromSpan != null) return fromSpan;
 
-    final match = RegExp(
-      r'販売数\s*[:：]?\s*([\d,，]+)',
-    ).firstMatch(workDlText);
+    final match = RegExp(r'販売数\s*[:：]?\s*([\d,，]+)').firstMatch(workDlText);
     return _toInt(match?.group(1));
   }
 

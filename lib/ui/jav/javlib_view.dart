@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../shell/floating_section_nav.dart';
 import '../widgets/pull_load_more.dart';
 import 'jav_api.dart';
 import 'jav_detail_screen.dart';
@@ -64,8 +65,8 @@ class _JavLibViewState extends ConsumerState<JavLibView> {
       return;
     }
     final gen = ++_generation;
-    final target = url ??
-        (_searchUrl.isNotEmpty ? _searchUrl : _categories[_mode].$2);
+    final target =
+        url ?? (_searchUrl.isNotEmpty ? _searchUrl : _categories[_mode].$2);
     final cacheId = 'javlib:$target';
     setState(() {
       if (!silent) {
@@ -91,7 +92,9 @@ class _JavLibViewState extends ConsumerState<JavLibView> {
         _error = null;
         _needVerify = false;
       });
-      unawaited(_fetchPage(gen, target: target, cacheId: cacheId, hadCache: true));
+      unawaited(
+        _fetchPage(gen, target: target, cacheId: cacheId, hadCache: true),
+      );
       return;
     }
     await _fetchPage(gen, target: target, cacheId: cacheId, hadCache: false);
@@ -104,7 +107,10 @@ class _JavLibViewState extends ConsumerState<JavLibView> {
     required bool hadCache,
   }) async {
     try {
-      final result = await JavLibBridge.instance.tryFetch(target, force: !hadCache);
+      final result = await JavLibBridge.instance.tryFetch(
+        target,
+        force: !hadCache,
+      );
       if (!mounted || gen != _generation) return;
       if (result == null) {
         if (hadCache) return;
@@ -170,9 +176,12 @@ class _JavLibViewState extends ConsumerState<JavLibView> {
 
   Future<void> _verify({bool append = false, String? url}) async {
     final target = url ?? _pendingVerifyUrl;
-    final result = await Navigator.of(context, rootNavigator: true).push<JavLibWebResult>(
-      MaterialPageRoute(builder: (_) => JavLibVerifyScreen(initialUrl: target)),
-    );
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<JavLibWebResult>(
+          MaterialPageRoute(
+            builder: (_) => JavLibVerifyScreen(initialUrl: target),
+          ),
+        );
     if (result == null || !mounted) return;
     final parsed = JavApiService.parseJavLibList(result.html, result.url);
     setState(() {
@@ -402,7 +411,7 @@ class _JavLibViewState extends ConsumerState<JavLibView> {
               ),
               Positioned(
                 right: 14,
-                bottom: 18,
+                bottom: floatingSectionBottomInset(context, minimum: 18),
                 child: JavZoomControls(
                   columns: _columns,
                   onMinus: () => setState(() {
@@ -522,8 +531,9 @@ class _JavLibViewState extends ConsumerState<JavLibView> {
   }
 
   void _openDetail(JavWork work) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)),
-    );
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)));
   }
 }

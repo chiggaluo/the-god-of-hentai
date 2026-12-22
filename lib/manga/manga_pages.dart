@@ -693,7 +693,7 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
         ),
         Positioned(
           right: 20,
-          bottom: 108,
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,

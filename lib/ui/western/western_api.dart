@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:html/dom.dart' as dom;
 
+import '../irm/irmlab_api.dart';
 import 'western_models.dart';
 import 'western_sites.dart';
 import 'western_store.dart';
@@ -1335,6 +1336,10 @@ class WesternApiService {
   }) async {
     if (work.source == 'pornhub') {
       return fetchPornhubDetail(work, cookie: cookie, userAgent: userAgent);
+    }
+    if (work.source == 'irm') {
+      final detail = await IrmlabApiService.fetchDetail(work);
+      return WesternDetailData(work: detail);
     }
     if (work.source == 'aggregator') {
       return fetchAggregatorDetail(work);

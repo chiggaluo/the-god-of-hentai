@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../safe_mode.dart';
+import '../shell/floating_section_nav.dart';
 import 'western_api.dart';
 import 'western_detail_screen.dart';
 import 'western_models.dart';
@@ -144,7 +145,12 @@ class _DickDrainersViewState extends ConsumerState<DickDrainersView> {
       onRefresh: () => _load(forceRefresh: true),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 32),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          4,
+          14,
+          floatingSectionBottomInset(context, minimum: 32),
+        ),
         itemCount: _works.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 16),
         itemBuilder: (context, index) {

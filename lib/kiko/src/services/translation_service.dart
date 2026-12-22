@@ -179,19 +179,23 @@ class TranslationService {
     return config.llmTargetLanguageName() == null ? config.targetLocale : null;
   }
 
-  /// 阅读器内嵌浏览器直连 Google 翻译时使用的配置。
+  /// 阅读器内嵌浏览器翻译时使用的配置（主要用于缓存键与界面显示）。
   ///
-  /// 对照 Readest：Google 免费接口会拒绝原生 HTTP 客户端（429），但从
-  /// WebView 的 `window.fetch` 发出请求可以正常返回。因此把当前翻译源和
-  /// 目标语言推给阅读器 JS，由 JS 在浏览器网络栈里直接完成段落翻译。
+  /// Google / Azure / Yandex 统一走 Dart 原生请求，不再由 WebView 直连，
+  /// 因此这里只需要把所选引擎和对应目标语言同步给阅读器 JS。
   Future<Map<String, String>> readerTranslationConfig() async {
     final prefs = await SharedPreferences.getInstance();
     final source = prefs.getString('translation_source') ?? _defaultSourceValue;
     final config = _getLanguageConfig(prefs, source);
+    final targetLang = switch (source) {
+      'readest_yandex' => _yandexTargetLang(config.targetLocale),
+      'readest_azure' => _microsoftTargetLang(config.targetLocale),
+      _ => _googleTargetLang(config.targetLocale),
+    };
     return {
       'provider': source,
       'sourceLang': '',
-      'targetLang': _googleTargetLang(config.targetLocale),
+      'targetLang': targetLang,
     };
   }
 
@@ -293,7 +297,10 @@ class TranslationService {
     }
     // 对照 Readest：只使用当前选中的翻译源，失败立即返回错误，
     // 不再串行尝试 Google2 → 有道 → Microsoft（旧接口超时会让 UI 长时间卡在“正在翻译”）。
-    if (fastMode && (source == 'readest_azure' || source == 'readest_yandex')) {
+    if (fastMode &&
+        (source == 'readest_google' ||
+            source == 'readest_azure' ||
+            source == 'readest_yandex')) {
       return _raceReaderFast(text, sourceLang, source, config);
     }
     return _translateSingleTimed(text, sourceLang, source, config);
@@ -320,15 +327,19 @@ class TranslationService {
     }
   }
 
-  Duration _timeoutForSource(String source) {
+  Duration _timeoutForSource(String source, {bool fastMode = false}) {
     switch (source) {
       case 'llm':
         return const Duration(seconds: 90);
       case 'readest_google':
         return const Duration(seconds: 15);
       case 'readest_azure':
-      case 'readest_yandex':
         return const Duration(seconds: 25);
+      case 'readest_yandex':
+        // Yandex 需要先后访问 .ru（会话）与 .net（翻译）两个域名；直连网络下
+        // 仅两处 TLS 建连就可能超过 12 秒，阅读器快速路径给足首段握手时间，
+        // 会话建立后的后续段落会复用连接，速度恢复正常。
+        return Duration(seconds: fastMode ? 35 : 25);
       default:
         return const Duration(seconds: 20);
     }
@@ -338,15 +349,16 @@ class TranslationService {
     String text,
     String? sourceLang,
     String source,
-    _TranslationLanguageConfig config,
-  ) async {
+    _TranslationLanguageConfig config, {
+    bool fastMode = false,
+  }) async {
     try {
       final result = await _translateSingle(
         text,
         sourceLang,
         source,
         config,
-      ).timeout(_timeoutForSource(source));
+      ).timeout(_timeoutForSource(source, fastMode: fastMode));
       if (result.trim().isEmpty) {
         throw const FormatException('翻译服务返回空结果');
       }
@@ -359,17 +371,30 @@ class TranslationService {
     }
   }
 
-  /// Azure/Yandex 首次需要认证/会话握手，延迟明显。阅读器快速模式下
-  /// 优先等待当前源 0.9 秒，随后并行请求最快的 Google 免费接口，谁先成功用谁；
-  /// 选中的源本身仍然保留，失败时不影响原有能力。
+  static const _readerFallbackOrder = [
+    'readest_yandex',
+    'readest_google',
+    'readest_azure',
+  ];
+
+  /// 阅读器快速模式：先请求当前选中的引擎，失败或等待过久时依次对冲其余
+  /// Readest 免费引擎，谁先成功用谁。
+  ///
+  /// 这样即使某个引擎被当前网络阻断（例如 Bing 返回 401、Google 返回 429），
+  /// 也不会卡住整段翻译；首段 Yandex 握手较慢时也能自动由 Google 兜底。
   Future<String> _raceReaderFast(
     String text,
     String? sourceLang,
     String source,
     _TranslationLanguageConfig config,
   ) {
+    final chain = <String>[source];
+    for (final fallback in _readerFallbackOrder) {
+      if (fallback != source && !chain.contains(fallback)) chain.add(fallback);
+    }
     final completer = Completer<String>();
     var pending = 0;
+    var nextIndex = 0;
     Object? lastError;
     Timer? hedgeTimer;
     Timer? hardTimer;
@@ -379,17 +404,39 @@ class TranslationService {
       hardTimer?.cancel();
     }
 
-    void failIfDone(Object error) {
-      lastError = error;
-      if (pending <= 0 && !completer.isCompleted) {
-        stopTimers();
-        completer.completeError(lastError ?? StateError('没有可用的翻译源'));
-      }
+    void finishError() {
+      if (completer.isCompleted || pending > 0) return;
+      stopTimers();
+      completer.completeError(
+        lastError ?? ReadestTranslatorException('翻译失败，请检查网络节点'),
+      );
     }
 
-    void attempt(String src) {
+    late void Function() attemptNext;
+
+    void scheduleHedge() {
+      hedgeTimer?.cancel();
+      if (nextIndex >= chain.length || completer.isCompleted) return;
+      final delay = chain.first == 'readest_yandex' && nextIndex == 1
+          ? const Duration(milliseconds: 2200)
+          : const Duration(milliseconds: 900);
+      hedgeTimer = Timer(delay, () {
+        if (completer.isCompleted || nextIndex >= chain.length) return;
+        attemptNext();
+      });
+    }
+
+    attemptNext = () {
+      if (completer.isCompleted || nextIndex >= chain.length) return;
+      final src = chain[nextIndex++];
       pending++;
-      _translateSingleTimed(text, sourceLang, src, config).then(
+      _translateSingleTimed(
+        text,
+        sourceLang,
+        src,
+        config,
+        fastMode: true,
+      ).then(
         (result) {
           pending--;
           if (completer.isCompleted) return;
@@ -398,23 +445,17 @@ class TranslationService {
         },
         onError: (Object error) {
           pending--;
+          lastError = error;
           if (completer.isCompleted) return;
-          if (src == source && hedgeTimer?.isActive == true) {
-            hedgeTimer?.cancel();
-            attempt('readest_google');
-            return;
-          }
-          failIfDone(error);
+          if (nextIndex < chain.length) attemptNext();
+          if (pending == 0) finishError();
         },
       );
-    }
+      if (pending == 1) scheduleHedge();
+    };
 
-    attempt(source);
-    hedgeTimer = Timer(const Duration(milliseconds: 900), () {
-      if (completer.isCompleted) return;
-      attempt('readest_google');
-    });
-    hardTimer = Timer(const Duration(seconds: 26), () {
+    attemptNext();
+    hardTimer = Timer(const Duration(seconds: 48), () {
       if (completer.isCompleted) return;
       stopTimers();
       completer.completeError(

@@ -441,7 +441,8 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: AspectRatio(
-        aspectRatio: 16 / 9,
+        // IRMLAB 使用 DMM 竖版包装图（约 295:400），其余站点保持横版 16:9。
+        aspectRatio: _work.source == 'irm' ? 295 / 400 : 16 / 9,
         child: ColoredBox(color: kWesternPanel, child: child),
       ),
     );
