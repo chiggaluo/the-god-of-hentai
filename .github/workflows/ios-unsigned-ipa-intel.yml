@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ios-unsigned-ipa-intel.yml'
-      - '.github/workflows/ci-build-log.yml'
   workflow_dispatch:
 
 permissions:
@@ -85,15 +84,14 @@ jobs:
       - name: Publish CI failure log for diagnosis
         if: failure()
         run: |
-          set -euo pipefail
           if [ -f /tmp/ci-build.log ]; then
-            tail -n 500 /tmp/ci-build.log > .ci-build-failure.log
+            tail -n 700 /tmp/ci-build.log > .ci-build-failure.txt
           else
-            echo 'no build log captured' > .ci-build-failure.log
+            echo 'no build log captured' > .ci-build-failure.txt
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add .ci-build-failure.log
+          git add -f .ci-build-failure.txt
           git commit -m 'ci: capture Intel iOS build failure log [skip ci]' || true
           git push origin HEAD:main || true
 
