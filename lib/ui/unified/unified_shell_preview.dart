@@ -684,18 +684,11 @@ class _TopBar extends ConsumerWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12.5),
-                child: identity.hasCustomIcon
-                    ? Image.memory(
-                        identity.iconBytes!,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.high,
-                      )
-                    : Image.asset(
-                        'assets/icon/hentai_god.png',
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.high,
-                      ),
+                child: Image.asset(
+                  'assets/icon/hentai_god.png',
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.high,
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -3301,18 +3294,11 @@ class _GlobalMineHub extends ConsumerWidget {
                       ],
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: identity.hasCustomIcon
-                        ? Image.memory(
-                            identity.iconBytes!,
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                            filterQuality: FilterQuality.high,
-                          )
-                        : Image.asset(
-                            'assets/icon/hentai_god.png',
-                            fit: BoxFit.cover,
-                            filterQuality: FilterQuality.high,
-                          ),
+                    child: Image.asset(
+                      'assets/icon/hentai_god.png',
+                      fit: BoxFit.cover,
+                      filterQuality: FilterQuality.high,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -3972,11 +3958,6 @@ class _AppIdentitySettingCard extends ConsumerStatefulWidget {
 
 class _AppIdentitySettingCardState
     extends ConsumerState<_AppIdentitySettingCard> {
-  bool _pickingIcon = false;
-
-  bool get _isDesktop =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-
   Future<void> _editName() async {
     final identity = ref.read(customAppIdentityProvider);
     final nextName = await showDialog<String>(
@@ -3991,40 +3972,6 @@ class _AppIdentitySettingCardState
     await ref.read(customAppIdentityProvider.notifier).setName(nextName);
   }
 
-  Future<void> _pickIcon() async {
-    if (_pickingIcon) return;
-    setState(() => _pickingIcon = true);
-    try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.image,
-        dialogTitle: '选择应用图标',
-      );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (bytes.isEmpty || !mounted) return;
-      final cropped = await showDialog<Uint8List>(
-        context: context,
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        builder: (_) => _BackgroundCropDialog(
-          imageBytes: bytes,
-          aspectRatio: 1.0,
-          outputWidth: 512,
-          outputHeight: 512,
-          title: '裁剪应用图标',
-          confirmLabel: '使用此图标',
-          headerIcon: Icons.apps_rounded,
-          encodePng: true,
-        ),
-      );
-      if (cropped == null || !mounted) return;
-      await ref.read(customAppIdentityProvider.notifier).setIcon(cropped);
-    } catch (_) {
-      // 选择失败或取消时保持原图标。
-    } finally {
-      if (mounted) setState(() => _pickingIcon = false);
-    }
-  }
-
   Future<void> _reset() async {
     await ref.read(customAppIdentityProvider.notifier).reset();
   }
@@ -4032,7 +3979,7 @@ class _AppIdentitySettingCardState
   @override
   Widget build(BuildContext context) {
     final identity = ref.watch(customAppIdentityProvider);
-    final hasCustom = identity.isCustomized;
+    final hasCustom = identity.hasCustomName;
     final preview = Container(
       width: 64,
       height: 64,
@@ -4051,24 +3998,12 @@ class _AppIdentitySettingCardState
           ),
         ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: identity.hasCustomIcon
-          ? Image.memory(
-              identity.iconBytes!,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              filterQuality: FilterQuality.high,
-              errorBuilder: (_, _, _) => Image.asset(
-                'assets/icon/hentai_god.png',
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.high,
-              ),
-            )
-          : Image.asset(
-              'assets/icon/hentai_god.png',
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.high,
-            ),
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.badge_outlined,
+        size: 28,
+        color: Color(0xFF6DF2B8),
+      ),
     );
     final info = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4095,7 +4030,7 @@ class _AppIdentitySettingCardState
                   ),
                   const SizedBox(width: 8),
                   _MiniTag(
-                    text: _pickingIcon ? '处理中' : (hasCustom ? '已自定义' : '默认标识'),
+                    text: hasCustom ? '已自定义' : '默认名称',
                     color: hasCustom
                         ? const Color(0xFF6DF2B8)
                         : const Color(0xFFB7C3D4),
@@ -4104,9 +4039,7 @@ class _AppIdentitySettingCardState
               ),
               const SizedBox(height: 6),
               Text(
-                _isDesktop
-                    ? '自定义软件名称和应用图标，修改后立即应用到软件标识、窗口标题与切换器并保存在本机；系统桌面快捷方式和安装包标识仍由打包决定。'
-                    : '自定义软件名称和应用图标，修改后立即应用到软件内标识和切换器并保存在本机；手机桌面的应用名和图标由安装包决定，无法在运行时直接覆盖。',
+                '自定义软件名称，修改后立即应用到软件标识、窗口标题与切换器并保存在本机；手机桌面的应用名由安装包决定，无法在运行时直接修改。',
                 softWrap: true,
                 style: TextStyle(
                   fontSize: 11.2,
@@ -4138,12 +4071,6 @@ class _AppIdentitySettingCardState
           icon: Icons.edit_rounded,
           color: const Color(0xFFD8DEEA),
           onTap: _editName,
-        ),
-        _SmallActionButton(
-          label: _pickingIcon ? '处理中' : '换图标',
-          icon: Icons.image_outlined,
-          color: const Color(0xFFD8DEEA),
-          onTap: _pickingIcon ? null : _pickIcon,
         ),
       ],
     );
@@ -4566,20 +4493,12 @@ class _BackgroundCropDialog extends StatefulWidget {
     required this.aspectRatio,
     required this.outputWidth,
     required this.outputHeight,
-    this.title = '裁剪界面背景',
-    this.confirmLabel = '使用此背景',
-    this.headerIcon = Icons.wallpaper_rounded,
-    this.encodePng = false,
   });
 
   final Uint8List imageBytes;
   final double aspectRatio;
   final int outputWidth;
   final int outputHeight;
-  final String title;
-  final String confirmLabel;
-  final IconData headerIcon;
-  final bool encodePng;
 
   @override
   State<_BackgroundCropDialog> createState() => _BackgroundCropDialogState();
@@ -4719,7 +4638,7 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
     final output = await picture.toImage(outW, outH);
     final data = await output.toByteData(format: ui.ImageByteFormat.rawRgba);
     Uint8List? pngBytes;
-    if (!widget.encodePng && data != null) {
+    if (data != null) {
       try {
         final decoded = ui_image.Image.fromBytes(
           width: outW,
@@ -4880,10 +4799,10 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
                       borderRadius: BorderRadius.circular(11),
                       color: const Color(0xFF6DF2D2).withValues(alpha: 0.14),
                     ),
-                    child: Icon(
-                      widget.headerIcon,
+                    child: const Icon(
+                      Icons.wallpaper_rounded,
                       size: 19,
-                      color: const Color(0xFF6DF2D2),
+                      color: Color(0xFF6DF2D2),
                     ),
                   ),
                   const SizedBox(width: 11),
@@ -4891,9 +4810,9 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
+                        const Text(
+                          '裁剪界面背景',
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
@@ -4972,7 +4891,7 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
                           ),
                         ),
                         child: Text(
-                          _exporting ? '处理中…' : widget.confirmLabel,
+                          _exporting ? '处理中…' : '使用此背景',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
