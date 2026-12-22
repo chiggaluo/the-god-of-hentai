@@ -1,0 +1,113 @@
+name: Build iOS Unsigned IPA (fallback)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-unsigned-ipa-alt.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    name: Build unsigned IPA fallback
+    runs-on: macos-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show toolchain
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+          cache: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          missing=()
+          for tool in meson ninja cmake pkgconf; do
+            command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            brew install "${missing[@]}"
+          fi
+          pod --version
+          meson --version
+          ninja --version
+          cmake --version
+          pkgconf --version
+
+      - name: Resolve Flutter dependencies
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter precache --ios
+          flutter pub get
+
+      - name: Build unsigned IPA
+        run: |
+          set -euo pipefail
+          go version
+          python3 scripts/build_ios.py
+          ls -lh dist/ios
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hengtai-ios-unsigned-ipa
+          path: dist/ios/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish downloadable IPA release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n1)
+          if [ -z "$version" ]; then
+            echo "pubspec.yaml 缺少 version。" >&2
+            exit 1
+          fi
+          tag="hengtai-${version//+/-}"
+          ipa="$(ls dist/ios/*.ipa | head -n1)"
+          asset="hengtai-${version}-ios-unsigned.ipa"
+          cp "$ipa" "$asset"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "亨泰之神 ${version}" \
+              --notes "亨泰之神 ${version} 自动构建发布。包含 iOS 未签名 IPA 与 Windows 便携版 zip。" \
+              --latest
+          fi
+          gh release upload "$tag" "$asset" --clobber
+          echo "已上传 $asset 到 Release $tag"
