@@ -15,7 +15,7 @@ ENVIRONMENT_DEFINES = [
 
 
 class AppBuild:
-    slug = 'guoapp'
+    slug = 'hengtai'
     display_name = '亨泰之神'
 
     @property
