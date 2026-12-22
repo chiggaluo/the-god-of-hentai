@@ -51,15 +51,15 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          if ! command -v pod >/dev/null 2>&1; then
-            brew install cocoapods
+          if ! command -v meson >/dev/null 2>&1; then
+            python3 -m pip install --upgrade meson
           fi
           missing=()
-          for tool in meson ninja cmake pkgconf; do
+          for tool in pod ninja cmake pkgconf; do
             command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            brew install "${missing[@]}"
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install "${missing[@]}"
           fi
           pod --version
           meson --version
