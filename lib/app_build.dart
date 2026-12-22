@@ -7,4 +7,4 @@ String get appName {
   return custom;
 }
 
-const appSlug = 'guoapp';
+const appSlug = 'hengtai';
