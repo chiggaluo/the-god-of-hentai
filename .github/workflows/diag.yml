@@ -1,0 +1,48 @@
+name: CI diagnostic
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/diag.yml'
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Probe download and git push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set +e
+          {
+            echo '== whoami =='
+            git config --get remote.origin.url
+            echo '== curl =='
+            curl -sS -D /tmp/headers.txt -o /tmp/probe.zip --max-time 90 'https://aka.doubaocdn.com/s/qcp6belbfl'
+            echo "curl_exit=$?"
+            cat /tmp/headers.txt
+            ls -lh /tmp/probe.zip
+            file /tmp/probe.zip
+            unzip -l /tmp/probe.zip | head -n 15
+            echo "unzip_exit=$?"
+            echo '== git push =='
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            echo "probe $(date -u +%FT%TZ)" > .github/ci_probe.txt
+            git add .github/ci_probe.txt
+            git commit -m 'test: ci probe'
+            git push origin HEAD:main
+            echo "push_exit=$?"
+          } > /tmp/diag.log 2>&1
+          cat /tmp/diag.log
+          gh issue create --title 'CI diagnostic output' --body-file /tmp/diag.log
