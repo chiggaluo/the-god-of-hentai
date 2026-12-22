@@ -46,7 +46,9 @@ class MangaFavoriteSyncService extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _loadState() async {
-    final raw = await JhentaiStore.instance.readRawConfig('favoritePoolSyncState');
+    final raw = await JhentaiStore.instance.readRawConfig(
+      'favoritePoolSyncState',
+    );
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(raw);
@@ -56,14 +58,20 @@ class MangaFavoriteSyncService extends ChangeNotifier {
   }
 
   Future<void> _saveState(Map<String, dynamic> state) async {
-    await JhentaiStore.instance.writeRawConfig('favoritePoolSyncState', jsonEncode(state));
+    await JhentaiStore.instance.writeRawConfig(
+      'favoritePoolSyncState',
+      jsonEncode(state),
+    );
   }
 
   Future<List<Map<String, dynamic>>> loadRecentAdded() async {
     final state = await _loadState();
     final list = state['lastAdded'];
     if (list is List) {
-      final out = list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      final out = list
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
       recentAdded
         ..clear()
         ..addAll(out);
@@ -91,7 +99,8 @@ class MangaFavoriteSyncService extends ChangeNotifier {
       if (cat != null) catToPool.putIfAbsent(cat, () => i);
     }
     if (catToPool.isEmpty) {
-      lastResult = '没有找到 0-... 到 9-... 的编号卡池。请先在原版 JHenTai 导入 10 个 TXT 卡池，或手动创建以「0-」到「9-」开头的卡池。';
+      lastResult =
+          '没有找到 0-... 到 9-... 的编号卡池。请先在原版 JHenTai 导入 10 个 TXT 卡池，或手动创建以「0-」到「9-」开头的卡池。';
       notifyListeners();
       return;
     }
@@ -105,7 +114,10 @@ class MangaFavoriteSyncService extends ChangeNotifier {
     final state = await _loadState();
     final addedLog = <Map<String, dynamic>>[];
     final prevRecent = (state['lastAdded'] is List)
-        ? (state['lastAdded'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        ? (state['lastAdded'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
         : <Map<String, dynamic>>[];
     var totalAdded = 0;
     var totalPages = 0;
@@ -116,7 +128,8 @@ class MangaFavoriteSyncService extends ChangeNotifier {
     final startedAt = DateTime.now().millisecondsSinceEpoch;
 
     try {
-      final ordered = catToPool.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+      final ordered = catToPool.entries.toList()
+        ..sort((a, b) => a.key.compareTo(b.key));
       for (final entry in ordered) {
         if (stopping) {
           interrupted = true;
@@ -126,7 +139,10 @@ class MangaFavoriteSyncService extends ChangeNotifier {
         final poolIdx = entry.value;
         var pool = pools[poolIdx];
         final seenOnSite = <int>{};
-        final existingGids = pool.galleries.map(_gidOfUrl).whereType<int>().toSet();
+        final existingGids = pool.galleries
+            .map(_gidOfUrl)
+            .whereType<int>()
+            .toSet();
         final newUrls = <String>[];
         String? next;
         var page = 0;
@@ -142,11 +158,15 @@ class MangaFavoriteSyncService extends ChangeNotifier {
           page++;
           totalPages++;
           totalRequests++;
-          progressText = '同步「${pool.name}」· 第 $page 页 · 请求 $totalRequests 次 · 新增 $totalAdded 部';
+          progressText =
+              '同步「${pool.name}」· 第 $page 页 · 请求 $totalRequests 次 · 新增 $totalAdded 部';
           notifyListeners();
           MangaPageResult result;
           try {
-            result = await EhClient.instance.fetchFavorites(categoryIndex: cat, nextGid: next);
+            result = await EhClient.instance.fetchFavorites(
+              categoryIndex: cat,
+              nextGid: next,
+            );
           } catch (e) {
             interrupted = true;
             progressText = '同步中断：$e';
@@ -158,7 +178,7 @@ class MangaFavoriteSyncService extends ChangeNotifier {
             if (existingGids.add(g.gid)) {
               final url = g.galleryUrl.isNotEmpty
                   ? g.galleryUrl
-                  : 'https://e-hentai.org/g/${g.gid}/${g.token}/';
+                  : 'https://exhentai.org/g/${g.gid}/${g.token}/';
               newUrls.add(url);
               newOnPage++;
               addedLog.add({
@@ -182,8 +202,10 @@ class MangaFavoriteSyncService extends ChangeNotifier {
             newUrls.clear();
             await JhentaiStore.instance.updateRandomPoolConfig(pools: pools);
           }
-          if (newOnPage == 0) pagesWithoutNew++;
-          else pagesWithoutNew = 0;
+          if (newOnPage == 0)
+            pagesWithoutNew++;
+          else
+            pagesWithoutNew = 0;
           if (next == null || result.galleries.isEmpty) {
             categoryComplete = true;
             break;
@@ -198,7 +220,10 @@ class MangaFavoriteSyncService extends ChangeNotifier {
 
         if (categoryComplete && !stopping) {
           final prevSynced = (state[pool.name] is List)
-              ? (state[pool.name] as List).map((e) => int.tryParse('$e')).whereType<int>().toSet()
+              ? (state[pool.name] as List)
+                    .map((e) => int.tryParse('$e'))
+                    .whereType<int>()
+                    .toSet()
               : <int>{};
           if (full) {
             // 全量完整翻页后：只移除“上次站点同步过、这次站点已取消收藏”的条目；
@@ -210,7 +235,10 @@ class MangaFavoriteSyncService extends ChangeNotifier {
               return !prevSynced.contains(gid);
             }).toList();
             if (filtered.length != pool.galleries.length) {
-              pools[poolIdx] = MangaRandomPool(name: pool.name, galleries: filtered);
+              pools[poolIdx] = MangaRandomPool(
+                name: pool.name,
+                galleries: filtered,
+              );
               pool = pools[poolIdx];
               await JhentaiStore.instance.updateRandomPoolConfig(pools: pools);
             }
@@ -253,14 +281,19 @@ class MangaFavoriteSyncService extends ChangeNotifier {
     try {
       final snap = await JhentaiStore.instance.loadSnapshot();
       if (!snap.isLoggedIn) return;
-      final hasNumbered = snap.randomPools.any((p) => numberedCategoryOfPool(p.name) != null);
+      final hasNumbered = snap.randomPools.any(
+        (p) => numberedCategoryOfPool(p.name) != null,
+      );
       if (!hasNumbered) return;
       // 约 6 小时执行一次启动增量同步；手动同步与“全量识别”不受此限制。
       final state = await _loadState();
       final last = (state['lastStartupAutoSyncAt'] is num)
           ? (state['lastStartupAutoSyncAt'] as num).toInt()
-          : (state['lastSyncAt'] is num ? (state['lastSyncAt'] as num).toInt() : 0);
-      if (last > 0 && DateTime.now().millisecondsSinceEpoch - last < 6 * 3600 * 1000) {
+          : (state['lastSyncAt'] is num
+                ? (state['lastSyncAt'] as num).toInt()
+                : 0);
+      if (last > 0 &&
+          DateTime.now().millisecondsSinceEpoch - last < 6 * 3600 * 1000) {
         return;
       }
       await syncFavorites(full: false);

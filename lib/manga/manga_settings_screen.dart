@@ -86,13 +86,13 @@ class _MangaSettingsScreenState extends State<MangaSettingsScreen> {
         title: '账户',
         subtitle: snap == null
             ? '登录、登出、查看与复制 Cookie'
-            : '${snap.userName} · ${snap.isLoggedIn ? '已登录' : '未登录'} · ${snap.site == 'EX' ? 'ExHentai' : 'E-Hentai'}',
+            : '${snap.userName} · ${snap.isLoggedIn ? '已登录' : '未登录'} · ExHentai',
       ),
       _SettingEntry(
         kind: _MangaSettingKind.ehStyle,
         icon: Icons.public_rounded,
-        title: 'EH 设置',
-        subtitle: '站点选择、优先重定向至表站、标题语言与首页样式',
+        title: 'ExHentai 设置',
+        subtitle: '漫画模块固定使用 ExHentai（里站）· 标题语言与首页样式',
       ),
       _SettingEntry(
         kind: _MangaSettingKind.style,
@@ -862,7 +862,7 @@ class _AccountViewState extends State<_AccountView> {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       final text = data?.text?.trim() ?? '';
       if (text.isEmpty) {
-        throw MangaException('剪贴板为空：请先复制浏览器里的 E-Hentai Cookie。');
+        throw MangaException('剪贴板为空：请先复制浏览器里 ExHentai 的完整 Cookie。');
       }
       final r = await EhClient.instance.loginWithCookies(text);
       await widget.reload();
@@ -911,6 +911,29 @@ class _AccountViewState extends State<_AccountView> {
     }
   }
 
+  Future<void> _refreshExSession() async {
+    if (_quickBusy) return;
+    setState(() {
+      _quickBusy = true;
+      _quickMsg = '正在向 exhentai.org 刷新并验证里站凭证…';
+    });
+    try {
+      final r = await EhClient.instance.refreshExSession();
+      await widget.reload();
+      if (!mounted) return;
+      setState(() {
+        _quickBusy = false;
+        _quickMsg = r;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _quickBusy = false;
+        _quickMsg = e.toString();
+      });
+    }
+  }
+
   Future<void> _logout() async {
     if (_quickBusy) return;
     final ok = await showDialog<bool>(
@@ -918,7 +941,7 @@ class _AccountViewState extends State<_AccountView> {
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1B2030),
         title: const Text('退出登录？'),
-        content: const Text('会清除本软件独立数据库中保存的 E-Hentai Cookie 与账户名，不影响其他软件。'),
+        content: const Text('会清除本软件独立数据库中保存的 ExHentai Cookie 与账户名，不影响其他软件。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -947,6 +970,7 @@ class _AccountViewState extends State<_AccountView> {
   bool _isSuccessMessage(String? msg) {
     if (msg == null) return false;
     return msg.startsWith('已登录') ||
+        msg.contains('ExHentai 登录有效') ||
         msg.contains('已退出') ||
         msg.contains('已复制') ||
         msg.contains('已获取') ||
@@ -982,7 +1006,7 @@ class _AccountViewState extends State<_AccountView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: const Color(0xFF1B2030),
-          title: const Text('E-Hentai Cookie'),
+          title: const Text('ExHentai Cookie'),
           content: SizedBox(
             width: 520,
             child: Column(
@@ -1071,8 +1095,8 @@ class _AccountViewState extends State<_AccountView> {
             const SizedBox(height: 4),
             Text(
               snap.isLoggedIn
-                  ? 'UID：${snap.memberId.isEmpty ? '—' : snap.memberId} · 站点：${snap.site == 'EX' ? 'ExHentai' : 'E-Hentai'}'
-                  : '在本软件内登录即可查看收藏、关注并同步收藏夹到随机卡池。',
+                  ? 'UID：${snap.memberId.isEmpty ? '—' : snap.memberId} · 站点：ExHentai（里站）${snap.hasValidIgneousCookie ? ' · igneous 有效' : ' · 缺少有效 igneous，请点下方「刷新 ExHentai 凭证」'}'
+                  : '在本软件内登录 ExHentai 即可查看收藏、关注并同步收藏夹到随机卡池。',
               style: TextStyle(
                 fontSize: 12.5,
                 color: Colors.white.withValues(alpha: 0.58),
@@ -1088,6 +1112,12 @@ class _AccountViewState extends State<_AccountView> {
                   icon: const Icon(Icons.key_rounded, size: 18),
                   label: const Text('查看 / 复制 Cookie'),
                 ),
+                if (snap.isLoggedIn)
+                  OutlinedButton.icon(
+                    onPressed: _quickBusy ? null : _refreshExSession,
+                    icon: const Icon(Icons.sync_rounded, size: 18),
+                    label: const Text('刷新 ExHentai 凭证'),
+                  ),
                 if (snap.isLoggedIn)
                   OutlinedButton.icon(
                     onPressed: _quickBusy ? null : _logout,
@@ -1134,8 +1164,8 @@ class _AccountViewState extends State<_AccountView> {
             ),
             const SizedBox(height: 10),
             const Text(
-              '网页登录：在软件内打开 E-Hentai 原站，登录成功后会自动提取 Cookie（包括 ExHentai 访问凭证）并返回。\n'
-              '剪贴板登录：先在浏览器登录 e-hentai.org，再复制完整 Cookie 请求头；也支持 Cookie-Editor 导出的 JSON。',
+              '网页登录：在软件内完成官方账户登录后，不再跳转表站或里站网页，由软件直接向 exhentai.org 获取 igneous 并验证里站画廊；如遇 Cloudflare 请手动完成一次验证。\n'
+              '剪贴板登录：先在浏览器登录 ExHentai，再复制完整 Cookie（需包含 ipb_member_id、ipb_pass_hash；缺少 igneous 时软件会自动向 exhentai.org 刷新）；也支持 Cookie-Editor 导出的 JSON。',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.55,
@@ -1149,7 +1179,7 @@ class _AccountViewState extends State<_AccountView> {
           title: '账号密码登录（备用）',
           children: [
             const Text(
-              '直接使用 E-Hentai 论坛账号密码登录；如果失败，请优先使用上面的快捷登录。Cookie 只保存在本软件自己的数据库。',
+              '直接使用 ExHentai 官方论坛账号密码登录（ExHentai 没有独立密码接口，认证仍走官方 forums.e-hentai.org，但后续只访问和验证 exhentai.org）。Cookie 只保存在本软件自己的数据库。',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
@@ -1226,47 +1256,42 @@ class _EhSettingsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final site = snap.site.toUpperCase() == 'EX' ? 'EX' : 'EH';
-    final siteBase = site == 'EX'
-        ? 'https://exhentai.org'
-        : 'https://e-hentai.org';
+    final siteBase = 'https://exhentai.org';
     final siteConfigUrl = '$siteBase/uconfig.php';
     final myTagsUrl = '$siteBase/mytags';
     return Column(
       children: [
         _SectionCard(
-          title: '站点',
-          children: [
-            _ChoiceRow<String>(
-              label: '使用站点',
-              hint: 'ExHentai 需要登录 Cookie；未登录时会自动回落到 E-Hentai。',
-              value: site,
-              options: const [
-                (value: 'EH', label: 'E-Hentai（表站）'),
-                (value: 'EX', label: 'ExHentai（里站）'),
-              ],
-              onChanged: (v) async {
-                await JhentaiStore.instance.updateSite(v);
-                await EhClient.instance.refreshSettings();
-                await reload();
-              },
-            ),
-            _ToggleRow(
-              label: '优先重定向至表站（redirect2Eh）',
-              hint: '对应原版 EHSetting.redirect2Eh。',
-              value: snap.redirect2Eh,
-              onChanged: (v) =>
-                  _updateField('EHSetting', 'redirect2Eh', v, reload),
-            ),
-          ],
-        ),
-        _SectionCard(
-          title: 'EH 站点设置',
+          title: 'ExHentai（里站）',
           children: [
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
-                '在外部浏览器打开当前站点（EX 或 EH）的站点设置与 My Tags。',
+                '本软件漫画模块固定只访问 ExHentai 里站（https://exhentai.org），不会回落到 E-Hentai 表站，也不再提供站点切换或 redirect2Eh。'
+                '账户密码认证仍走官方 forums.e-hentai.org（ExHentai 没有独立登录接口），完成后由软件向 exhentai.org 获取 igneous 并验证里站访问。',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: Colors.white60,
+                ),
+              ),
+            ),
+            Text(
+              '当前凭证：${snap.isLoggedIn ? (snap.hasValidIgneousCookie ? '已登录，igneous 有效' : '已登录，但缺少有效 igneous（请在账户页点「刷新 ExHentai 凭证」）') : '未登录'}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        _SectionCard(
+          title: 'ExHentai 站点设置',
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '在外部浏览器打开 ExHentai 里站的站点设置与 My Tags。',
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.45,
@@ -1277,7 +1302,7 @@ class _EhSettingsView extends StatelessWidget {
             OutlinedButton.icon(
               onPressed: () => _openExternal(context, siteConfigUrl),
               icon: const Icon(Icons.tune_rounded, size: 18),
-              label: Text('打开 ${site} 站点设置'),
+              label: const Text('打开 ExHentai 站点设置'),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
@@ -1887,7 +1912,7 @@ class _NetworkSettingsViewState extends State<_NetworkSettingsView> {
             const SizedBox(height: 8),
             _ToggleRow(
               label: '是否按域名自动选择代理',
-              hint: '开启后，仅 E-Hentai / ExHentai / 图片域名走代理，其他请求直连。',
+              hint: '开启后，ExHentai 与图片域名走代理，其他请求直连。',
               value: snap.perHostProxyRouting,
               onChanged: (v) => _updateField(
                 'networkSetting',

@@ -135,7 +135,7 @@ class _MangaRandomPageState extends State<MangaRandomPage> {
       final gid = int.tryParse(m.group(1)!);
       final token = m.group(2)!;
       if (gid == null) continue;
-      if (seen.add(gid)) out.add('https://e-hentai.org/g/$gid/$token/');
+      if (seen.add(gid)) out.add('https://exhentai.org/g/$gid/$token/');
     }
     return out;
   }
@@ -374,9 +374,7 @@ class _MangaRandomPageState extends State<MangaRandomPage> {
         if (m == null) throw MangaException('卡池条目地址无效：$raw');
         final gid = int.parse(m.group(1)!);
         final token = m.group(2)!;
-        final base = snap.site.toUpperCase() == 'EX' && snap.isLoggedIn
-            ? 'https://exhentai.org'
-            : 'https://e-hentai.org';
+        final base = 'https://exhentai.org';
         gallery = MangaGallery(
           gid: gid,
           token: token,
@@ -390,7 +388,7 @@ class _MangaRandomPageState extends State<MangaRandomPage> {
         _last = gallery;
         _busy = false;
       });
-      await openMangaGallery(context, gallery!);
+      await openMangaGallery(context, gallery);
     } catch (e) {
       if (!mounted) return;
       setState(() {

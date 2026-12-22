@@ -87,7 +87,7 @@ class EhClient {
           'Accept':
               'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7',
-          if (snap.cookiesHeader.isNotEmpty) 'Cookie': snap.cookiesHeader,
+          if (snap.cookiesHeader.isNotEmpty) 'Cookie': snap.requestCookieHeader,
         },
       ),
     )..httpClientAdapter = adapter;
@@ -141,21 +141,352 @@ class EhClient {
   }
 
   String _baseFor(MangaSettingsSnapshot snap) {
-    if (snap.site.toUpperCase() == 'EX' && snap.isLoggedIn) {
-      return 'https://exhentai.org';
+    // 漫画模块只使用 ExHentai（里站）；不再回落到 e-hentai.org。
+    return 'https://exhentai.org';
+  }
+
+  static const Map<String, String> _defaultPageHeaders = {
+    'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7',
+  };
+
+  static const Set<String> _cookieAttributeNames = {
+    'path',
+    'domain',
+    'expires',
+    'max-age',
+    'samesite',
+    'secure',
+    'httponly',
+    'priority',
+    'partitioned',
+    'version',
+    'comment',
+  };
+
+  bool _isValidIgneous(String? raw) {
+    final value = (raw ?? '').trim().toLowerCase();
+    return value.isNotEmpty &&
+        value != 'mystery' &&
+        value != 'deleted' &&
+        value != 'null';
+  }
+
+  static final RegExp _cookieNamePattern = RegExp(r'^[A-Za-z0-9_\-\.]+$');
+
+  bool _isCookieName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.isEmpty || _cookieAttributeNames.contains(lower)) return false;
+    return _cookieNamePattern.hasMatch(name);
+  }
+
+  Map<String, String> _cookieMapFromHeader(String raw) {
+    final out = <String, String>{};
+    for (final part in raw.split(';')) {
+      final s = part.trim();
+      final eq = s.indexOf('=');
+      if (eq <= 0) continue;
+      final name = s.substring(0, eq).trim();
+      final value = s.substring(eq + 1).trim();
+      if (!_isCookieName(name) || value.isEmpty || name == '__utmp') continue;
+      if (name == 'igneous' && !_isValidIgneous(value)) continue;
+      out[name] = value;
     }
-    // 未登录时访问 EX 会出问题，自动回落到表站。
-    return 'https://e-hentai.org';
+    return out;
+  }
+
+  String _cookieHeaderFromMap(Map<String, String> map) {
+    final pairs = <String>[];
+    for (final entry in map.entries) {
+      if (entry.key == 'igneous' && !_isValidIgneous(entry.value)) continue;
+      if (entry.value.trim().isEmpty) continue;
+      pairs.add('${entry.key}=${entry.value}');
+    }
+    return cookieHeaderWithDefaults(pairs.join('; '));
+  }
+
+  Map<String, String> _setCookiesFromHeaders(Headers headers) {
+    final out = <String, String>{};
+    final raw = headers['set-cookie'];
+    final values = <String>[];
+    if (raw != null) {
+      for (final item in raw) {
+        values.add(item.toString());
+      }
+    }
+    for (final header in values) {
+      for (final line in header.split(RegExp(r',\s*(?=[A-Za-z0-9_\-]+=)'))) {
+        final first = line.split(';').first.trim();
+        final eq = first.indexOf('=');
+        if (eq <= 0) continue;
+        final name = first.substring(0, eq).trim();
+        final value = first.substring(eq + 1).trim();
+        if (!_isCookieName(name) || name == '__utmp') continue;
+        if (name == 'igneous' && !_isValidIgneous(value)) {
+          // mystery / deleted / null 也记录下来，便于登录/刷新流程明确报错。
+          out[name] = value;
+          continue;
+        }
+        if (value.isNotEmpty) out[name] = value;
+      }
+    }
+    return out;
+  }
+
+  void _mergeResponseCookies(
+    Map<String, String> target,
+    Map<String, String> raw,
+  ) {
+    for (final entry in raw.entries) {
+      if (entry.key == '__utmp') continue;
+      if (entry.key == 'igneous') {
+        if (!_isValidIgneous(entry.value)) continue;
+        target[entry.key] = entry.value;
+        continue;
+      }
+      if (entry.value.isNotEmpty) target[entry.key] = entry.value;
+    }
+  }
+
+  Future<
+    ({int status, String body, Map<String, String> setCookies, Headers headers})
+  >
+  _rawHttpGet(
+    String url,
+    Map<String, String> cookies,
+    MangaSettingsSnapshot snap, {
+    bool direct = false,
+    bool includeCookieDefaults = true,
+  }) async {
+    final proxy = direct ? '' : ((await resolveEffectiveProxy(snap)) ?? '');
+    final client = HttpClient()
+      ..connectionTimeout = Duration(
+        milliseconds: snap.connectTimeoutMs.clamp(3000, 60000),
+      )
+      ..idleTimeout = const Duration(seconds: 30)
+      ..autoUncompress = true;
+    client.findProxy = (uri) =>
+        proxy.isEmpty ? 'DIRECT' : proxyDirectiveFor(proxy, snap, uri.host);
+    try {
+      final uri = Uri.parse(normalizeExhentaiUrl(url));
+      final req = await client
+          .getUrl(uri)
+          .timeout(
+            Duration(milliseconds: snap.connectTimeoutMs.clamp(3000, 60000)),
+          );
+      req.headers.set(
+        HttpHeaders.userAgentHeader,
+        _defaultPageHeaders['User-Agent']!,
+      );
+      req.headers.set(HttpHeaders.acceptHeader, _defaultPageHeaders['Accept']!);
+      req.headers.set(
+        HttpHeaders.acceptLanguageHeader,
+        _defaultPageHeaders['Accept-Language']!,
+      );
+      req.headers.set(HttpHeaders.refererHeader, 'https://exhentai.org/');
+      final rawCookieHeader = cookies.entries
+          .map((e) => '${e.key}=${e.value}')
+          .join('; ');
+      req.headers.set(
+        HttpHeaders.cookieHeader,
+        includeCookieDefaults
+            ? cookieHeaderWithDefaults(rawCookieHeader)
+            : rawCookieHeader,
+      );
+      final resp = await req.close().timeout(
+        Duration(milliseconds: snap.receiveTimeoutMs.clamp(5000, 120000)),
+      );
+      final redirectedToEh = resp.redirects.any((r) {
+        final host = r.location.host.toLowerCase();
+        return host == 'e-hentai.org' || host.endsWith('.e-hentai.org');
+      });
+      if (redirectedToEh) {
+        throw MangaException(
+          'ExHentai 将请求重定向到了 E-Hentai 表站：当前 Cookie / igneous 无效，或该账号没有 ExHentai（里站）访问权限。',
+        );
+      }
+      final bytes = await resp.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+      final body = utf8.decode(bytes, allowMalformed: true);
+      final setCookies = <String, String>{};
+      final rawSetCookies =
+          resp.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
+      for (final header in rawSetCookies) {
+        for (final line in header.split(RegExp(r',\s*(?=[A-Za-z0-9_\-]+=)'))) {
+          final first = line.split(';').first.trim();
+          final eq = first.indexOf('=');
+          if (eq <= 0) continue;
+          final name = first.substring(0, eq).trim();
+          final value = first.substring(eq + 1).trim();
+          if (_isCookieName(name) && name != '__utmp') {
+            if (name != 'igneous' || value.isNotEmpty) {
+              setCookies[name] = value;
+            }
+          }
+        }
+      }
+      final wrappedHeaders = Headers();
+      for (final entry in setCookies.entries) {
+        wrappedHeaders.add('set-cookie', '${entry.key}=${entry.value}; Path=/');
+      }
+      return (
+        status: resp.statusCode,
+        body: body,
+        setCookies: setCookies,
+        headers: wrappedHeaders,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<
+    ({int status, String body, Map<String, String> setCookies, Headers headers})
+  >
+  _rawExGetWithFallback(
+    String url,
+    Map<String, String> cookies,
+    MangaSettingsSnapshot snap, {
+    bool includeCookieDefaults = true,
+  }) async {
+    final proxy = await resolveEffectiveProxy(snap);
+    final hasProxy = proxy != null && proxy.isNotEmpty;
+    Object? firstError;
+    for (var attempt = 0; attempt < (hasProxy ? 2 : 1); attempt++) {
+      final direct = hasProxy && attempt == 1;
+      try {
+        return await _rawHttpGet(
+          url,
+          cookies,
+          snap,
+          direct: direct,
+          includeCookieDefaults: includeCookieDefaults,
+        );
+      } catch (e) {
+        if (attempt == 0) {
+          firstError = e;
+          continue;
+        }
+      }
+    }
+    throw MangaException(
+      hasProxy
+          ? '无法连接 ExHentai：代理线路失败（$firstError），直连也失败。请检查 VPN / 代理后再试。'
+          : '无法连接 ExHentai：$firstError',
+    );
+  }
+
+  void _validateExHomePage(int status, String body) {
+    final text = body.trim();
+    if (status >= 400) {
+      throw MangaException('ExHentai 登录验证失败：HTTP $status');
+    }
+    if (text.isEmpty) {
+      throw MangaException(
+        'ExHentai 返回空页面（Sad Panda）：igneous 无效、登录已过期，或该账号没有 ExHentai（里站）访问权限。',
+      );
+    }
+    final blocked = EhParser.checkBlocked(text);
+    if (blocked.isNotEmpty) throw MangaException(blocked);
+    final lower = text.toLowerCase();
+    if (lower.contains('sad panda') || lower.contains('sadpanda')) {
+      throw MangaException(
+        'ExHentai 返回 Sad Panda：该账号当前无法访问里站，请确认账号权限、Cookie 和 VPN 节点。',
+      );
+    }
+    final looksLikeGallery =
+        text.contains('class="itg') ||
+        text.contains("class='itg") ||
+        text.contains('class="gl1') ||
+        text.contains("class='gl1") ||
+        RegExp("href=[\"'][^\"']*/g/\\d+/[0-9A-Za-z]+").hasMatch(text) ||
+        lower.contains('showkey');
+    if (!looksLikeGallery) {
+      throw MangaException(
+        'ExHentai 登录验证失败：返回的不是可用画廊页面，可能账号没有里站权限或 Cookie 已失效。',
+      );
+    }
+  }
+
+  /// 完全按 JHenTai 的 ExHentai 凭证流程执行：
+  /// 1. 只用 ipb_member_id + ipb_pass_hash 请求 https://exhentai.org/，
+  ///    从 Set-Cookie 中取 igneous（拒绝 mystery/deleted/null）。
+  /// 2. 带上完整 Cookie 再请求 https://exhentai.org/，确认页面真实包含画廊
+  ///    并收集响应头里新下发的 sk 等 Cookie。
+  Future<Map<String, String>> _prepareExSessionCookies(
+    Map<String, String> input,
+    MangaSettingsSnapshot snap,
+  ) async {
+    final cookies = Map<String, String>.from(input);
+    final memberId = (cookies['ipb_member_id'] ?? '').trim();
+    final passHash = (cookies['ipb_pass_hash'] ?? '').trim();
+    if (memberId.isEmpty || passHash.isEmpty) {
+      throw MangaException('Cookie 不完整：需要同时包含 ipb_member_id 和 ipb_pass_hash。');
+    }
+    cookies.removeWhere((name, value) {
+      if (name == '__utmp') return true;
+      if (name == 'igneous' && !_isValidIgneous(value)) return true;
+      return false;
+    });
+
+    final refresh = await _rawExGetWithFallback(
+      'https://exhentai.org/',
+      {'ipb_member_id': memberId, 'ipb_pass_hash': passHash},
+      snap,
+      includeCookieDefaults: false,
+    );
+    final refreshIgn = refresh.setCookies['igneous'];
+    if (refreshIgn != null && !_isValidIgneous(refreshIgn)) {
+      throw MangaException(
+        'ExHentai 没有授予访问权限（igneous=$refreshIgn）。'
+        '请确认该账号已获得 ExHentai 里站访问权限、Cookie 未过期，并尝试更换 VPN 节点。',
+      );
+    }
+    _mergeResponseCookies(cookies, refresh.setCookies);
+    if (!_isValidIgneous(cookies['igneous'])) {
+      throw MangaException(
+        '未能从 ExHentai 获取有效 igneous 访问凭证。'
+        '请确认账号有里站权限，或从已登录的浏览器重新复制完整 ExHentai Cookie。',
+      );
+    }
+
+    final verify = await _rawExGetWithFallback(
+      'https://exhentai.org/',
+      cookies,
+      snap,
+    );
+    final verifyIgn = verify.setCookies['igneous'];
+    if (verifyIgn != null && !_isValidIgneous(verifyIgn)) {
+      throw MangaException(
+        'ExHentai 验证时返回无效 igneous（$verifyIgn）。请更换 VPN 节点或重新登录后重试。',
+      );
+    }
+    _mergeResponseCookies(cookies, verify.setCookies);
+    _validateExHomePage(verify.status, verify.body);
+    if (!_isValidIgneous(cookies['igneous'])) {
+      throw MangaException('ExHentai 登录验证失败：igneous 已失效。');
+    }
+    return cookies;
   }
 
   Future<({String body, MangaSettingsSnapshot snap, String base})> _get(
     String path, {
     Map<String, dynamic>? query,
     String? absoluteUrl,
+    bool authRetried = false,
   }) async {
-    final snap = await snapshot();
+    var snap = await snapshot();
+    // 旧版本保存的 Cookie 可能只有 ipb_member_id/ipb_pass_hash，没有
+    // ExHentai 必需的 igneous；首次请求前先按 JHenTai 流程补齐。
+    if (snap.isLoggedIn && !snap.hasValidIgneousCookie && !authRetried) {
+      await refreshExSession();
+      snap = await snapshot(force: true);
+    }
     final base = _baseFor(snap);
-    final url = absoluteUrl ?? '$base$path';
+    var url = absoluteUrl ?? '$base$path';
+    if (absoluteUrl != null) url = normalizeExhentaiUrl(url);
     final proxy = await resolveEffectiveProxy(snap);
     final hasProxy = proxy != null && proxy.isNotEmpty;
     Response<String>? resp;
@@ -203,15 +534,64 @@ class EhClient {
       }
       throw MangaException('网络请求失败：$directMessage');
     }
+    final redirectedToEh = resp.redirects.any((r) {
+      final host = r.location.host.toLowerCase();
+      return host == 'e-hentai.org' || host.endsWith('.e-hentai.org');
+    });
+    if (redirectedToEh) {
+      if (snap.isLoggedIn && !authRetried) {
+        await refreshExSession();
+        return _get(
+          path,
+          query: query,
+          absoluteUrl: absoluteUrl,
+          authRetried: true,
+        );
+      }
+      throw MangaException(
+        'ExHentai 将请求重定向到了 E-Hentai 表站：当前 Cookie / igneous 无效，或该账号没有 ExHentai（里站）访问权限。',
+      );
+    }
+    final capturedCookies = _setCookiesFromHeaders(resp.headers);
+    var gotNewIgneous = false;
+    if (capturedCookies.isNotEmpty) {
+      await JhentaiStore.instance.mergeAccountCookies(capturedCookies);
+      await refreshSettings();
+      snap = await snapshot(force: true);
+      gotNewIgneous =
+          capturedCookies['igneous'] != null &&
+          _isValidIgneous(capturedCookies['igneous']);
+    }
     final body = (resp.data ?? '').trim();
     final status = resp.statusCode ?? 0;
+    final blocked = EhParser.checkBlocked(body);
+    final blockedLower = blocked.toLowerCase();
+    final authFailure =
+        body.isEmpty ||
+        blockedLower.contains('sad panda') ||
+        blockedLower.contains('logged') ||
+        blocked.contains('登录');
+    if (authFailure && !authRetried && snap.isLoggedIn) {
+      if (!gotNewIgneous) {
+        await refreshExSession();
+      }
+      return _get(
+        path,
+        query: query,
+        absoluteUrl: absoluteUrl,
+        authRetried: true,
+      );
+    }
     if (body.isEmpty) {
       if (status == 200) {
-        throw MangaException('ExHentai 返回空页面，当前网络可能无法访问或登录已失效');
+        throw MangaException(
+          snap.isLoggedIn
+              ? 'ExHentai 返回空页面（Sad Panda），当前 Cookie / igneous 无法访问里站，请到设置里重新登录或刷新 ExHentai 凭证。'
+              : 'ExHentai 需要登录后才能浏览：请到「我的 → 漫画设置 → 账户」登录 ExHentai 账户。',
+        );
       }
       throw MangaException('ExHentai 请求失败：HTTP $status');
     }
-    final blocked = EhParser.checkBlocked(body);
     if (blocked.isNotEmpty) throw MangaException(blocked);
     // ExHentai 的部分错误会直接以纯文本返回（例如
     // “Key missing, or incorrect key provided.”），不能当作正常 HTML 吞掉。
@@ -228,8 +608,8 @@ class EhClient {
     return (body: body, snap: snap, base: base);
   }
 
-  /// 登录 E-Hentai 论坛并保存站点 Cookie 到本软件数据库。
-  /// 不需要设备上安装 JHenTai，也不读写 JHenTai 的数据。
+  /// 通过官方论坛接口登录，然后按 JHenTai 流程向 ExHentai 获取 igneous
+  /// 并验证里站页面可用后才保存登录态。
   Future<String> login(String username, String password) async {
     final snap = await snapshot();
     final client = HttpClient()
@@ -244,9 +624,11 @@ class EhClient {
       );
       String method = 'POST';
       var body =
-          'UserName=${Uri.encodeQueryComponent(username)}'
+          'referer=${Uri.encodeQueryComponent('https://forums.e-hentai.org/index.php?')}'
+          '&b=&bt='
+          '&UserName=${Uri.encodeQueryComponent(username)}'
           '&PassWord=${Uri.encodeQueryComponent(password)}'
-          '&CookieDate=1&b=2&bt=1-1';
+          '&CookieDate=365';
       String finalBody = '';
       for (var hop = 0; hop < 8; hop++) {
         final req = method == 'POST'
@@ -255,12 +637,15 @@ class EhClient {
         req.followRedirects = false;
         req.headers.set(
           HttpHeaders.userAgentHeader,
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-          '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          _defaultPageHeaders['User-Agent']!,
         );
         req.headers.set(
           HttpHeaders.acceptHeader,
           'text/html,application/xhtml+xml,*/*;q=0.8',
+        );
+        req.headers.set(
+          HttpHeaders.refererHeader,
+          'https://forums.e-hentai.org/index.php?act=Login&CODE=00',
         );
         if (cookies.isNotEmpty) {
           req.headers.set(
@@ -279,12 +664,15 @@ class EhClient {
         final setCookies =
             resp.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
         for (final sc in setCookies) {
-          final first = sc.split(';').first.trim();
-          final eq = first.indexOf('=');
-          if (eq > 0) {
-            cookies[first.substring(0, eq).trim()] = first
-                .substring(eq + 1)
-                .trim();
+          for (final line in sc.split(RegExp(r',\s*(?=[A-Za-z0-9_\-]+=)'))) {
+            final first = line.split(';').first.trim();
+            final eq = first.indexOf('=');
+            if (eq <= 0) continue;
+            final name = first.substring(0, eq).trim();
+            final value = first.substring(eq + 1).trim();
+            if (!_isCookieName(name) || name == '__utmp') continue;
+            if (name == 'igneous' && !_isValidIgneous(value)) continue;
+            if (value.isNotEmpty) cookies[name] = value;
           }
         }
         final status = resp.statusCode;
@@ -312,18 +700,19 @@ class EhClient {
             finalBody.contains('Sign up')) {
           throw MangaException('登录失败：请检查用户名或密码是否正确。');
         }
-        throw MangaException('登录失败：站点没有返回登录 Cookie，请检查代理或稍后重试。');
+        throw MangaException(
+          '登录失败：论坛没有返回登录 Cookie，可能被 Cloudflare 拦截，请检查代理或稍后重试。',
+        );
       }
-      final header = cookies.entries
-          .map((e) => '${e.key}=${e.value}')
-          .join('; ');
+      final prepared = await _prepareExSessionCookies(cookies, snap);
+      final memberId = (prepared['ipb_member_id'] ?? '').trim();
       await JhentaiStore.instance.saveAccountCookies(
-        header,
+        _cookieHeaderFromMap(prepared),
         userName: username,
-        memberId: cookies['ipb_member_id'],
+        memberId: memberId,
       );
       await refreshSettings();
-      return '已登录：$username';
+      return '已登录 ExHentai：$username（UID $memberId）';
     } on MangaException {
       rethrow;
     } catch (e) {
@@ -331,27 +720,6 @@ class EhClient {
     } finally {
       client.close(force: true);
     }
-  }
-
-  static final RegExp _cookieNamePattern = RegExp(r'^[A-Za-z0-9_\-\.]+$');
-  static const Set<String> _cookieAttributeNames = {
-    'path',
-    'domain',
-    'expires',
-    'max-age',
-    'samesite',
-    'secure',
-    'httponly',
-    'priority',
-    'partitioned',
-    'version',
-    'comment',
-  };
-
-  bool _isCookieName(String name) {
-    final lower = name.toLowerCase();
-    if (lower.isEmpty || _cookieAttributeNames.contains(lower)) return false;
-    return _cookieNamePattern.hasMatch(name);
   }
 
   /// 解析剪贴板 / WebView 拿到的 Cookie。
@@ -410,8 +778,9 @@ class EhClient {
     return out;
   }
 
-  /// 用浏览器 / 内置网页登录得到的 Cookie 保存登录态。
-  /// 不需要再次向论坛提交账号密码，适合手机端账号密码登录被拦截的情况。
+  /// 用从已登录 ExHentai 的浏览器 / WebView 拿到的 Cookie 登录。
+  /// 会先向 ExHentai 刷新 igneous 并验证里站首页真实可读，验证失败绝不
+  /// 显示“登录成功”。
   Future<String> loginWithCookies(String rawCookie, {String? userName}) async {
     final cookies = parseCookieMap(rawCookie);
     final memberId = (cookies['ipb_member_id'] ?? '').trim();
@@ -419,19 +788,49 @@ class EhClient {
     if (memberId.isEmpty || passHash.isEmpty) {
       throw MangaException(
         'Cookie 不完整：需要同时包含 ipb_member_id 和 ipb_pass_hash。'
-        '请先在浏览器登录 e-hentai.org，再复制完整 Cookie 后重试。',
+        '请先在浏览器登录 ExHentai 后复制完整 Cookie，或使用 Cookie-Editor 导出。',
       );
     }
-    final header = cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+    final snap = await snapshot(force: true);
+    final prepared = await _prepareExSessionCookies(cookies, snap);
+    final member = (prepared['ipb_member_id'] ?? memberId).trim();
     final trimmedName = (userName ?? '').trim();
-    final displayName = trimmedName.isEmpty ? 'E-Hentai 账户' : trimmedName;
+    final displayName = trimmedName.isEmpty ? 'ExHentai 账户' : trimmedName;
     await JhentaiStore.instance.saveAccountCookies(
-      header,
+      _cookieHeaderFromMap(prepared),
       userName: displayName,
-      memberId: memberId,
+      memberId: member,
     );
     await refreshSettings();
-    return '已登录：$displayName（UID $memberId）';
+    return '已登录 ExHentai：$displayName（UID $member）';
+  }
+
+  /// 用已保存的 Cookie 重新向 ExHentai 获取 igneous 并验证里站可用性。
+  /// 设置页的“刷新凭证”按钮以及请求失败后的自动重试都会调用这里。
+  Future<String> refreshExSession({String? userName}) async {
+    final snap = await snapshot(force: true);
+    if (!snap.isLoggedIn) {
+      throw MangaException('请先登录 ExHentai 账户。');
+    }
+    final prepared = await _prepareExSessionCookies(
+      _cookieMapFromHeader(snap.cookiesHeader),
+      snap,
+    );
+    final member = (prepared['ipb_member_id'] ?? snap.memberId).trim();
+    final oldName = snap.userName.trim();
+    final trimmedName = (userName ?? '').trim();
+    final displayName = trimmedName.isNotEmpty
+        ? trimmedName
+        : (oldName.isEmpty || oldName == '未登录' || oldName == 'E-Hentai 账户'
+              ? 'ExHentai 账户'
+              : oldName);
+    await JhentaiStore.instance.saveAccountCookies(
+      _cookieHeaderFromMap(prepared),
+      userName: displayName,
+      memberId: member,
+    );
+    await refreshSettings();
+    return 'ExHentai 登录有效：$displayName（UID $member）';
   }
 
   Future<MangaPageResult> _parseGalleryPageOffThread(
@@ -459,7 +858,7 @@ class EhClient {
     fetch,
     bool forceRefresh = false,
   }) async {
-    final cacheKey = 'eh_page|$rawCacheKey';
+    final cacheKey = 'eh_ex_page|$rawCacheKey';
     if (!forceRefresh) {
       final hit = await AudioHttpCache.readText(cacheKey, ttl);
       if (hit != null) {
@@ -508,11 +907,19 @@ class EhClient {
     final snap = await snapshot();
     final base = _baseFor(snap);
     return _cachedGalleryPage(
-      rawCacheKey: '$base|front|${nextGid ?? ''}',
+      rawCacheKey: '$base|front_v2|${nextGid ?? ''}',
       base: base,
       ttl: _pageCacheTtl(snap),
       forceRefresh: forceRefresh,
-      fetch: () => _get('/', query: {if (nextGid != null) 'next': nextGid}),
+      fetch: () => _get(
+        '/',
+        query: {
+          // 固定为 Compact 视图，确保列表自带 .gt 标签，
+          // 本地 tag 屏蔽规则才能在所有列表页生效。
+          'inline_set': 'dm_c',
+          if (nextGid != null) 'next': nextGid,
+        },
+      ),
     );
   }
 
@@ -525,7 +932,7 @@ class EhClient {
     final snap = await snapshot();
     final base = _baseFor(snap);
     return _cachedGalleryPage(
-      rawCacheKey: '$base|search_v2|${trimmed.toLowerCase()}|${nextGid ?? ''}',
+      rawCacheKey: '$base|search_v3|${trimmed.toLowerCase()}|${nextGid ?? ''}',
       base: base,
       ttl: _pageCacheTtl(snap),
       forceRefresh: forceRefresh,
@@ -543,6 +950,7 @@ class EhClient {
           'f_sdt1': 'on',
           'f_sdt2': 'on',
           'f_cats': '0',
+          'inline_set': 'dm_c',
           if (nextGid != null) 'next': nextGid,
         },
       ),
@@ -558,13 +966,17 @@ class EhClient {
     final base = _baseFor(snap);
     final safeTl = tl ?? '15';
     return _cachedGalleryPage(
-      rawCacheKey: '$base|top|$safeTl|${nextGid ?? ''}',
+      rawCacheKey: '$base|top_v2|$safeTl|${nextGid ?? ''}',
       base: base,
       ttl: _pageCacheTtl(snap),
       forceRefresh: forceRefresh,
       fetch: () => _get(
         '/toplist.php',
-        query: {'tl': safeTl, if (nextGid != null) 'next': nextGid},
+        query: {
+          'tl': safeTl,
+          'inline_set': 'dm_c',
+          if (nextGid != null) 'next': nextGid,
+        },
       ),
     );
   }
@@ -576,7 +988,7 @@ class EhClient {
   }) async {
     final snap = await snapshot();
     if (!snap.isLoggedIn) {
-      throw MangaException('请先登录 E-Hentai 账户：进入「我的 → 漫画设置 → 账户」登录。');
+      throw MangaException('请先登录 ExHentai 账户：进入「我的 → 漫画设置 → 账户」登录。');
     }
     final base = _baseFor(snap);
     return _cachedGalleryPage(
@@ -637,16 +1049,18 @@ class EhClient {
   }) async {
     final snap = await snapshot();
     if (!snap.isLoggedIn) {
-      throw MangaException('请先登录 E-Hentai 账户才能查看关注列表。');
+      throw MangaException('请先登录 ExHentai 账户才能查看关注列表。');
     }
     final base = _baseFor(snap);
     return _cachedGalleryPage(
-      rawCacheKey: '$base|watched|${nextGid ?? ''}',
+      rawCacheKey: '$base|watched_v2|${nextGid ?? ''}',
       base: base,
       ttl: _pageCacheTtl(snap),
       forceRefresh: forceRefresh,
-      fetch: () =>
-          _get('/watched', query: {if (nextGid != null) 'next': nextGid}),
+      fetch: () => _get(
+        '/watched',
+        query: {'inline_set': 'dm_c', if (nextGid != null) 'next': nextGid},
+      ),
     );
   }
 
@@ -780,9 +1194,13 @@ class EhClient {
   }
 
   Future<void> setFavorite(MangaGallery gallery, {int? categoryIndex}) async {
-    final snap = await snapshot();
+    var snap = await snapshot();
     if (!snap.isLoggedIn) {
-      throw MangaException('请先登录 E-Hentai 账户。');
+      throw MangaException('请先登录 ExHentai 账户。');
+    }
+    if (!snap.hasValidIgneousCookie) {
+      await refreshExSession();
+      snap = await snapshot(force: true);
     }
     final base = _baseFor(snap);
     final dio = await _makeDio(snap);
@@ -826,7 +1244,7 @@ class EhClient {
     }
   }
 
-  /// 提交半星评分（0.5~5.0 → E-Hentai API 的 1~10）。成功后返回原站最新
+  /// 提交半星评分（0.5~5.0 → ExHentai API 的 1~10）。成功后返回原站最新
   /// 平均分、当前用户评分和评分人数。
   Future<({double averageRating, double userRating, int ratingCount})>
   submitRating(
@@ -835,9 +1253,13 @@ class EhClient {
     required String apiKey,
     required String token,
   }) async {
-    final snap = await snapshot(force: true);
+    var snap = await snapshot(force: true);
     if (!snap.isLoggedIn) {
-      throw MangaException('请先登录 E-Hentai 账户后再评分。');
+      throw MangaException('请先登录 ExHentai 账户后再评分。');
+    }
+    if (!snap.hasValidIgneousCookie) {
+      await refreshExSession();
+      snap = await snapshot(force: true);
     }
     final apiUid = int.tryParse(snap.memberId.trim());
     if (apiUid == null || apiUid <= 0) {
@@ -847,9 +1269,7 @@ class EhClient {
       throw MangaException('详情页里没有拿到评分密钥，请点右上角刷新详情后重试。');
     }
     final base = _baseFor(snap);
-    final apiUrl = base.contains('exhentai')
-        ? 'https://exhentai.org/api.php'
-        : 'https://api.e-hentai.org/api.php';
+    final apiUrl = 'https://exhentai.org/api.php';
     final dio = await _makeDio(snap);
     try {
       final resp = await dio.post<String>(
@@ -933,9 +1353,15 @@ class EhClient {
     } catch (_) {}
   }
 
-  /// 在线随机抽兜底：利用 E-Hentai `/random` 的跳转拿到随机作品地址。
+  /// 在线随机抽兜底：利用 ExHentai `/random` 的跳转拿到随机作品地址。
   Future<MangaGallery?> fetchRandomOnline() async {
-    final snap = await snapshot();
+    var snap = await snapshot();
+    if (snap.isLoggedIn && !snap.hasValidIgneousCookie) {
+      try {
+        await refreshExSession();
+        snap = await snapshot(force: true);
+      } catch (_) {}
+    }
     final base = _baseFor(snap);
     final dio = await _makeDio(snap);
     try {

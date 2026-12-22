@@ -4,10 +4,11 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-/// 应用内打开 E-Hentai / ExHentai 原站登录页。
+/// 应用内打开官方账户登录页，只负责拿到 ipb_member_id / ipb_pass_hash。
 ///
-/// 登录成功后自动收集 forums.e-hentai.org、e-hentai.org 与 exhentai.org 的
-/// Cookie（包含 EX 需要的 igneous），随后返回 Cookie 请求头给账户页保存。
+/// 按 JHenTai 的流程，登录页完成后不在 WebView 中跳转 e-hentai.org 或
+/// exhentai.org（避免 Cloudflare 反复验证）；返回 Cookie 后由
+/// [EhClient.loginWithCookies] 直接向 exhentai.org 刷新 igneous 并验证里站。
 class EhWebLoginScreen extends StatefulWidget {
   const EhWebLoginScreen({super.key});
 
@@ -17,6 +18,10 @@ class EhWebLoginScreen extends StatefulWidget {
 
 class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
   static WebViewEnvironment? _sharedEnvironment;
+
+  static const String _desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
   static Future<WebViewEnvironment?> _ensureEnvironment() async {
     if (!Platform.isWindows) return null;
@@ -36,7 +41,6 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
   static const List<String> _cookieUrls = [
     'https://forums.e-hentai.org/',
     'https://e-hentai.org/',
-    'https://exhentai.org/',
   ];
 
   InAppWebViewController? _webController;
@@ -45,9 +49,6 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
   Timer? _timer;
   bool _checking = false;
   bool _finishing = false;
-  int _postLoginStep = 0;
-  DateTime? _stepStartedAt;
-  String _lastHref = _loginEntryUrl;
   String? _hint;
 
   @override
@@ -60,7 +61,7 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
         _environmentLoading = false;
       });
     });
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       _poll();
     });
   }
@@ -69,20 +70,6 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
-  }
-
-  static String _hostOf(String url) {
-    final uri = Uri.tryParse(url.trim());
-    return (uri?.host ?? '').toLowerCase();
-  }
-
-  static bool _isEhHost(String host) {
-    if (host.startsWith('forums.')) return false;
-    return host == 'e-hentai.org' || host.endsWith('.e-hentai.org');
-  }
-
-  static bool _isExHost(String host) {
-    return host == 'exhentai.org' || host.endsWith('.exhentai.org');
   }
 
   static bool _hasAuthCookies(Map<String, String> cookies) {
@@ -94,12 +81,7 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
     final result = <String, String>{};
     try {
       final manager = CookieManager.instance(webViewEnvironment: _environment);
-      final urls = [..._cookieUrls];
-      if (_lastHref.startsWith('http') &&
-          (_isEhHost(_hostOf(_lastHref)) || _isExHost(_hostOf(_lastHref)))) {
-        urls.add(_lastHref);
-      }
-      for (final url in urls) {
+      for (final url in _cookieUrls) {
         try {
           final list = await manager.getCookies(url: WebUri(url));
           for (final cookie in list) {
@@ -121,135 +103,37 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
     try {
       final cookies = await _collectCookies();
       if (!_hasAuthCookies(cookies)) {
-        const hint = '请登录 E-Hentai 账号；登录成功后会自动保存 Cookie 并返回软件。';
+        const hint =
+            '请登录官方账户页；登录成功后会返回软件，由软件向 exhentai.org 获取并验证里站凭证。'
+            '如出现 Cloudflare 验证，请手动完成一次验证。';
         if (mounted && _hint != hint) {
           setState(() => _hint = hint);
         }
         return;
       }
-      await _advanceAfterLogin(controller);
+      final memberId = cookies['ipb_member_id']!.trim();
+      final passHash = cookies['ipb_pass_hash']!.trim();
+      final header =
+          'ipb_member_id=$memberId; ipb_pass_hash=$passHash; '
+          '${cookies.entries.where((e) => e.key != 'ipb_member_id' && e.key != 'ipb_pass_hash').map((e) => '${e.key}=${e.value}').join('; ')}';
+      _finishing = true;
+      _timer?.cancel();
+      if (!mounted) return;
+      Navigator.of(context).pop(header.trim());
     } finally {
       _checking = false;
     }
   }
 
-  Future<void> _advanceAfterLogin(InAppWebViewController controller) async {
-    if (_finishing || !mounted) return;
-    final host = _hostOf(_lastHref);
-    final now = DateTime.now();
-    final elapsed = _stepStartedAt == null
-        ? Duration.zero
-        : now.difference(_stepStartedAt!);
-
-    if (_postLoginStep == 0) {
-      _stepStartedAt = now;
-      if (_isEhHost(host)) {
-        _postLoginStep = 2;
-        setState(() {
-          _hint = '登录成功，正在获取 ExHentai 访问凭证…';
-        });
-        await controller.loadUrl(
-          urlRequest: URLRequest(url: WebUri('https://exhentai.org/')),
-        );
-      } else {
-        _postLoginStep = 1;
-        setState(() {
-          _hint = '登录成功，正在获取 E-Hentai 站点 Cookie…';
-        });
-        await controller.loadUrl(
-          urlRequest: URLRequest(url: WebUri('https://e-hentai.org/')),
-        );
-      }
-      return;
-    }
-
-    if (_postLoginStep == 1) {
-      if (_isEhHost(host)) {
-        _postLoginStep = 2;
-        _stepStartedAt = now;
-        setState(() {
-          _hint = '登录成功，正在获取 ExHentai 访问凭证…';
-        });
-        await controller.loadUrl(
-          urlRequest: URLRequest(url: WebUri('https://exhentai.org/')),
-        );
-        return;
-      }
-      if (_isExHost(host) || elapsed > const Duration(seconds: 8)) {
-        await _finish();
-      }
-      return;
-    }
-
-    if (_postLoginStep == 2 &&
-        (_isExHost(host) || elapsed > const Duration(seconds: 8))) {
-      await _finish();
-    }
-  }
-
-  Future<void> _finish() async {
-    if (_finishing || !mounted) return;
-    _finishing = true;
-    try {
-      final cookies = await _collectCookies();
-      if (!_hasAuthCookies(cookies)) {
-        _finishing = false;
-        if (mounted) {
-          setState(() {
-            _hint = '还没有检测到登录 Cookie，请确认已登录成功后再点「完成」。';
-          });
-        }
-        return;
-      }
-      final header = cookies.entries
-          .map((entry) => '${entry.key}=${entry.value}')
-          .join('; ');
-      _timer?.cancel();
-      if (!mounted) return;
-      Navigator.of(context).pop(header);
-    } catch (_) {
-      _finishing = false;
-      if (mounted) {
-        setState(() {
-          _hint = '读取 Cookie 失败，请点击右上角「完成」重试。';
-        });
-      }
-    }
-  }
-
-  void _onPageFinished(InAppWebViewController controller, WebUri? url) {
-    _webController = controller;
-    if (url != null && url.toString().isNotEmpty) {
-      _lastHref = url.toString();
-    }
-    _poll();
-  }
-
   Future<void> _manualFinish() async {
-    final controller = _webController;
-    if (controller == null) return;
-    final cookies = await _collectCookies();
-    if (!_hasAuthCookies(cookies)) {
-      if (mounted) {
-        setState(() {
-          _hint = '还没有检测到登录 Cookie，请先在上方网页完成登录。';
-        });
-      }
-      return;
+    if (_checking || _finishing) return;
+    setState(() => _hint = '正在读取登录 Cookie…');
+    await _poll();
+    if (!_finishing && mounted) {
+      setState(() {
+        _hint = '还没有检测到登录 Cookie，请先在上方网页完成登录。';
+      });
     }
-    // 刚在论坛登录成功就点「完成」时，先把站点 Cookie 补齐再保存，
-    // 避免 ExHentai 因为缺少 igneous 等 Cookie 仍然打不开。
-    if (_postLoginStep == 0 && !_isExHost(_hostOf(_lastHref))) {
-      if (_checking || _finishing) return;
-      _checking = true;
-      try {
-        await _advanceAfterLogin(controller);
-      } finally {
-        _checking = false;
-      }
-      return;
-    }
-    await _finish();
   }
 
   @override
@@ -257,7 +141,7 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('登录 E-Hentai / ExHentai'),
+        title: const Text('登录 ExHentai 账户'),
         actions: [
           IconButton(
             tooltip: '刷新网页',
@@ -274,7 +158,8 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
             color: theme.colorScheme.surfaceContainerHighest,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
-              _hint ?? '正在打开 E-Hentai 登录页…登录成功后会自动保存 Cookie 并返回。',
+              _hint ??
+                  '正在打开官方登录页…这个页面只用于提交账号；完成登录后，软件会用返回的 Cookie 直接向 exhentai.org 请求并验证里站访问凭证。',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -292,11 +177,15 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
                       thirdPartyCookiesEnabled: true,
                       sharedCookiesEnabled: true,
                       isInspectable: false,
+                      userAgent: Platform.isWindows ? _desktopUserAgent : null,
                     ),
                     onWebViewCreated: (controller) {
                       _webController = controller;
                     },
-                    onLoadStop: _onPageFinished,
+                    onLoadStop: (controller, url) {
+                      _webController = controller;
+                      _poll();
+                    },
                     onProgressChanged: (controller, progress) {
                       _webController = controller;
                       if (progress >= 100) _poll();
@@ -304,11 +193,10 @@ class _EhWebLoginScreenState extends State<EhWebLoginScreen> {
                     onReceivedError: (controller, request, error) {
                       _webController = controller;
                       if (request.isForMainFrame ?? true) {
-                        if (_postLoginStep >= 1) {
-                          _poll();
-                        } else if (mounted) {
+                        if (mounted) {
                           setState(() {
-                            _hint = '网页加载失败，请检查手机 VPN / 网络后点击右上角刷新重试。';
+                            _hint =
+                                '网页加载失败或正在 Cloudflare 验证，请检查 VPN / 网络后点击右上角刷新重试。';
                           });
                         }
                       }

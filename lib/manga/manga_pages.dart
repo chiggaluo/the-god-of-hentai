@@ -15,10 +15,15 @@ import '../ui/widgets/pull_load_more.dart';
 
 export 'manga_random_page.dart';
 
-typedef MangaPageLoader = Future<MangaPageResult> Function(String? nextGid, {bool forceRefresh});
+typedef MangaPageLoader =
+    Future<MangaPageResult> Function(String? nextGid, {bool forceRefresh});
 
 class MangaSearchRequest {
-  const MangaSearchRequest({required this.query, required this.seq, this.name = ''});
+  const MangaSearchRequest({
+    required this.query,
+    required this.seq,
+    this.name = '',
+  });
   final String query;
   final int seq;
   final String name;
@@ -106,7 +111,8 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
 
   List<MangaGallery> get _visibleItems {
     if (widget.ignoreBlockRules) return _items;
-    if (_blockRules.isEmpty && (!_useBuiltInBlockedUsers || _blockedUsers.isEmpty)) {
+    if (_blockRules.isEmpty &&
+        (!_useBuiltInBlockedUsers || _blockedUsers.isEmpty)) {
       return _items;
     }
     return _items
@@ -163,7 +169,9 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
   /// 读取上一次主页会话记录的最顶部画廊，用于在新会话瀑布流中标记边界。
   Future<void> _loadLastSeenMarker() async {
     try {
-      final raw = await JhentaiStore.instance.readRawConfig('homeLastSeenGallery');
+      final raw = await JhentaiStore.instance.readRawConfig(
+        'homeLastSeenGallery',
+      );
       if (raw != null && raw.trim().isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
@@ -181,7 +189,8 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
   /// 先等旧标记读取完再写入，避免覆盖掉当前界面要显示的标记；本次会话只在首次
   /// 加载成功时记录一次，避免中途手动刷新把没看过的中间新内容也算成“已看到”。
   Future<void> _recordHomeBoundary(List<MangaGallery> galleries) async {
-    if (!widget.trackLastSeen || galleries.isEmpty || _homeBoundaryRecorded) return;
+    if (!widget.trackLastSeen || galleries.isEmpty || _homeBoundaryRecorded)
+      return;
     final top = galleries.first;
     if (!_markerLoaded) await _markerReady.future;
     if (_homeBoundaryRecorded) return;
@@ -279,7 +288,10 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
       _hasMore = true;
     }
     try {
-      final result = await widget.loader(reset ? null : _nextGid, forceRefresh: forceRefresh);
+      final result = await widget.loader(
+        reset ? null : _nextGid,
+        forceRefresh: forceRefresh,
+      );
       if (!mounted) return;
       setState(() {
         _items
@@ -377,7 +389,7 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
     if (_selected.isEmpty || _batchBusy) return;
     final snap = await JhentaiStore.instance.loadSnapshot(force: true);
     if (!snap.isLoggedIn) {
-      _snack('请先到「我的 → 漫画设置 → 账户」登录 E-Hentai。');
+      _snack('请先到「我的 → 漫画设置 → 账户」登录 ExHentai。');
       return;
     }
     final choice = await showDialog<int>(
@@ -396,7 +408,8 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                     dense: true,
                     leading: CircleAvatar(
                       radius: 6,
-                      backgroundColor: cat.index >= 0 && cat.index < _favoriteColors.length
+                      backgroundColor:
+                          cat.index >= 0 && cat.index < _favoriteColors.length
                           ? _favoriteColors[cat.index]
                           : mangaAccent,
                     ),
@@ -406,7 +419,10 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                 const Divider(),
                 ListTile(
                   dense: true,
-                  leading: const Icon(Icons.heart_broken_rounded, color: Colors.white60),
+                  leading: const Icon(
+                    Icons.heart_broken_rounded,
+                    color: Colors.white60,
+                  ),
                   title: const Text('取消收藏所选画廊'),
                   onTap: () => Navigator.pop(ctx, -1),
                 ),
@@ -414,7 +430,12 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
             ),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消'))],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+        ],
       ),
     );
     if (choice == null || !mounted) return;
@@ -422,13 +443,18 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
     final remove = choice < 0;
     final name = remove
         ? null
-        : (choice < snap.favoriteCategories.length ? snap.favoriteCategories[choice].name : null);
+        : (choice < snap.favoriteCategories.length
+              ? snap.favoriteCategories[choice].name
+              : null);
     var okCount = 0;
     var failCount = 0;
     for (final g in List<MangaGallery>.from(_items)) {
       if (!_selected.contains(g.gid)) continue;
       try {
-        await EhClient.instance.setFavorite(g, categoryIndex: remove ? null : choice);
+        await EhClient.instance.setFavorite(
+          g,
+          categoryIndex: remove ? null : choice,
+        );
         okCount++;
         setMangaFavoriteMark(
           g.gid,
@@ -469,7 +495,11 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
     );
   }
 
-  Widget _cornerButton({required IconData icon, required String tip, required VoidCallback onTap}) {
+  Widget _cornerButton({
+    required IconData icon,
+    required String tip,
+    required VoidCallback onTap,
+  }) {
     return Tooltip(
       message: tip,
       child: Material(
@@ -485,7 +515,11 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
           child: SizedBox(
             width: 46,
             height: 46,
-            child: Icon(icon, color: Colors.white.withValues(alpha: 0.86), size: 22),
+            child: Icon(
+              icon,
+              color: Colors.white.withValues(alpha: 0.86),
+              size: 22,
+            ),
           ),
         ),
       ),
@@ -514,7 +548,13 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
             children: [
               Icon(icon, size: 18, color: Colors.white.withValues(alpha: 0.9)),
               const SizedBox(width: 6),
-              Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ],
           ),
         ),
@@ -533,11 +573,17 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
             loading: _loadingMore,
             onLoadMore: _loadMore,
             child: RefreshIndicator(
-              onRefresh: () =>
-                  _load(reset: true, silent: true, forceRefresh: true, notifyResult: true),
+              onRefresh: () => _load(
+                reset: true,
+                silent: true,
+                forceRefresh: true,
+                notifyResult: true,
+              ),
               child: CustomScrollView(
                 controller: _scroll,
-                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
                 slivers: [
                   if (widget.showHeader)
                     SliverToBoxAdapter(
@@ -550,7 +596,8 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                             MangaRoundButton(
                               icon: Icons.travel_explore_rounded,
                               tooltip: '快速搜索（也可从右往左滑）',
-                              onTap: () => Scaffold.maybeOf(context)?.openEndDrawer(),
+                              onTap: () =>
+                                  Scaffold.maybeOf(context)?.openEndDrawer(),
                             ),
                             const SizedBox(width: 8),
                           ],
@@ -558,19 +605,28 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                             icon: Icons.refresh_rounded,
                             tooltip: '刷新',
                             busy: _loading,
-                            onTap: () => _load(reset: true, forceRefresh: true, notifyResult: true),
+                            onTap: () => _load(
+                              reset: true,
+                              forceRefresh: true,
+                              notifyResult: true,
+                            ),
                           ),
                         ],
                       ),
                     )
                   else
                     const SliverToBoxAdapter(child: SizedBox(height: 10)),
-                  if (widget.extraHeader != null) SliverToBoxAdapter(child: widget.extraHeader!),
+                  if (widget.extraHeader != null)
+                    SliverToBoxAdapter(child: widget.extraHeader!),
                   if (_error != null && _items.isEmpty)
                     SliverToBoxAdapter(
                       child: MangaErrorPanel(
                         message: _error!,
-                        onRetry: () => _load(reset: true, forceRefresh: true, notifyResult: true),
+                        onRetry: () => _load(
+                          reset: true,
+                          forceRefresh: true,
+                          notifyResult: true,
+                        ),
                         isHistoryHint: widget.historyHint,
                       ),
                     )
@@ -583,8 +639,12 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: MangaEmptyView(
-                        title: _items.isEmpty ? widget.emptyTitle : '内容已被屏蔽规则过滤',
-                        message: _items.isEmpty ? widget.emptyMessage : '可在「漫画设置 → 偏好设置 / 屏蔽规则」调整。',
+                        title: _items.isEmpty
+                            ? widget.emptyTitle
+                            : '内容已被屏蔽规则过滤',
+                        message: _items.isEmpty
+                            ? widget.emptyMessage
+                            : '可在「漫画设置 → 偏好设置 / 屏蔽规则」调整。',
                       ),
                     )
                   else
@@ -616,12 +676,17 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                               ? const SizedBox(
                                   width: 24,
                                   height: 24,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               : _error != null
                               ? TextButton.icon(
                                   onPressed: _loadMore,
-                                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 17,
+                                  ),
                                   label: Text('加载失败，点击重试：$_error'),
                                 )
                               : Text(
@@ -660,7 +725,9 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                 ),
                 const SizedBox(height: 8),
                 _selectActionButton(
-                  icon: _batchBusy ? Icons.hourglass_top_rounded : Icons.favorite_rounded,
+                  icon: _batchBusy
+                      ? Icons.hourglass_top_rounded
+                      : Icons.favorite_rounded,
                   label: _batchBusy ? '处理中…' : '收藏 / 取消收藏（${_selected.length}）',
                   onTap: _batchBusy ? null : _batchFavorite,
                 ),
@@ -675,7 +742,9 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
               _cornerButton(
                 icon: Icons.vertical_align_bottom_rounded,
                 tip: '回到底部',
-                onTap: () => _scrollTo(_scroll.hasClients ? _scroll.position.maxScrollExtent : 0),
+                onTap: () => _scrollTo(
+                  _scroll.hasClients ? _scroll.position.maxScrollExtent : 0,
+                ),
               ),
             ],
           ),
@@ -694,11 +763,11 @@ class MangaHomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return MangaFeedPage(
       title: '漫画主页',
-      subtitle: '读取 ExHentai / E-Hentai 首页内容；长按画廊可进入多选，向下滚动继续翻页。',
+      subtitle: '读取 ExHentai（里站）首页内容；长按画廊可进入多选，向下滚动继续翻页。',
       icon: Icons.home_rounded,
       showHeader: false,
-      loader: (nextGid, {bool forceRefresh = false}) =>
-          EhClient.instance.fetchFrontPage(nextGid: nextGid, forceRefresh: forceRefresh),
+      loader: (nextGid, {bool forceRefresh = false}) => EhClient.instance
+          .fetchFrontPage(nextGid: nextGid, forceRefresh: forceRefresh),
       emptyTitle: '主页暂时没有作品',
       emptyMessage: '检查网络或稍后下拉刷新。',
       sessionKey: 'home',
@@ -778,7 +847,11 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
               child: Row(
                 children: [
                   const SizedBox(width: 14),
-                  Icon(Icons.search_rounded, size: 21, color: Colors.white.withValues(alpha: 0.55)),
+                  Icon(
+                    Icons.search_rounded,
+                    size: 21,
+                    color: Colors.white.withValues(alpha: 0.55),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
@@ -789,10 +862,14 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
                       style: const TextStyle(fontSize: 14.5),
                       decoration: InputDecoration(
                         hintText: '搜索标题、标签、画师、社团、语言…',
-                        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.36)),
+                        hintStyle: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.36),
+                        ),
                         border: InputBorder.none,
                         isCollapsed: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 15,
+                        ),
                       ),
                     ),
                   ),
@@ -818,10 +895,15 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(13),
-                          side: BorderSide(color: Colors.white.withValues(alpha: 0.26)),
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.26),
+                          ),
                         ),
                       ),
-                      child: const Text('搜索', style: TextStyle(fontWeight: FontWeight.w700)),
+                      child: const Text(
+                        '搜索',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 ],
@@ -836,12 +918,14 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
       return RefreshIndicator(
         onRefresh: _refreshLanding,
         child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
           slivers: [
             SliverToBoxAdapter(
               child: MangaHeader(
                 title: '漫画搜索',
-                subtitle: '搜索 ExHentai / E-Hentai 全站作品；从屏幕右侧往左滑可打开快速搜索，保存常用搜索并按名称筛选。',
+                subtitle: '搜索 ExHentai（里站）全站作品；从屏幕右侧往左滑可打开快速搜索，保存常用搜索并按名称筛选。',
                 icon: Icons.search_rounded,
               ),
             ),
@@ -863,12 +947,14 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
     return MangaFeedPage(
       key: ValueKey('$_submitted#$_searchSeed'),
       title: '漫画搜索',
-      subtitle: _requestName.isEmpty ? '关键词：$_submitted' : '快速搜索「${_requestName}」：$_submitted',
+      subtitle: _requestName.isEmpty
+          ? '关键词：$_submitted'
+          : '快速搜索「${_requestName}」：$_submitted',
       icon: Icons.search_rounded,
       extraHeader: searchBar,
       showQuickSearchAction: false,
-      loader: (nextGid, {bool forceRefresh = false}) =>
-          EhClient.instance.search(_submitted, nextGid: nextGid, forceRefresh: forceRefresh),
+      loader: (nextGid, {bool forceRefresh = false}) => EhClient.instance
+          .search(_submitted, nextGid: nextGid, forceRefresh: forceRefresh),
       ignoreBlockRules: true,
       emptyTitle: '没有找到匹配的作品',
       emptyMessage: '换一个关键词，或检查标签拼写。',
@@ -985,7 +1071,9 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
     });
     try {
       final snap = await JhentaiStore.instance.loadSnapshot(force: true);
-      final categories = snap.favoriteCategories.where((c) => c.count > 0).toList(growable: false);
+      final categories = snap.favoriteCategories
+          .where((c) => c.count > 0)
+          .toList(growable: false);
       if (!mounted) return;
       setState(() {
         _snap = snap;
@@ -1009,7 +1097,10 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
           if (!seen.add(g.gid)) continue;
           out.add(
             g.favoriteTagIndex == null || g.favoriteTagName == null
-                ? g.copyWithFavorite(categoryIndex: cat.index, categoryName: cat.name)
+                ? g.copyWithFavorite(
+                    categoryIndex: cat.index,
+                    categoryName: cat.name,
+                  )
                 : g,
           );
         }
@@ -1023,7 +1114,11 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
         _allError = null;
       });
       if (forceRefresh) {
-        showMangaResultSnack(context, '刷新全部收藏成功：共 ${out.length} 部作品', success: true);
+        showMangaResultSnack(
+          context,
+          '刷新全部收藏成功：共 ${out.length} 部作品',
+          success: true,
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -1032,7 +1127,10 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
         _loadingAll = false;
         _allError = previous == null ? e.toString() : null;
       });
-      showMangaResultSnack(context, '${forceRefresh ? '刷新全部收藏失败' : '读取全部收藏失败'}：$e');
+      showMangaResultSnack(
+        context,
+        '${forceRefresh ? '刷新全部收藏失败' : '读取全部收藏失败'}：$e',
+      );
     }
   }
 
@@ -1077,7 +1175,11 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
         child: Row(
           children: [
             const SizedBox(width: 14),
-            Icon(Icons.search_rounded, size: 21, color: Colors.white.withValues(alpha: 0.55)),
+            Icon(
+              Icons.search_rounded,
+              size: 21,
+              color: Colors.white.withValues(alpha: 0.55),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
@@ -1088,7 +1190,9 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
                 style: const TextStyle(fontSize: 14.5),
                 decoration: InputDecoration(
                   hintText: '搜索标题 / tag（支持 EH 语法 f:、title:、-、~、*）…',
-                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.36)),
+                  hintStyle: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.36),
+                  ),
                   border: InputBorder.none,
                   isCollapsed: true,
                   contentPadding: const EdgeInsets.symmetric(vertical: 15),
@@ -1114,10 +1218,15 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(13),
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.26)),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.26),
+                    ),
                   ),
                 ),
-                child: const Text('搜索', style: TextStyle(fontWeight: FontWeight.w700)),
+                child: const Text(
+                  '搜索',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
             ),
           ],
@@ -1139,7 +1248,9 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
         _CategoryChip(
           label: cat.name,
           count: cat.count,
-          color: cat.index >= 0 && cat.index < 10 ? _favoriteColors[cat.index] : null,
+          color: cat.index >= 0 && cat.index < 10
+              ? _favoriteColors[cat.index]
+              : null,
           selected: _category == cat.index,
           onTap: () => setState(() => _category = cat.index),
         ),
@@ -1182,7 +1293,11 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
             ),
             child: Row(
               children: [
-                Icon(Icons.favorite_rounded, size: 16, color: mangaAccent.withValues(alpha: 0.9)),
+                Icon(
+                  Icons.favorite_rounded,
+                  size: 16,
+                  color: mangaAccent.withValues(alpha: 0.9),
+                ),
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
@@ -1209,7 +1324,8 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
         hasScrollBody: false,
         child: MangaEmptyView(
           title: '输入关键词搜索全部收藏夹',
-          message: '普通词同时匹配标题与 tag；支持 title:、tag:、f:/language: 等命名空间、- 排除、~ OR、引号短语、\$ 精确标签、* 通配。',
+          message:
+              '普通词同时匹配标题与 tag；支持 title:、tag:、f:/language: 等命名空间、- 排除、~ OR、引号短语、\$ 精确标签、* 通配。',
           icon: Icons.search_rounded,
         ),
       );
@@ -1244,13 +1360,19 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
                 Text(
                   progress,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '首次搜索会把全部收藏夹载入一次，之后输入标题或 tag 会即时筛选。',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.55)),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Colors.white.withValues(alpha: 0.55),
+                  ),
                 ),
               ],
             ),
@@ -1264,7 +1386,8 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
         hasScrollBody: false,
         child: MangaEmptyView(
           title: '没有找到匹配的收藏',
-          message: '已在全部 ${snap.favoriteCategories.length} 个收藏夹中按标题和 tag 搜索「$q」，可以换个关键词试试。',
+          message:
+              '已在全部 ${snap.favoriteCategories.length} 个收藏夹中按标题和 tag 搜索「$q」，可以换个关键词试试。',
           icon: Icons.search_off_rounded,
         ),
       );
@@ -1284,7 +1407,9 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
       return RefreshIndicator(
         onRefresh: () => _loadSnap(showLoading: false),
         child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
           slivers: [
             const SliverToBoxAdapter(
               child: MangaHeader(
@@ -1296,8 +1421,9 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
             SliverFillRemaining(
               hasScrollBody: false,
               child: MangaEmptyView(
-                title: '尚未登录 E-Hentai',
-                message: '请进入「我的 → 漫画设置 → 账户」登录 E-Hentai；登录后可查看收藏并同步收藏夹到随机卡池。',
+                title: '尚未登录 ExHentai',
+                message:
+                    '请进入「我的 → 漫画设置 → 账户」登录 ExHentai（里站）；登录后可查看收藏并同步收藏夹到随机卡池。',
                 icon: Icons.lock_outline_rounded,
                 action: OutlinedButton.icon(
                   onPressed: () => _loadSnap(showLoading: true),
@@ -1315,7 +1441,9 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
       return RefreshIndicator(
         onRefresh: () => _loadAllFavorites(forceRefresh: true),
         child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
           slivers: [
             SliverToBoxAdapter(
               child: MangaHeader(
@@ -1333,7 +1461,8 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
                     icon: Icons.refresh_rounded,
                     tooltip: '刷新全部收藏',
                     busy: _loadingAll,
-                    onTap: () => unawaited(_loadAllFavorites(forceRefresh: true)),
+                    onTap: () =>
+                        unawaited(_loadAllFavorites(forceRefresh: true)),
                   ),
                 ],
               ),
@@ -1351,11 +1480,12 @@ class _MangaFavoritePageState extends State<MangaFavoritePage> {
       subtitle: _subtitle(snap),
       icon: Icons.favorite_rounded,
       extraHeader: _controls(snap),
-      loader: (nextGid, {bool forceRefresh = false}) => EhClient.instance.fetchFavorites(
-        categoryIndex: _category,
-        nextGid: nextGid,
-        forceRefresh: forceRefresh,
-      ),
+      loader: (nextGid, {bool forceRefresh = false}) =>
+          EhClient.instance.fetchFavorites(
+            categoryIndex: _category,
+            nextGid: nextGid,
+            forceRefresh: forceRefresh,
+          ),
       emptyTitle: '这个收藏夹是空的',
       emptyMessage: '在作品详情页点击收藏按钮，即可加入当前选择。',
       historyHint: false,
@@ -1395,11 +1525,15 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = color ?? mangaAccent;
     return Material(
-      color: selected ? c.withValues(alpha: 0.26) : Colors.white.withValues(alpha: 0.05),
+      color: selected
+          ? c.withValues(alpha: 0.26)
+          : Colors.white.withValues(alpha: 0.05),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(999),
         side: BorderSide(
-          color: selected ? c.withValues(alpha: 0.72) : Colors.white.withValues(alpha: 0.14),
+          color: selected
+              ? c.withValues(alpha: 0.72)
+              : Colors.white.withValues(alpha: 0.14),
         ),
       ),
       child: InkWell(
@@ -1441,10 +1575,10 @@ class MangaWatchedPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return MangaFeedPage(
       title: '漫画关注',
-      subtitle: '读取 E-Hentai Watched 列表；新作和更新会出现在这里。',
+      subtitle: '读取 ExHentai Watched 列表；新作和更新会出现在这里。',
       icon: Icons.visibility_rounded,
-      loader: (nextGid, {bool forceRefresh = false}) =>
-          EhClient.instance.fetchWatched(nextGid: nextGid, forceRefresh: forceRefresh),
+      loader: (nextGid, {bool forceRefresh = false}) => EhClient.instance
+          .fetchWatched(nextGid: nextGid, forceRefresh: forceRefresh),
       emptyTitle: '关注列表为空',
       emptyMessage: '在网页端或作品页关注作品后，这里会显示。',
       historyHint: false,
@@ -1499,8 +1633,14 @@ class _MangaHistoryPageState extends State<MangaHistoryPage> {
         title: const Text('清空漫画历史？'),
         content: const Text('只会清空本软件自己的阅读历史，不会修改其他软件的数据。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('清空')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('清空'),
+          ),
         ],
       ),
     );
@@ -1520,7 +1660,9 @@ class _MangaHistoryPageState extends State<MangaHistoryPage> {
     return RefreshIndicator(
       onRefresh: _load,
       child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
         slivers: [
           SliverToBoxAdapter(
             child: MangaHeader(
@@ -1530,7 +1672,11 @@ class _MangaHistoryPageState extends State<MangaHistoryPage> {
                   : '本软件独立保存的阅读历史（当前显示最近 ${_entries.length} 条），打开作品后会继续记录。',
               icon: Icons.history_rounded,
               actions: [
-                MangaRoundButton(icon: Icons.delete_sweep_outlined, tooltip: '清空历史', onTap: _clear),
+                MangaRoundButton(
+                  icon: Icons.delete_sweep_outlined,
+                  tooltip: '清空历史',
+                  onTap: _clear,
+                ),
                 const SizedBox(width: 8),
                 MangaRoundButton(
                   icon: Icons.refresh_rounded,
@@ -1570,7 +1716,9 @@ class _MangaHistoryPageState extends State<MangaHistoryPage> {
               },
               onTap: (g) async {
                 await openMangaGallery(context, g);
-                if (mounted && MangaDesktopScope.maybeControllerOf(context) == null) _load();
+                if (mounted &&
+                    MangaDesktopScope.maybeControllerOf(context) == null)
+                  _load();
               },
             ),
         ],

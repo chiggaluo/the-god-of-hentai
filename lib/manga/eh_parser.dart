@@ -5,7 +5,7 @@ import 'package:html/parser.dart' as html_parser;
 
 import 'manga_models.dart';
 
-/// E-Hentai / ExHentai 页面解析器，规则对齐 JHenTai 的 EHSpiderParser，
+/// ExHentai 页面解析器，规则对齐 JHenTai 的 EHSpiderParser，
 /// 但只保留统一客户端漫画模块需要的最小字段。
 class EhParser {
   static const Map<String, int> _favoriteColorIndex = {
@@ -34,8 +34,10 @@ class EhParser {
     Color(0xFFFE93FF),
   ];
 
-  static String _text(dom.Element? e) =>
-      (e?.text ?? '').replaceAll('\u00a0', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  static String _text(dom.Element? e) => (e?.text ?? '')
+      .replaceAll('\u00a0', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 
   static double _ratingFrom(dom.Element? root) {
     final style = root?.querySelector('.ir')?.attributes['style'] ?? '';
@@ -133,24 +135,33 @@ class EhParser {
 
   static List<MangaTag> _tags(dom.Element tr, String mode) {
     final tags = <MangaTag>[];
-    if (mode == 'compact') {
+    final seen = <String>{};
+    void addPair(String rawPair) {
+      final pair = rawPair.trim();
+      if (pair.isEmpty) return;
+      if (!seen.add(pair.toLowerCase())) return;
+      tags.add(MangaTag.fromPair(pair));
+    }
+
+    // 兼容站点各列表模式：compact（.gt）以及部分页面直接给出的 .gt。
+    if (mode == 'compact' || mode == 'extended') {
       for (final div in tr.querySelectorAll('.gt')) {
-        final pair = div.attributes['title'] ?? '';
-        if (pair.isNotEmpty) tags.add(MangaTag.fromPair(pair));
+        addPair(div.attributes['title'] ?? '');
       }
-    } else if (mode == 'extended') {
+    }
+    if (mode == 'extended') {
       for (final div in tr.querySelectorAll(
         '.gl2e > div > a > div > div:nth-child(1) > table > tbody > tr > td > div',
       )) {
-        final pair = div.attributes['title'] ?? '';
-        if (pair.isNotEmpty) tags.add(MangaTag.fromPair(pair));
+        addPair(div.attributes['title'] ?? '');
       }
     }
     return tags;
   }
 
   static String? _nextGid(dom.Document doc) {
-    final href = doc.querySelector('#unext')?.attributes['href'] ??
+    final href =
+        doc.querySelector('#unext')?.attributes['href'] ??
         doc.querySelector('a[href*="next="]')?.attributes['href'];
     if (href == null) return null;
     final m = RegExp(r'next=(-?\d+)').firstMatch(href);
@@ -182,7 +193,11 @@ class EhParser {
     return text.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  static String _sentenceAround(String text, String needle, {int maxLength = 480}) {
+  static String _sentenceAround(
+    String text,
+    String needle, {
+    int maxLength = 480,
+  }) {
     final lower = text.toLowerCase();
     final idx = lower.indexOf(needle.toLowerCase());
     if (idx < 0) return '';
@@ -247,6 +262,9 @@ class EhParser {
     if (low.contains('just a moment') && low.contains('cloudflare')) {
       return 'ExHentai 返回 Cloudflare 验证页：Just a moment...（当前节点需要完成浏览器验证，请稍后重试或切换节点）';
     }
+    if (low.contains('sad panda') || low.contains('sadpanda')) {
+      return 'ExHentai 返回 Sad Panda：igneous 无效或该账号没有 ExHentai 里站访问权限。';
+    }
     for (final needle in const [
       'requires you to be logged',
       'must be logged in',
@@ -254,14 +272,17 @@ class EhParser {
       if (low.contains(needle)) {
         final original = _sentenceAround(plain, needle);
         return original.isEmpty
-            ? 'ExHentai 返回：这个页面需要先登录 E-Hentai 账户。'
+            ? 'ExHentai 返回：这个页面需要先登录 ExHentai 账户。'
             : 'ExHentai 返回：$original';
       }
     }
     return '';
   }
 
-  static MangaPageResult parseGalleryPage(String html, {String baseUrl = 'https://exhentai.org'}) {
+  static MangaPageResult parseGalleryPage(
+    String html, {
+    String baseUrl = 'https://exhentai.org',
+  }) {
     final doc = html_parser.parse(html);
     final blocked = checkBlocked(html);
     if (blocked.isNotEmpty) throw Exception(blocked);
@@ -302,7 +323,8 @@ class EhParser {
       final siteErr = _text(explicitErr);
       if (siteErr.isNotEmpty) throw Exception('ExHentai 返回：$siteErr');
     }
-    final empty = galleries.isEmpty &&
+    final empty =
+        galleries.isEmpty &&
         (searchText.toLowerCase().contains('no hits') ||
             searchText.toLowerCase().contains('no unfiltered'));
     return MangaPageResult(
@@ -314,7 +336,11 @@ class EhParser {
     );
   }
 
-  static MangaGallery? _parseGallery(dom.Element row, String mode, String baseUrl) {
+  static MangaGallery? _parseGallery(
+    dom.Element row,
+    String mode,
+    String baseUrl,
+  ) {
     dom.Element? link;
     if (mode == 'minimal') {
       link = row.querySelector('.gl3m.glname > a');
@@ -423,7 +449,8 @@ class EhParser {
       if (siteErr.isNotEmpty) throw Exception('ExHentai 返回：$siteErr');
     }
     var cover = '';
-    final coverStyle = doc.querySelector('#gd1 > div')?.attributes['style'] ?? '';
+    final coverStyle =
+        doc.querySelector('#gd1 > div')?.attributes['style'] ?? '';
     cover = _parseBackgroundUrl(coverStyle);
     if (cover.isEmpty) {
       final meta = doc.querySelector('meta[property="og:image"]');
@@ -434,10 +461,13 @@ class EhParser {
     // E-Hentai 的真实 HTML 里 `#gdd` 表格没有显式 tbody，按标签解析信息行。
     final info = <String, String>{};
     for (final tr in doc.querySelectorAll('#gdd > table tr')) {
-      final tds =
-          tr.children.where((e) => e.localName == 'td').toList(growable: false);
+      final tds = tr.children
+          .where((e) => e.localName == 'td')
+          .toList(growable: false);
       if (tds.length >= 2) {
-        final key = _text(tds[0]).replaceAll(RegExp(r'[:：]$'), '').toLowerCase();
+        final key = _text(
+          tds[0],
+        ).replaceAll(RegExp(r'[:：]$'), '').toLowerCase();
         info[key] = _text(tds[1]);
       }
     }
@@ -452,13 +482,15 @@ class EhParser {
     final realRating = double.tryParse(
       RegExp(r'Average:\s*([\d.]+)').firstMatch(realRatingRaw)?.group(1) ?? '',
     );
-    final ratingCount = int.tryParse(
+    final ratingCount =
+        int.tryParse(
           _text(doc.querySelector('#rating_count')).replaceAll(',', ''),
         ) ??
         0;
     final hasRated =
         (doc.querySelector('#rating_image')?.classes.length ?? 0) > 1;
-    final apiKey = RegExp(
+    final apiKey =
+        RegExp(
           r'''var\s+apikey\s*=\s*["']([^"']+)["']''',
           caseSensitive: false,
         ).firstMatch(html)?.group(1) ??
@@ -467,7 +499,9 @@ class EhParser {
     int? favoriteTagIndex;
     final favStyle = doc.querySelector('#fav > .i')?.attributes['style'];
     if (favStyle != null) {
-      final m = RegExp(r'background-position:\s*0px\s*-(\d+)px').firstMatch(favStyle);
+      final m = RegExp(
+        r'background-position:\s*0px\s*-(\d+)px',
+      ).firstMatch(favStyle);
       if (m != null) {
         final offset = int.tryParse(m.group(1)!) ?? 2;
         favoriteTagIndex = (offset - 2) ~/ 19;
@@ -486,14 +520,17 @@ class EhParser {
     if (favCount == 'Once') {
       favoriteCount = 1;
     } else if (favCount.isNotEmpty && favCount != 'Never') {
-      favoriteCount = int.tryParse(favCount.split(' ').first.replaceAll(',', '')) ?? 0;
+      favoriteCount =
+          int.tryParse(favCount.split(' ').first.replaceAll(',', '')) ?? 0;
     }
 
     final thumbRoot = doc.querySelector('#gdt');
     final thumbs = <MangaThumb>[];
     if (thumbRoot != null) {
       final newStyle = thumbRoot.classes.isNotEmpty;
-      final newLinks = newStyle ? thumbRoot.querySelectorAll('a').toList() : const <dom.Element>[];
+      final newLinks = newStyle
+          ? thumbRoot.querySelectorAll('a').toList()
+          : const <dom.Element>[];
       if (newLinks.isNotEmpty) {
         var i = 0;
         for (final a in newLinks) {
@@ -557,7 +594,13 @@ class EhParser {
           if (href.startsWith('/')) href = '$baseUrl$href';
           var thumb = e.querySelector('img')?.attributes['src'] ?? '';
           if (thumb.startsWith('//')) thumb = 'https:$thumb';
-          thumbs.add(MangaThumb(href: href, thumbUrl: thumb, index: _imageIndexFromHref(href) ?? i));
+          thumbs.add(
+            MangaThumb(
+              href: href,
+              thumbUrl: thumb,
+              index: _imageIndexFromHref(href) ?? i,
+            ),
+          );
           i++;
         }
       }
@@ -641,8 +684,9 @@ class EhParser {
     }
 
     for (final tr in doc.querySelectorAll('#taglist tr')) {
-      final tds =
-          tr.children.where((e) => e.localName == 'td').toList(growable: false);
+      final tds = tr.children
+          .where((e) => e.localName == 'td')
+          .toList(growable: false);
       final rowNamespace = tds.isEmpty
           ? ''
           : _text(tds.first).replaceAll(RegExp(r'[:：]\s*$'), '').trim();
@@ -672,10 +716,12 @@ class EhParser {
 
       final c3 = el.querySelector('.c3');
       final c3Text = _text(c3);
-      final postedMatch =
-          RegExp(r'Posted on\s+(.+?)(?:\s+by:|\s*$)').firstMatch(c3Text);
-      final timeText =
-          postedMatch != null ? postedMatch.group(1)!.trim() : c3Text;
+      final postedMatch = RegExp(
+        r'Posted on\s+(.+?)(?:\s+by:|\s*$)',
+      ).firstMatch(c3Text);
+      final timeText = postedMatch != null
+          ? postedMatch.group(1)!.trim()
+          : c3Text;
 
       var author = _text(el.querySelector('.c3 a'));
       if (author.isEmpty) author = _text(el.querySelector('.c2 a'));
@@ -703,7 +749,13 @@ class EhParser {
     return result;
   }
 
-  static ({double width, double height, double offsetX, double offsetY, bool hasOffset})
+  static ({
+    double width,
+    double height,
+    double offsetX,
+    double offsetY,
+    bool hasOffset,
+  })
   _parseThumbStyle(String style) {
     if (style.isEmpty) {
       return (width: 0, height: 0, offsetX: 0, offsetY: 0, hasOffset: false);
@@ -712,8 +764,12 @@ class EhParser {
       return double.tryParse(re.firstMatch(style)?.group(1) ?? '') ?? 0;
     }
 
-    final width = parsePx(RegExp(r'width:\s*(\d+(?:\.\d+)?)px', caseSensitive: false));
-    final height = parsePx(RegExp(r'height:\s*(\d+(?:\.\d+)?)px', caseSensitive: false));
+    final width = parsePx(
+      RegExp(r'width:\s*(\d+(?:\.\d+)?)px', caseSensitive: false),
+    );
+    final height = parsePx(
+      RegExp(r'height:\s*(\d+(?:\.\d+)?)px', caseSensitive: false),
+    );
     // 保留 CSS 里的原始宽高用于按原比例排版；裁剪雪碧图时再由 MangaThumb.cropHeight
     // 减 1px，避免把下一行的边缘像素带进来。
     final pos = RegExp(
@@ -725,7 +781,13 @@ class EhParser {
     }
     final ox = (double.tryParse(pos.group(1) ?? '') ?? 0).abs();
     final oy = (double.tryParse(pos.group(2) ?? '') ?? 0).abs();
-    return (width: width, height: height, offsetX: ox, offsetY: oy, hasOffset: true);
+    return (
+      width: width,
+      height: height,
+      offsetX: ox,
+      offsetY: oy,
+      hasOffset: true,
+    );
   }
 
   static int? _imageIndexFromHref(String href) {
@@ -741,18 +803,20 @@ class EhParser {
     if (img == null) {
       final pane = doc.querySelector('#pane_images');
       if (pane != null) throw Exception('暂不支持这种图片页面样式');
-      throw Exception('没有找到图片地址，可能需要重新登录 E-Hentai');
+      throw Exception('没有找到图片地址，可能需要重新登录 ExHentai');
     }
     final url = img.attributes['src'] ?? '';
     if (url.contains('509.gif')) {
-      throw Exception('E-Hentai 图片配额已用完，请稍后再试');
+      throw Exception('ExHentai 图片配额已用完，请稍后再试');
     }
     final style = img.attributes['style'] ?? '';
-    final w = double.tryParse(
+    final w =
+        double.tryParse(
           RegExp(r'width:\s*(\d+)px').firstMatch(style)?.group(1) ?? '',
         ) ??
         0;
-    final h = double.tryParse(
+    final h =
+        double.tryParse(
           RegExp(r'height:\s*(\d+)px').firstMatch(style)?.group(1) ?? '',
         ) ??
         0;

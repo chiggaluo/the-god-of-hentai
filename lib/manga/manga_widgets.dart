@@ -661,7 +661,7 @@ class MangaErrorPanel extends StatelessWidget {
                 const Icon(Icons.cloud_off_rounded, color: Color(0xFFFFB86B)),
                 const SizedBox(width: 10),
                 const Text(
-                  '暂时没有连上 E-Hentai',
+                  '暂时没有连上 ExHentai',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ],

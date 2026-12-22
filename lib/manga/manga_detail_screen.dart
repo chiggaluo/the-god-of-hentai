@@ -78,7 +78,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     }
     try {
       final results = await Future.wait<dynamic>([
-        EhClient.instance.fetchDetail(widget.gallery, thumbPage: 0, forceRefresh: forceRefresh),
+        EhClient.instance.fetchDetail(
+          widget.gallery,
+          thumbPage: 0,
+          forceRefresh: forceRefresh,
+        ),
         JhentaiStore.instance.loadSnapshot(),
         JhentaiStore.instance.loadReadIndex(widget.gallery.gid),
       ]);
@@ -106,7 +110,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         _error = e.toString();
         _loading = false;
       });
-      showMangaResultSnack(context, '${forceRefresh || announceSuccess ? '刷新失败' : '加载详情失败'}：$e');
+      showMangaResultSnack(
+        context,
+        '${forceRefresh || announceSuccess ? '刷新失败' : '加载详情失败'}：$e',
+      );
     }
   }
 
@@ -114,7 +121,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     if (!_scroll.hasClients) return;
     final cols = _snap?.detailThumbnailColumns ?? 3;
     final threshold = cols == 1 ? 1400.0 : 700.0;
-    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - threshold) {
+    if (_scroll.position.pixels >=
+        _scroll.position.maxScrollExtent - threshold) {
       _loadMoreThumbs();
     }
   }
@@ -148,7 +156,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           child: SizedBox(
             width: 46,
             height: 46,
-            child: Icon(icon, color: Colors.white.withValues(alpha: 0.86), size: 22),
+            child: Icon(
+              icon,
+              color: Colors.white.withValues(alpha: 0.86),
+              size: 22,
+            ),
           ),
         ),
       ),
@@ -167,7 +179,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
 
   Future<void> _loadMoreThumbs() async {
     final detail = _detail;
-    if (detail == null || _loadingMore || _loadedThumbPages >= _totalThumbPages) {
+    if (detail == null ||
+        _loadingMore ||
+        _loadedThumbPages >= _totalThumbPages) {
       return;
     }
     setState(() => _loadingMore = true);
@@ -198,7 +212,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     final detail = _detail;
     if (detail == null) return;
     if (_thumbs.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('还没有读取到缩略图，请稍后重试。')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('还没有读取到缩略图，请稍后重试。')));
       return;
     }
     Navigator.of(context).push(
@@ -220,19 +236,30 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF161D2D),
-        title: const Text('尚未登录 E-Hentai'),
-        content: Text('请先在漫画设置 → 账户里登录 E-Hentai，然后即可$purpose。'),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了'))],
+        title: const Text('尚未登录 ExHentai'),
+        content: Text('请先在漫画设置 → 账户里登录 ExHentai（里站），然后即可$purpose。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
+          ),
+        ],
       ),
     );
   }
 
-  Future<void> _applyFavorite(int? categoryIndex, {required String message}) async {
+  Future<void> _applyFavorite(
+    int? categoryIndex, {
+    required String message,
+  }) async {
     final detail = _detail;
     if (detail == null || _favoriteBusy) return;
     setState(() => _favoriteBusy = true);
     try {
-      await EhClient.instance.setFavorite(detail.gallery, categoryIndex: categoryIndex);
+      await EhClient.instance.setFavorite(
+        detail.gallery,
+        categoryIndex: categoryIndex,
+      );
       final snap = _snap ?? await JhentaiStore.instance.loadSnapshot();
       final categoryName =
           (categoryIndex != null &&
@@ -246,11 +273,15 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         categoryName: categoryName,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
       await _loadAll(showSpinner: false, forceRefresh: true);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
       if (mounted) setState(() => _favoriteBusy = false);
     }
@@ -289,9 +320,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       await _showNotLoggedInDialog();
       return;
     }
-    final currentIndex = detail.favoriteTagIndex ?? detail.gallery.favoriteTagIndex;
+    final currentIndex =
+        detail.favoriteTagIndex ?? detail.gallery.favoriteTagIndex;
     final isFavorite = currentIndex != null;
-    final defaultIndex = snap.enableDefaultFavorite ? snap.defaultFavoriteIndex : null;
+    final defaultIndex = snap.enableDefaultFavorite
+        ? snap.defaultFavoriteIndex
+        : null;
     final selected = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -320,7 +354,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       label: const Text('移出收藏夹'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFFFF9AAA),
-                        side: BorderSide(color: const Color(0xFFFF6F91).withValues(alpha: 0.45)),
+                        side: BorderSide(
+                          color: const Color(
+                            0xFFFF6F91,
+                          ).withValues(alpha: 0.45),
+                        ),
                       ),
                     ),
                   ),
@@ -366,9 +404,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       return;
     }
     if (detail.apiKey.trim().isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('还没有读取到原站评分密钥，请点右上角刷新详情后重试。')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('还没有读取到原站评分密钥，请点右上角刷新详情后重试。')),
+      );
       return;
     }
     final g = detail.gallery;
@@ -417,7 +455,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       final message = e.toString();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
       if (message.contains('过期') || message.contains('密钥')) {
         await _loadAll(showSpinner: false, forceRefresh: true);
       }
@@ -438,7 +478,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   Future<void> _copyTagText(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已复制标签：$text')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('已复制标签：$text')));
   }
 
   /// 右键 / 手机长按标签：弹出与选中文本右键一致的上下文菜单。
@@ -469,8 +511,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             onPressed: () => closeThen(() => _addQuickSearchSelected(text)),
           ),
           ContextMenuButtonItem(
-            label: '本地屏蔽',
-            onPressed: () => closeThen(() => _blockSelected(text)),
+            label: '本地屏蔽该标签',
+            onPressed: () => closeThen(() => _blockTag(tag)),
           ),
         ];
         return Material(
@@ -487,7 +529,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               ),
               Positioned.fill(
                 child: AdaptiveTextSelectionToolbar.buttonItems(
-                  anchors: TextSelectionToolbarAnchors(primaryAnchor: globalPosition),
+                  anchors: TextSelectionToolbarAnchors(
+                    primaryAnchor: globalPosition,
+                  ),
                   buttonItems: items,
                 ),
               ),
@@ -511,7 +555,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           backgroundColor: const Color(0xFF0B1020),
           body: SafeArea(
             child: MangaSearchPage(
-              request: ValueNotifier(MangaSearchRequest(query: q, seq: 1, name: q)),
+              request: ValueNotifier(
+                MangaSearchRequest(query: q, seq: 1, name: q),
+              ),
             ),
           ),
         ),
@@ -524,9 +570,19 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     if (expr.isEmpty) return;
     final added = await JhentaiStore.instance.addTitleBlockRule(expr);
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(added ? '已加入本地屏蔽：$expr' : '这条本地屏蔽规则已经存在')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(added ? '已加入本地屏蔽：$expr' : '这条本地屏蔽规则已经存在')),
+    );
+  }
+
+  Future<void> _blockTag(MangaTag tag) async {
+    final label = tag.display;
+    if (label.trim().isEmpty) return;
+    final added = await JhentaiStore.instance.addTagBlockRule(tag);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(added ? '已加入本地屏蔽标签：$label' : '这个标签已经在本地屏蔽规则中')),
+    );
   }
 
   /// 把选中的标题片段新增到快速搜索（名称和关键词都使用选中的文本）。
@@ -540,10 +596,16 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         : result.movedCategory
         ? '已移动到分类「${result.category}」：$expr'
         : '快速搜索已存在（分类：${result.category}）：$expr';
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Widget _selectableTitle(String text, {required TextStyle style, int? maxLines}) {
+  Widget _selectableTitle(
+    String text, {
+    required TextStyle style,
+    int? maxLines,
+  }) {
     return SelectableText(
       text,
       style: style,
@@ -605,14 +667,18 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                 ],
                 Text(
                   widget.embedded ? '作品详情' : '作品详情',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const Spacer(),
                 MangaRoundButton(
                   icon: Icons.refresh_rounded,
                   tooltip: '刷新详情',
                   busy: _loading,
-                  onTap: () => _loadAll(forceRefresh: true, announceSuccess: true),
+                  onTap: () =>
+                      _loadAll(forceRefresh: true, announceSuccess: true),
                 ),
               ],
             ),
@@ -644,8 +710,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                         _cornerScrollButton(
                           icon: Icons.vertical_align_bottom_rounded,
                           tip: '回到底部',
-                          onTap: () =>
-                              _scrollTo(_scroll.hasClients ? _scroll.position.maxScrollExtent : 0),
+                          onTap: () => _scrollTo(
+                            _scroll.hasClients
+                                ? _scroll.position.maxScrollExtent
+                                : 0,
+                          ),
                         ),
                       ],
                     ),
@@ -664,7 +733,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
 
   Widget _buildRefreshableError() {
     return RefreshIndicator(
-      onRefresh: () => _loadAll(showSpinner: false, forceRefresh: true, announceSuccess: true),
+      onRefresh: () => _loadAll(
+        showSpinner: false,
+        forceRefresh: true,
+        announceSuccess: true,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -685,10 +758,16 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     final detail = _detail!;
     final pageCount = detail.gallery.pageCount ?? _thumbs.length;
     return RefreshIndicator(
-      onRefresh: () => _loadAll(showSpinner: false, forceRefresh: true, announceSuccess: true),
+      onRefresh: () => _loadAll(
+        showSpinner: false,
+        forceRefresh: true,
+        announceSuccess: true,
+      ),
       child: CustomScrollView(
         controller: _scroll,
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
@@ -714,7 +793,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                 accent: mangaAccent,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [_buildActionButtons(detail), _buildTagsAndComments(detail)],
+                  children: [
+                    _buildActionButtons(detail),
+                    _buildTagsAndComments(detail),
+                  ],
                 ),
               ),
             ),
@@ -724,13 +806,26 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               padding: const EdgeInsets.fromLTRB(24, 6, 24, 12),
               child: Row(
                 children: [
-                  const Icon(Icons.photo_library_rounded, size: 19, color: mangaAccent),
+                  const Icon(
+                    Icons.photo_library_rounded,
+                    size: 19,
+                    color: mangaAccent,
+                  ),
                   const SizedBox(width: 8),
-                  Text('缩略图', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  Text(
+                    '缩略图',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     '${_thumbs.length} / $pageCount 页',
-                    style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.5)),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.white.withValues(alpha: 0.5),
+                    ),
                   ),
                 ],
               ),
@@ -740,7 +835,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: MangaEmptyView(title: '暂时没有缩略图', message: '可能在当前网络环境下页面未完整加载，点右上角刷新重试。'),
+                child: MangaEmptyView(
+                  title: '暂时没有缩略图',
+                  message: '可能在当前网络环境下页面未完整加载，点右上角刷新重试。',
+                ),
               ),
             )
           else
@@ -768,7 +866,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                   noImage: noImage,
                                   onTap: () {
                                     final startIndex = _thumbs[i].index;
-                                    final pos = _thumbs.indexWhere((t) => t.index == startIndex);
+                                    final pos = _thumbs.indexWhere(
+                                      (t) => t.index == startIndex,
+                                    );
                                     _openReader(pos >= 0 ? pos : i);
                                   },
                                 ),
@@ -796,7 +896,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                         noImage: noImage,
                         onTap: () {
                           final startIndex = _thumbs[i].index;
-                          final pos = _thumbs.indexWhere((t) => t.index == startIndex);
+                          final pos = _thumbs.indexWhere(
+                            (t) => t.index == startIndex,
+                          );
                           _openReader(pos >= 0 ? pos : i);
                         },
                       );
@@ -815,15 +917,21 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                         height: 22,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : _thumbs.length < pageCount && _loadedThumbPages < _totalThumbPages
+                    : _thumbs.length < pageCount &&
+                          _loadedThumbPages < _totalThumbPages
                     ? TextButton.icon(
                         onPressed: _loadMoreThumbs,
                         icon: const Icon(Icons.expand_more_rounded),
                         label: const Text('加载更多缩略图'),
                       )
                     : Text(
-                        _thumbs.length >= pageCount ? '已加载全部缩略图' : '继续滚动加载更多缩略图',
-                        style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.42)),
+                        _thumbs.length >= pageCount
+                            ? '已加载全部缩略图'
+                            : '继续滚动加载更多缩略图',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white.withValues(alpha: 0.42),
+                        ),
                       ),
               ),
             ),
@@ -838,7 +946,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 560;
-        final coverWidth = compact ? (constraints.maxWidth * 0.38).clamp(108.0, 148.0) : 176.0;
+        final coverWidth = compact
+            ? (constraints.maxWidth * 0.38).clamp(108.0, 148.0)
+            : 176.0;
         final title = g.title.isEmpty ? '未命名作品 #${g.gid}' : g.title;
         final jpTitle = detail.japaneseTitle?.trim() ?? '';
         final uploader = g.uploader?.trim() ?? '';
@@ -853,7 +963,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           ('评分数', detail.ratingCount > 0 ? '${detail.ratingCount} 人' : '—'),
           ('总页数', pageCount > 0 ? '$pageCount 页' : '—'),
           ('上传时间', g.publishTime.trim().isEmpty ? '—' : g.publishTime.trim()),
-          ('平均分', rating != null && rating > 0 ? '${rating.toStringAsFixed(2)} / 5' : '—'),
+          (
+            '平均分',
+            rating != null && rating > 0
+                ? '${rating.toStringAsFixed(2)} / 5'
+                : '—',
+          ),
           ('画廊种类', category.isEmpty ? '—' : category),
         ];
         return Row(
@@ -899,7 +1014,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   ),
                   const SizedBox(height: 10),
                   for (final row in metaRows)
-                    _buildMetaRow(label: row.$1, value: row.$2, compact: compact),
+                    _buildMetaRow(
+                      label: row.$1,
+                      value: row.$2,
+                      compact: compact,
+                    ),
                 ],
               ),
             ),
@@ -909,7 +1028,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     );
   }
 
-  Widget _buildMetaRow({required String label, required String value, required bool compact}) {
+  Widget _buildMetaRow({
+    required String label,
+    required String value,
+    required bool compact,
+  }) {
     return Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 2.4 : 3),
       child: Row(
@@ -982,7 +1105,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.28)],
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.28),
+                    ],
                   ),
                 ),
               ),
@@ -1064,7 +1190,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   height: 17,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Icon(isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 20),
+              : Icon(
+                  isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  size: 20,
+                ),
           label: Text(
             favoriteLabel,
             maxLines: 1,
@@ -1074,13 +1205,17 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(0, 50),
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            foregroundColor: isFavorite ? const Color(0xFFFF9AAA) : Colors.white,
+            foregroundColor: isFavorite
+                ? const Color(0xFFFF9AAA)
+                : Colors.white,
             side: BorderSide(
               color: isFavorite
                   ? const Color(0xFFFF6F91).withValues(alpha: 0.55)
                   : Colors.white.withValues(alpha: 0.24),
             ),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
           ),
         ),
       ),
@@ -1089,7 +1224,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     final ratingButton = OutlinedButton.icon(
       onPressed: _ratingBusy ? null : _handleRatingTap,
       icon: _ratingBusy
-          ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2))
+          ? const SizedBox(
+              width: 17,
+              height: 17,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
           : const Icon(Icons.star_rounded, size: 21, color: Color(0xFFFFD166)),
       label: const Text(
         '评分',
@@ -1100,7 +1239,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         minimumSize: const Size(0, 50),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         foregroundColor: const Color(0xFFFFE08A),
-        side: BorderSide(color: const Color(0xFFFFD166).withValues(alpha: 0.45)),
+        side: BorderSide(
+          color: const Color(0xFFFFD166).withValues(alpha: 0.45),
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       ),
     );
@@ -1155,13 +1296,21 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          _MangaTagGroups(tags: g.tags, onTagTap: _searchTag, onTagMenu: _showTagContextMenu),
+          _MangaTagGroups(
+            tags: g.tags,
+            onTagTap: _searchTag,
+            onTagMenu: _showTagContextMenu,
+          ),
         ],
         if (detail.comments.isNotEmpty) ...[
           const SizedBox(height: 18),
           Row(
             children: [
-              const Icon(Icons.forum_outlined, size: 16, color: Color(0xFF8ED8FF)),
+              const Icon(
+                Icons.forum_outlined,
+                size: 16,
+                color: Color(0xFF8ED8FF),
+              ),
               const SizedBox(width: 6),
               Text(
                 '评论 ${detail.comments.length}',
@@ -1176,7 +1325,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                 child: Text(
                   '左右滑动查看全部评论',
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.36)),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white.withValues(alpha: 0.36),
+                  ),
                 ),
               ),
             ],
@@ -1220,7 +1372,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
 /// 按 E-Hentai / ExHentai 官方 13 个 Namespace 完整分组展示标签：
 /// 作者、角色、扮演者、女性、社团、语言、地点、男性、混合、其他、原作、分类修正、临时。
 class _MangaTagGroups extends StatelessWidget {
-  const _MangaTagGroups({required this.tags, required this.onTagTap, required this.onTagMenu});
+  const _MangaTagGroups({
+    required this.tags,
+    required this.onTagTap,
+    required this.onTagMenu,
+  });
 
   final List<MangaTag> tags;
   final ValueChanged<MangaTag> onTagTap;
@@ -1236,7 +1392,8 @@ class _MangaTagGroups extends StatelessWidget {
     }
     final groups = [
       for (final namespace in mangaTagNamespaces)
-        if (buckets[namespace.id]!.isNotEmpty) (namespace, buckets[namespace.id]!),
+        if (buckets[namespace.id]!.isNotEmpty)
+          (namespace, buckets[namespace.id]!),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1293,7 +1450,11 @@ class _MangaTagGroups extends StatelessWidget {
 }
 
 class _MangaTagChip extends StatefulWidget {
-  const _MangaTagChip({required this.tag, required this.onTap, required this.onMenu});
+  const _MangaTagChip({
+    required this.tag,
+    required this.onTap,
+    required this.onMenu,
+  });
 
   final MangaTag tag;
   final VoidCallback onTap;
@@ -1323,7 +1484,9 @@ class _MangaTagChipState extends State<_MangaTagChip> {
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: _hovered ? 0.17 : 0.10),
             borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: Colors.white.withValues(alpha: _hovered ? 0.24 : 0.10)),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: _hovered ? 0.24 : 0.10),
+            ),
           ),
           child: Text(
             widget.tag.key,
@@ -1406,7 +1569,10 @@ class _MangaRatingDialogState extends State<_MangaRatingDialog> {
             Text(
               '我的评分（支持半星，点击星星左半边/右半边）',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.5)),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.white.withValues(alpha: 0.5),
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -1441,21 +1607,30 @@ class _MangaRatingDialogState extends State<_MangaRatingDialog> {
                   ? '原站暂无平均分'
                   : '原站平均 ${avg.toStringAsFixed(2)} 星'
                         '${widget.ratingCount > 0 ? ' · ${widget.ratingCount} 人评分' : ''}',
-              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.62)),
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.62),
+              ),
             ),
             if (widget.hasRated) ...[
               const SizedBox(height: 4),
               Text(
                 '你之前已经评过分，再次提交会覆盖原评分。',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.42)),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.42),
+                ),
               ),
             ],
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
         FilledButton(
           onPressed: () => Navigator.pop(context, _rating),
           style: FilledButton.styleFrom(
@@ -1515,13 +1690,19 @@ class _MangaCommentCard extends StatelessWidget {
                   comment.author,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               if (comment.isUploader)
                 Container(
                   margin: const EdgeInsets.only(left: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFF4BE3A3).withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(6),
@@ -1554,7 +1735,10 @@ class _MangaCommentCard extends StatelessWidget {
             comment.timeText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10.5, color: Colors.white.withValues(alpha: 0.38)),
+            style: TextStyle(
+              fontSize: 10.5,
+              color: Colors.white.withValues(alpha: 0.38),
+            ),
           ),
           const SizedBox(height: 7),
           Expanded(
@@ -1618,7 +1802,10 @@ class _ThumbCard extends StatelessWidget {
               alignment: Alignment.center,
               child: Text(
                 '${thumb.index + 1}',
-                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             badge,
@@ -1677,7 +1864,10 @@ class _ThumbCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(13),
             color: Colors.white.withValues(alpha: 0.04),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.11), width: 0.7),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.11),
+              width: 0.7,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: media,
@@ -1709,11 +1899,15 @@ class _FavoriteOption extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: selected ? color.withValues(alpha: 0.18) : Colors.white.withValues(alpha: 0.04),
+        color: selected
+            ? color.withValues(alpha: 0.18)
+            : Colors.white.withValues(alpha: 0.04),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(13),
           side: BorderSide(
-            color: selected ? color.withValues(alpha: 0.7) : Colors.white.withValues(alpha: 0.10),
+            color: selected
+                ? color.withValues(alpha: 0.7)
+                : Colors.white.withValues(alpha: 0.10),
           ),
         ),
         child: InkWell(
@@ -1726,7 +1920,10 @@ class _FavoriteOption extends StatelessWidget {
                 Container(
                   width: 10,
                   height: 10,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
                 ),
                 const SizedBox(width: 9),
                 Expanded(
@@ -1736,20 +1933,29 @@ class _FavoriteOption extends StatelessWidget {
                         child: Text(
                           name,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       if (isDefault) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: color.withValues(alpha: 0.22),
                             borderRadius: BorderRadius.circular(99),
                           ),
                           child: const Text(
                             '默认',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
@@ -1758,7 +1964,10 @@ class _FavoriteOption extends StatelessWidget {
                 ),
                 Text(
                   '$count',
-                  style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.48)),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.white.withValues(alpha: 0.48),
+                  ),
                 ),
                 if (selected) ...[
                   const SizedBox(width: 7),

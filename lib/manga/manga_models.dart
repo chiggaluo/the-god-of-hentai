@@ -1,5 +1,36 @@
 import 'dart:convert';
 
+String normalizeExhentaiUrl(String raw) {
+  final url = raw.trim();
+  if (url.isEmpty) return url;
+  return url.replaceFirst(
+    RegExp(r'^https?://(?:www\.)?e-hentai\.org', caseSensitive: false),
+    'https://exhentai.org',
+  );
+}
+
+/// JHenTai 的 EHCookieManager 会固定附带 nw=1 和 datatags=1。
+/// 这两个 Cookie 不落库，只在每次请求时补到请求头里。
+String cookieHeaderWithDefaults(String raw) {
+  final base = raw.trim();
+  final lower = base.toLowerCase();
+  bool has(String name) {
+    if (lower.isEmpty) return false;
+    return lower.split(';').any((p) {
+      final s = p.trim();
+      final eq = s.indexOf('=');
+      return eq > 0 && s.substring(0, eq).trim() == name;
+    });
+  }
+
+  final parts = <String>[
+    if (base.isNotEmpty) base,
+    if (!has('nw')) 'nw=1',
+    if (!has('datatags')) 'datatags=1',
+  ];
+  return parts.join('; ');
+}
+
 class MangaTag {
   const MangaTag({required this.namespace, required this.key});
 
@@ -53,9 +84,12 @@ class MangaGallery {
 
   bool get isFavorite => favoriteTagIndex != null || favoriteTagName != null;
 
-  String get url => galleryUrl.isNotEmpty
-      ? galleryUrl
-      : 'https://exhentai.org/g/$gid/$token/';
+  String get url {
+    final raw = galleryUrl.isNotEmpty
+        ? galleryUrl
+        : 'https://exhentai.org/g/$gid/$token/';
+    return normalizeExhentaiUrl(raw);
+  }
 
   String get language {
     for (final t in tags) {
@@ -189,7 +223,8 @@ class MangaGallery {
   }
 
   String get favoriteLabel =>
-      favoriteTagName ?? (favoriteTagIndex != null ? '收藏夹 ${favoriteTagIndex! + 1}' : '');
+      favoriteTagName ??
+      (favoriteTagIndex != null ? '收藏夹 ${favoriteTagIndex! + 1}' : '');
 }
 
 class MangaPageResult {
@@ -328,11 +363,7 @@ class MangaComment {
 }
 
 class MangaImageInfo {
-  const MangaImageInfo({
-    required this.url,
-    this.width = 0,
-    this.height = 0,
-  });
+  const MangaImageInfo({required this.url, this.width = 0, this.height = 0});
 
   final String url;
   final double width;
@@ -432,9 +463,25 @@ class MangaSettingsSnapshot {
     return v?.toString() ?? fallback;
   }
 
-  String get baseUrl => site.toUpperCase() == 'EX'
-      ? 'https://exhentai.org'
-      : 'https://e-hentai.org';
+  String get baseUrl => 'https://exhentai.org';
+
+  /// Cookie 中是否存在可用的 ExHentai 访问凭证 igneous。
+  bool get hasValidIgneousCookie {
+    for (final part in cookiesHeader.split(';')) {
+      final s = part.trim();
+      final eq = s.indexOf('=');
+      if (eq <= 0) continue;
+      if (s.substring(0, eq).trim() != 'igneous') continue;
+      final value = s.substring(eq + 1).trim().toLowerCase();
+      return value.isNotEmpty &&
+          value != 'mystery' &&
+          value != 'deleted' &&
+          value != 'null';
+    }
+    return false;
+  }
+
+  String get requestCookieHeader => cookieHeaderWithDefaults(cookiesHeader);
 
   Map<String, String> get imageHeaders => imageHeadersForUrl(baseUrl);
 
@@ -445,9 +492,13 @@ class MangaSettingsSnapshot {
           '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Referer': '$baseUrl/',
     };
-    final hostIsEh = url.contains('exhentai.org') || url.contains('e-hentai.org');
+    final hostIsEh =
+        url.contains('exhentai.org') ||
+        url.contains('e-hentai.org') ||
+        url.contains('ehgt.org') ||
+        url.contains('hath.network');
     if (hostIsEh && cookiesHeader.isNotEmpty) {
-      map['Cookie'] = cookiesHeader;
+      map['Cookie'] = requestCookieHeader;
     }
     return map;
   }
@@ -460,23 +511,32 @@ class MangaSettingsSnapshot {
   }
 
   int get imageCacheExpireMs {
-    final v = intOf('networkSetting', 'cacheImageExpireDuration', fallback: 604800000);
+    final v = intOf(
+      'networkSetting',
+      'cacheImageExpireDuration',
+      fallback: 604800000,
+    );
     return v > 0 ? v : 604800000;
   }
 
   String get proxyAddress => stringOf('networkSetting', 'proxyAddress').trim();
-  bool get perHostProxyRouting => boolOf('networkSetting', 'perHostProxyRouting');
-  int get connectTimeoutMs => intOf('networkSetting', 'connectTimeout', fallback: 20000);
-  int get receiveTimeoutMs => intOf('networkSetting', 'receiveTimeout', fallback: 30000);
+  bool get perHostProxyRouting =>
+      boolOf('networkSetting', 'perHostProxyRouting');
+  int get connectTimeoutMs =>
+      intOf('networkSetting', 'connectTimeout', fallback: 20000);
+  int get receiveTimeoutMs =>
+      intOf('networkSetting', 'receiveTimeout', fallback: 30000);
   int get imageConcurrency {
     final v = intOf('networkSetting', 'imageConcurrency', fallback: 8);
     return v < 1 ? 1 : (v > 32 ? 32 : v);
   }
 
-  bool get resumeBrowsingPosition => boolOf('preferenceSetting', 'resumeBrowsingPosition', fallback: true);
+  bool get resumeBrowsingPosition =>
+      boolOf('preferenceSetting', 'resumeBrowsingPosition', fallback: true);
   bool get showComments => boolOf('preferenceSetting', 'showComments');
   bool get showAllComments => boolOf('preferenceSetting', 'showAllComments');
-  bool get enableDefaultFavorite => boolOf('preferenceSetting', 'enableDefaultFavorite');
+  bool get enableDefaultFavorite =>
+      boolOf('preferenceSetting', 'enableDefaultFavorite');
 
   /// 默认收藏夹编号（0-9）；未设置时为 null，点击收藏按钮会弹出选择框。
   int? get defaultFavoriteIndex {
@@ -487,9 +547,14 @@ class MangaSettingsSnapshot {
     }
     return null;
   }
-  bool get useBuiltInBlockedUsers => boolOf('preferenceSetting', 'useBuiltInBlockedUsers', fallback: true);
-  bool get enableQuickSearchDrawerGesture =>
-      boolOf('preferenceSetting', 'enableQuickSearchDrawerGesture', fallback: true);
+
+  bool get useBuiltInBlockedUsers =>
+      boolOf('preferenceSetting', 'useBuiltInBlockedUsers', fallback: true);
+  bool get enableQuickSearchDrawerGesture => boolOf(
+    'preferenceSetting',
+    'enableQuickSearchDrawerGesture',
+    fallback: true,
+  );
 
   bool get preferJapaneseTitle => boolOf('siteSetting', 'preferJapaneseTitle');
   bool get isLargeThumbnail => boolOf('siteSetting', 'isLargeThumbnail');
@@ -521,4 +586,5 @@ class MangaSettingsSnapshot {
   bool get inNoImageMode => boolOf('advancedSetting', 'inNoImageMode');
 }
 
-String prettyJson(Object? value) => const JsonEncoder.withIndent('  ').convert(value);
+String prettyJson(Object? value) =>
+    const JsonEncoder.withIndent('  ').convert(value);

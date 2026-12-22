@@ -38,7 +38,8 @@ class MangaBlockRules {
       for (final u in builtInBlockedUsers) {
         final name = (u['name'] ?? '').toString().trim();
         final uid = (u['userId'] ?? u['id'] ?? '').toString().trim();
-        if (name.isNotEmpty && uploader.toLowerCase() == name.toLowerCase()) return true;
+        if (name.isNotEmpty && uploader.toLowerCase() == name.toLowerCase())
+          return true;
         if (uid.isNotEmpty && gallery.gid.toString() == uid) return true;
       }
     }
@@ -60,10 +61,13 @@ class MangaBlockRules {
       };
       if (candidates.isEmpty) continue;
 
+      final lowerExpr = expr.toLowerCase();
       final matched = switch (pattern) {
-        0 => candidates.any((v) => v.toLowerCase() == expr.toLowerCase()),
-        50 => candidates.any((v) => v.contains(expr)),
-        60 => candidates.every((v) => !v.contains(expr)),
+        0 => candidates.any((v) => v.toLowerCase() == lowerExpr),
+        // 标题 / 标签的包含与排除统一忽略大小写，避免用户手动填 Translated
+        // 时无法命中站点返回的 translated。
+        50 => candidates.any((v) => v.toLowerCase().contains(lowerExpr)),
+        60 => candidates.every((v) => !v.toLowerCase().contains(lowerExpr)),
         70 => _regexMatch(candidates, expr),
         _ => false,
       };
