@@ -23,12 +23,8 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^version:[[:space:]]*//p' <(gh api "repos/$GH_REPO/contents/pubspec.yaml?ref=main" -H 'Accept: application/vnd.github.raw') | head -n1)
           tag="hengtai-${version//+/-}"
-          cat > notes.md <<EOF
-          亨泰之神 ${version} 双端下载：
-
-          - **iOS 未签名 IPA**：\`hengtai-${version}-ios-unsigned.ipa\`，使用 AltStore / SideStore / Sideloadly 以自备 Apple ID 重签后安装。
-          - **Windows 便携版**：\`hengtai-${version}-windows-x64.zip\`，解压后运行 \`亨泰之神.exe\`；设置与记录保存在程序旁的 \`userdata\` 目录。
-          EOF
+          NOTES_B64='5Lqo5rOw5LmL56WeIDIuMS40KzEyNCDlj4znq6/kuIvovb3vvJoKCi0gKippT1Mg5pyq562+5ZCNIElQQSoq77yaYGhlbmd0YWktMi4xLjQrMTI0LWlvcy11bnNpZ25lZC5pcGFg77yM5L2/55SoIEFsdFN0b3JlIC8gU2lkZVN0b3JlIC8gU2lkZWxvYWRseSDku6Xoh6rlpIcgQXBwbGUgSUQg6YeN562+5ZCO5a6J6KOF44CCCi0gKipXaW5kb3dzIOS+v+aQuueJiCoq77yaYGhlbmd0YWktMi4xLjQrMTI0LXdpbmRvd3MteDY0LnppcGDvvIzop6PljovlkI7ov5DooYwgYOS6qOazsOS5i+elni5leGVg77yb6K6+572u5LiO6K6w5b2V5L+d5a2Y5Zyo56iL5bqP5peB55qEIGB1c2VyZGF0YWAg55uu5b2V44CC'
+          printf '%s' "$NOTES_B64" | base64 -d > notes.md
           gh release edit "$tag" --title "亨泰之神 ${version}" --notes-file notes.md --latest
           gh issue close 1 --comment '已确认诊断结果，关闭。' || true
           gh issue close 2 --comment '已确认诊断结果，关闭。' || true
