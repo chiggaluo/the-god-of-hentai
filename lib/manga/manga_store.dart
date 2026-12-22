@@ -1,12 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as mobile_sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'manga_block_rules.dart';
 import 'manga_models.dart';
+
+/// 快速搜索条目或分类发生变化时递增，抽屉和快速搜索页面据此刷新。
+final ValueNotifier<int> mangaQuickSearchDataRevision = ValueNotifier<int>(0);
+
+/// 未分类旧数据迁移、以及分类列表为空时使用的默认分类。
+const String kDefaultMangaQuickSearchCategory = '未分类';
 
 /// 漫画模块自有数据库。
 ///
@@ -55,9 +62,7 @@ class JhentaiStore {
       out.add(
         '$appData${Platform.pathSeparator}top.jtmonster${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite',
       );
-      out.add(
-        '$appData${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite',
-      );
+      out.add('$appData${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite');
     }
     return out;
   }
@@ -105,8 +110,7 @@ class JhentaiStore {
         // Android / iOS 使用 sqflite 默认实现。
       }
       await _copyLegacyIfNeeded(_dbPath);
-      final factory =
-          (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+      final factory = (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
           ? databaseFactoryFfi
           : mobile_sqflite.databaseFactory;
       final own = File(_dbPath);
@@ -354,8 +358,7 @@ class JhentaiStore {
             try {
               final map = jsonDecode(raw);
               if (map is Map) {
-                currentPoolIndex =
-                    (map['currentPoolIndex'] as num?)?.toInt() ?? 0;
+                currentPoolIndex = (map['currentPoolIndex'] as num?)?.toInt() ?? 0;
                 shuffle = map['shuffleWithoutRepetition'] == true;
                 splitByFile = map['splitByFile'] != false;
                 autoAddFavorite = map['autoAddFavorite'] != false;
@@ -404,8 +407,7 @@ class JhentaiStore {
           try {
             final n = fav['favoriteTagNames'];
             final decodedN = n is String ? jsonDecode(n) : n;
-            if (decodedN is List)
-              names = decodedN.map((e) => e.toString()).toList();
+            if (decodedN is List) names = decodedN.map((e) => e.toString()).toList();
           } catch (_) {}
           try {
             final c = fav['favoriteCounts'];
@@ -418,9 +420,7 @@ class JhentaiStore {
             favoriteCategories.add(
               MangaFavoriteCategory(
                 index: i,
-                name: i < names.length && names[i].isNotEmpty
-                    ? names[i]
-                    : '收藏夹 ${i + 1}',
+                name: i < names.length && names[i].isNotEmpty ? names[i] : '收藏夹 ${i + 1}',
                 count: i < counts.length ? counts[i] : 0,
               ),
             );
@@ -428,27 +428,18 @@ class JhentaiStore {
         }
         try {
           final ruleRows = await _db!.query('block_rule', orderBy: 'id ASC');
-          blockRules = ruleRows
-              .map((r) => Map<String, dynamic>.from(r))
-              .toList();
+          blockRules = ruleRows.map((r) => Map<String, dynamic>.from(r)).toList();
         } catch (_) {}
       } catch (_) {}
     }
 
-    final cookieNames = cookiesHeader
-        .split(';')
-        .map((e) => e.trim().split('=').first)
-        .toSet();
-    isLoggedIn =
-        cookieNames.contains('ipb_member_id') &&
-        cookieNames.contains('ipb_pass_hash');
+    final cookieNames = cookiesHeader.split(';').map((e) => e.trim().split('=').first).toSet();
+    isLoggedIn = cookieNames.contains('ipb_member_id') && cookieNames.contains('ipb_pass_hash');
 
     _snapshot = MangaSettingsSnapshot(
       cookiesHeader: cookiesHeader,
       isLoggedIn: isLoggedIn,
-      userName: userName.isEmpty
-          ? (isLoggedIn ? 'E-Hentai 账户' : '未登录')
-          : userName,
+      userName: userName.isEmpty ? (isLoggedIn ? 'E-Hentai 账户' : '未登录') : userName,
       memberId: memberId,
       site: site,
       redirect2Eh: redirect2Eh,
@@ -483,9 +474,7 @@ class JhentaiStore {
         }
         final eq = s.indexOf('=');
         if (eq > 0) {
-          parts.add(
-            '${s.substring(0, eq).trim()}=${s.substring(eq + 1).trim()}',
-          );
+          parts.add('${s.substring(0, eq).trim()}=${s.substring(eq + 1).trim()}');
         }
       }
       return parts.join('; ');
@@ -511,11 +500,7 @@ class JhentaiStore {
     }
   }
 
-  Future<void> writeRawConfig(
-    String key,
-    String value, {
-    String subKey = '',
-  }) async {
+  Future<void> writeRawConfig(String key, String value, {String subKey = ''}) async {
     await _ensureDb();
     if (_db == null) return;
     try {
@@ -538,11 +523,7 @@ class JhentaiStore {
     if (_db == null) return;
     try {
       if (subKey == null) {
-        await _db!.delete(
-          'local_config',
-          where: 'config_key = ?',
-          whereArgs: [key],
-        );
+        await _db!.delete('local_config', where: 'config_key = ?', whereArgs: [key]);
       } else {
         await _db!.delete(
           'local_config',
@@ -655,7 +636,53 @@ class JhentaiStore {
 
   Future<void> saveQuickSearchMap(Map<String, dynamic> map) async {
     await writeRawConfig('quickSearch', jsonEncode(map));
+    mangaQuickSearchDataRevision.value++;
     await loadSnapshot(force: true);
+  }
+
+  Future<List<String>> loadQuickSearchCategories() async {
+    await _ensureDb();
+    final out = <String>[];
+    void add(String raw) {
+      final name = raw.trim();
+      if (name.isNotEmpty && !out.contains(name)) out.add(name);
+    }
+
+    final raw = await readRawConfig('quickSearchCategories');
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              add((item['name'] ?? item['title'] ?? '').toString());
+            } else {
+              add(item.toString());
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    // 兼容旧数据：如果条目里带有 category 但分类列表里还没有，也补进去。
+    final map = await loadQuickSearchMap();
+    for (final config in map.values) {
+      if (config is Map) {
+        add((config['category'] ?? config['categoryName'] ?? '').toString());
+      }
+    }
+    if (out.isEmpty) out.add(kDefaultMangaQuickSearchCategory);
+    return out;
+  }
+
+  Future<void> saveQuickSearchCategories(List<String> categories) async {
+    final cleaned = <String>[];
+    for (final raw in categories) {
+      final name = raw.trim();
+      if (name.isNotEmpty && !cleaned.contains(name)) cleaned.add(name);
+    }
+    if (cleaned.isEmpty) cleaned.add(kDefaultMangaQuickSearchCategory);
+    await writeRawConfig('quickSearchCategories', jsonEncode(cleaned));
+    mangaQuickSearchDataRevision.value++;
   }
 
   Future<List<String>> loadSearchHistory() async {
@@ -665,10 +692,7 @@ class JhentaiStore {
       try {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
-          return decoded
-              .map((e) => e.toString())
-              .where((e) => e.isNotEmpty)
-              .toList();
+          return decoded.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
         }
       } catch (_) {}
     }
@@ -680,23 +704,14 @@ class JhentaiStore {
     await loadSnapshot(force: true);
   }
 
-  Future<void> updateConfigField(
-    String configKey,
-    String field,
-    Object? value,
-  ) async {
+  Future<void> updateConfigField(String configKey, String field, Object? value) async {
     await updateConfigFields(configKey, {field: value});
   }
 
-  Future<void> updateConfigFields(
-    String configKey,
-    Map<String, Object?> patch,
-  ) async {
+  Future<void> updateConfigFields(String configKey, Map<String, Object?> patch) async {
     await _ensureDb();
     if (_db == null) return;
-    final current = Map<String, dynamic>.from(
-      (await loadSnapshot(force: true)).config(configKey),
-    );
+    final current = Map<String, dynamic>.from((await loadSnapshot(force: true)).config(configKey));
     current.addAll(patch);
     try {
       await _db!.insert('local_config', {
@@ -724,9 +739,7 @@ class JhentaiStore {
     final old = snap.config('randomPoolSetting');
     final next = Map<String, dynamic>.from(old);
     if (pools != null) {
-      next['pools'] = pools
-          .map((p) => {'name': p.name, 'galleries': p.galleries})
-          .toList();
+      next['pools'] = pools.map((p) => {'name': p.name, 'galleries': p.galleries}).toList();
     }
     if (currentPoolIndex != null) next['currentPoolIndex'] = currentPoolIndex;
     if (shuffleWithoutRepetition != null)
@@ -737,11 +750,7 @@ class JhentaiStore {
   }
 
   /// 保存登录后的 Cookie（接受 `a=b; c=d` 或 JHenTai 的 Cookie 行列表）。
-  Future<void> saveAccountCookies(
-    String cookieHeader, {
-    String? userName,
-    String? memberId,
-  }) async {
+  Future<void> saveAccountCookies(String cookieHeader, {String? userName, String? memberId}) async {
     final list = <String>[];
     for (final part in cookieHeader.split(';')) {
       final s = part.trim();
@@ -755,9 +764,7 @@ class JhentaiStore {
       list.add('$s; HttpOnly');
     }
     await writeRawConfig('eh_cookies', jsonEncode(list));
-    final user = Map<String, dynamic>.from(
-      (await loadSnapshot(force: true)).config('userSetting'),
-    );
+    final user = Map<String, dynamic>.from((await loadSnapshot(force: true)).config('userSetting'));
     if (userName != null) user['userName'] = userName;
     if (memberId != null) user['ipbMemberId'] = memberId;
     await writeConfigJson('userSetting', user);
@@ -765,18 +772,14 @@ class JhentaiStore {
 
   Future<void> logout() async {
     await deleteRawConfig('eh_cookies');
-    final user = Map<String, dynamic>.from(
-      (await loadSnapshot(force: true)).config('userSetting'),
-    );
+    final user = Map<String, dynamic>.from((await loadSnapshot(force: true)).config('userSetting'));
     user['userName'] = '';
     user['ipbMemberId'] = '';
     await writeConfigJson('userSetting', user);
   }
 
   Future<void> saveDefaultFavoriteIndex(int? index) async {
-    final user = Map<String, dynamic>.from(
-      (await loadSnapshot(force: true)).config('userSetting'),
-    );
+    final user = Map<String, dynamic>.from((await loadSnapshot(force: true)).config('userSetting'));
     if (index == null || index < 0 || index > 9) {
       user.remove('defaultFavoriteIndex');
     } else {
@@ -846,12 +849,7 @@ class JhentaiStore {
       final id = rule['id'];
       if (id is num) {
         final row = Map<String, dynamic>.from(rule);
-        await _db!.update(
-          'block_rule',
-          row,
-          where: 'id = ?',
-          whereArgs: [id.toInt()],
-        );
+        await _db!.update('block_rule', row, where: 'id = ?', whereArgs: [id.toInt()]);
       } else {
         final row = Map<String, dynamic>.from(rule)..remove('id');
         await _db!.insert('block_rule', row);
@@ -979,8 +977,7 @@ class JhentaiStore {
       await _db!.insert('gallery_history_v2', {
         'gid': gid,
         'jsonBody': body,
-        'lastReadTime': (item['lastReadTime'] ?? DateTime.now().toString())
-            .toString(),
+        'lastReadTime': (item['lastReadTime'] ?? DateTime.now().toString()).toString(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       n++;
     }
@@ -999,9 +996,7 @@ class JhentaiStore {
   // ---------- 统一数据导入导出扩展 ----------
 
   /// 导出 local_config 中的根配置（不含登录 Cookie 与单独处理的数据）。
-  Future<Map<String, String>> exportConfigsForTransfer({
-    Set<String> excludeKeys = const {},
-  }) async {
+  Future<Map<String, String>> exportConfigsForTransfer({Set<String> excludeKeys = const {}}) async {
     await _ensureDb();
     if (_db == null) return {};
     try {
@@ -1050,9 +1045,7 @@ class JhentaiStore {
   }
 
   /// 合并本地屏蔽规则：按目标/属性/匹配方式/表达式去重，不删除本机已有规则。
-  Future<int> mergeBlockRulesForTransfer(
-    List<Map<String, dynamic>> incoming,
-  ) async {
+  Future<int> mergeBlockRulesForTransfer(List<Map<String, dynamic>> incoming) async {
     await _ensureDb();
     if (_db == null) return 0;
     try {

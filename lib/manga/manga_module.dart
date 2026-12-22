@@ -14,7 +14,7 @@ import 'manga_quick_search.dart';
 import 'manga_store.dart';
 import 'manga_widgets.dart';
 
-/// 漫画板块：主页、搜索、收藏、关注、历史、随机抽、快搜组成浮动子导航胶囊，
+/// 漫画板块：主页、搜索、收藏、快速搜索、历史、随机抽组成浮动子导航胶囊，
 /// 固定在全局底部大胶囊正上方。桌面宽屏采用主从分栏：左侧画廊流/搜索，
 /// 右侧当前画廊详情；手机/窄屏保持点击进入全屏详情。右往左滑可打开快速搜索抽屉。
 class MangaModule extends StatefulWidget {
@@ -25,16 +25,14 @@ class MangaModule extends StatefulWidget {
 }
 
 class _MangaModuleState extends State<MangaModule> {
-  int _index =
-      (int.tryParse(Platform.environment['MANGA_INITIAL_SECTION'] ?? '') ?? 0)
-          .clamp(0, 5);
+  int _index = (int.tryParse(Platform.environment['MANGA_INITIAL_SECTION'] ?? '') ?? 0).clamp(0, 5);
   final PageStorageBucket _bucket = PageStorageBucket();
   late final Set<int> _visited = {_index};
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final MangaDesktopDetailController _detailController =
-      MangaDesktopDetailController();
-  final ValueNotifier<MangaSearchRequest?> _searchRequest =
-      ValueNotifier<MangaSearchRequest?>(null);
+  final MangaDesktopDetailController _detailController = MangaDesktopDetailController();
+  final ValueNotifier<MangaSearchRequest?> _searchRequest = ValueNotifier<MangaSearchRequest?>(
+    null,
+  );
   int _searchSeq = 0;
   bool _drawerGesture = true;
   int? _quickSwipePointer;
@@ -74,8 +72,7 @@ class _MangaModuleState extends State<MangaModule> {
               .clamp(0.30, 0.70);
         });
       }
-      final hasInitialEnv =
-          Platform.environment['MANGA_INITIAL_SECTION'] != null;
+      final hasInitialEnv = Platform.environment['MANGA_INITIAL_SECTION'] != null;
       if (!hasInitialEnv && snap.resumeBrowsingPosition) {
         final session = await JhentaiStore.instance.loadBrowsingSession();
         final savedSection = (session['section'] is num)
@@ -84,10 +81,8 @@ class _MangaModuleState extends State<MangaModule> {
         final savedOffset = (session['offset'] is num)
             ? (session['offset'] as num).toDouble()
             : 0.0;
-        if (mounted &&
-            session.isNotEmpty &&
-            (savedSection != 0 || savedOffset > 0)) {
-          final names = ['主页', '搜索', '收藏', '关注', '历史', '随机抽'];
+        if (mounted && session.isNotEmpty && (savedSection != 0 || savedOffset > 0)) {
+          final names = ['主页', '搜索', '收藏', '快速搜索', '历史', '随机抽'];
           final title = (session['title'] ?? '').toString();
           final choice = await showDialog<bool>(
             context: context,
@@ -106,10 +101,7 @@ class _MangaModuleState extends State<MangaModule> {
                   onPressed: () => Navigator.of(ctx).pop(false),
                   child: const Text('从头开始'),
                 ),
-                FilledButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('回溯'),
-                ),
+                FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('回溯')),
               ],
             ),
           );
@@ -139,7 +131,7 @@ class _MangaModuleState extends State<MangaModule> {
       next['section'] = index;
       next['time'] = DateTime.now().toIso8601String();
       if (index != 0) {
-        next['title'] = const ['主页', '搜索', '收藏', '关注', '历史', '随机抽'][index];
+        next['title'] = const ['主页', '搜索', '收藏', '快速搜索', '历史', '随机抽'][index];
       }
       await JhentaiStore.instance.saveBrowsingSession(next);
     } catch (_) {}
@@ -175,11 +167,7 @@ class _MangaModuleState extends State<MangaModule> {
 
   void _runQuickSearch(String name, String query) {
     _searchSeq++;
-    _searchRequest.value = MangaSearchRequest(
-      query: query,
-      name: name,
-      seq: _searchSeq,
-    );
+    _searchRequest.value = MangaSearchRequest(query: query, name: name, seq: _searchSeq);
     _select(1);
     _scaffoldKey.currentState?.closeEndDrawer();
   }
@@ -188,11 +176,7 @@ class _MangaModuleState extends State<MangaModule> {
     final q = text.trim();
     if (q.isEmpty) return;
     _searchSeq++;
-    _searchRequest.value = MangaSearchRequest(
-      query: q,
-      name: '选中文本',
-      seq: _searchSeq,
-    );
+    _searchRequest.value = MangaSearchRequest(query: q, name: '选中文本', seq: _searchSeq);
     _select(1);
   }
 
@@ -258,21 +242,13 @@ class _MangaModuleState extends State<MangaModule> {
           _visited.contains(0)
               ? MangaHomePage(resumeSavedOffset: _resumeHomeOffset)
               : const SizedBox.shrink(),
-          _visited.contains(1)
-              ? MangaSearchPage(request: _searchRequest)
-              : const SizedBox.shrink(),
-          _visited.contains(2)
-              ? const MangaFavoritePage()
-              : const SizedBox.shrink(),
+          _visited.contains(1) ? MangaSearchPage(request: _searchRequest) : const SizedBox.shrink(),
+          _visited.contains(2) ? const MangaFavoritePage() : const SizedBox.shrink(),
           _visited.contains(3)
-              ? const MangaWatchedPage()
+              ? MangaQuickSearchPage(onRun: _runQuickSearch)
               : const SizedBox.shrink(),
-          _visited.contains(4)
-              ? const MangaHistoryPage()
-              : const SizedBox.shrink(),
-          _visited.contains(5)
-              ? const MangaRandomPage()
-              : const SizedBox.shrink(),
+          _visited.contains(4) ? const MangaHistoryPage() : const SizedBox.shrink(),
+          _visited.contains(5) ? const MangaRandomPage() : const SizedBox.shrink(),
         ],
       ),
     );
@@ -300,9 +276,9 @@ class _MangaModuleState extends State<MangaModule> {
         onTap: () => _select(2),
       ),
       FloatingSectionNavItem(
-        icon: Icons.visibility_outlined,
-        selectedIcon: Icons.visibility_rounded,
-        label: '关注',
+        icon: Icons.travel_explore_outlined,
+        selectedIcon: Icons.travel_explore_rounded,
+        label: '快速搜索',
         selected: _index == 3,
         onTap: () => _select(3),
       ),
@@ -319,13 +295,6 @@ class _MangaModuleState extends State<MangaModule> {
         label: '随机抽',
         selected: _index == 5,
         onTap: () => _select(5),
-      ),
-      FloatingSectionNavItem(
-        icon: Icons.travel_explore_outlined,
-        selectedIcon: Icons.travel_explore_rounded,
-        label: '快搜',
-        selected: false,
-        onTap: _openQuickSearch,
       ),
     ];
 
@@ -350,14 +319,8 @@ class _MangaModuleState extends State<MangaModule> {
             mainContent = _wrapQuickSwipe(pages, constraints.maxWidth);
           } else {
             // 子导航已改为底部浮动胶囊，内容区域不再为左侧导航栏让出宽度。
-            final available = constraints.maxWidth.clamp(
-              600.0,
-              double.infinity,
-            );
-            final leftWidth = (available * _splitRatio).clamp(
-              360.0,
-              available - 380.0,
-            );
+            final available = constraints.maxWidth.clamp(600.0, double.infinity);
+            final leftWidth = (available * _splitRatio).clamp(360.0, available - 380.0);
             final dividerActive = _splitHover || _splitDragging;
             mainContent = MangaDesktopScope(
               controller: _detailController,
@@ -388,9 +351,7 @@ class _MangaModuleState extends State<MangaModule> {
                           setState(() => _splitDragging = true);
                         },
                         onHorizontalDragUpdate: (d) {
-                          _setSplitRatio(
-                            _splitRatio + (d.primaryDelta ?? 0) / available,
-                          );
+                          _setSplitRatio(_splitRatio + (d.primaryDelta ?? 0) / available);
                         },
                         onHorizontalDragEnd: (_) {
                           setState(() => _splitDragging = false);
@@ -406,10 +367,7 @@ class _MangaModuleState extends State<MangaModule> {
                           setState(() => _splitDragging = true);
                         },
                         onLongPressMoveUpdate: (d) {
-                          _setSplitRatio(
-                            _splitDragStartRatio +
-                                d.offsetFromOrigin.dx / available,
-                          );
+                          _setSplitRatio(_splitDragStartRatio + d.offsetFromOrigin.dx / available);
                         },
                         onLongPressEnd: (_) {
                           setState(() => _splitDragging = false);
@@ -431,9 +389,7 @@ class _MangaModuleState extends State<MangaModule> {
                                 boxShadow: dividerActive
                                     ? [
                                         BoxShadow(
-                                          color: mangaAccent.withValues(
-                                            alpha: 0.55,
-                                          ),
+                                          color: mangaAccent.withValues(alpha: 0.55),
                                           blurRadius: 14,
                                           spreadRadius: 1,
                                         ),
@@ -467,28 +423,21 @@ class _MangaModuleState extends State<MangaModule> {
                                     Icon(
                                       Icons.auto_stories_outlined,
                                       size: 54,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.22,
-                                      ),
+                                      color: Colors.white.withValues(alpha: 0.22),
                                     ),
                                     const SizedBox(height: 14),
                                     const Text(
                                       '选择一部作品查看详情',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
-                                      '左侧浏览主页、搜索、收藏、关注或历史；点击任意画廊，详情会显示在右侧。',
+                                      '左侧浏览主页、搜索、收藏、快速搜索或历史；点击任意画廊，详情会显示在右侧。',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         height: 1.55,
-                                        color: Colors.white.withValues(
-                                          alpha: 0.50,
-                                        ),
+                                        color: Colors.white.withValues(alpha: 0.50),
                                       ),
                                     ),
                                   ],
@@ -497,9 +446,7 @@ class _MangaModuleState extends State<MangaModule> {
                             );
                           }
                           return MangaDetailScreen(
-                            key: ValueKey(
-                              'desktop_${selected.gid}_${selected.token}',
-                            ),
+                            key: ValueKey('desktop_${selected.gid}_${selected.token}'),
                             gallery: selected,
                             embedded: true,
                             onSearchText: _searchFromDetail,
@@ -513,11 +460,7 @@ class _MangaModuleState extends State<MangaModule> {
             );
           }
 
-          return FloatingSectionNav(
-            accent: mangaAccent,
-            items: navItems,
-            child: mainContent,
-          );
+          return FloatingSectionNav(accent: mangaAccent, items: navItems, child: mainContent);
         },
       ),
     );

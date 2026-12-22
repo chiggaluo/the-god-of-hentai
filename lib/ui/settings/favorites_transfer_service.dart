@@ -73,8 +73,7 @@ class FavoritesTransferService {
   static const String _manifestName = 'manifest.json';
   static const String _dataName = 'data.json';
   static const String _settingsDir = 'settings/';
-  static const String _backgroundEntry =
-      '${_settingsDir}custom_app_background.jpg';
+  static const String _backgroundEntry = '${_settingsDir}custom_app_background.jpg';
   static const String _appIdentityEntry = '${_settingsDir}app_identity.json';
   static const String _appId = 'HengtaiZhishen';
   static const Set<String> _legacyAppIds = {'GuoAppUnified'};
@@ -129,6 +128,7 @@ class FavoritesTransferService {
   static const Set<String> _mangaSeparateConfigKeys = {
     'randomPoolSetting',
     'quickSearch',
+    'quickSearchCategories',
     'searchHistory',
     'displayBlockingRulesGroup',
   };
@@ -248,8 +248,7 @@ class FavoritesTransferService {
     'added_at',
   ];
 
-  static bool get _isDesktop =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  static bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   static String _timestamp() {
     final now = DateTime.now();
@@ -270,16 +269,10 @@ class FavoritesTransferService {
 
   static List<Map<String, dynamic>> _listOfMaps(Object? value) {
     if (value is! List) return const [];
-    return value
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return value.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
-  static Map<String, Object?> _pickColumns(
-    Map<String, dynamic> row,
-    List<String> columns,
-  ) {
+  static Map<String, Object?> _pickColumns(Map<String, dynamic> row, List<String> columns) {
     final out = <String, Object?>{};
     for (final column in columns) {
       if (row.containsKey(column)) out[column] = row[column];
@@ -309,10 +302,7 @@ class FavoritesTransferService {
   }
 
   static List<Map<String, dynamic>> _localMetaRows(List<dynamic> rows) {
-    return rows
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
   static Future<String?> _readMeta(DatabaseExecutor db, String key) async {
@@ -358,18 +348,10 @@ class FavoritesTransferService {
     if (stateIds.isNotEmpty) {
       final placeholders = List.filled(stateIds.length, '?').join(',');
       works = _localMetaRows(
-        await db.query(
-          'jasmr_works',
-          where: 'id IN ($placeholders)',
-          whereArgs: stateIds,
-        ),
+        await db.query('jasmr_works', where: 'id IN ($placeholders)', whereArgs: stateIds),
       );
       chapters = _localMetaRows(
-        await db.query(
-          'jasmr_chapters',
-          where: 'work_id IN ($placeholders)',
-          whereArgs: stateIds,
-        ),
+        await db.query('jasmr_chapters', where: 'work_id IN ($placeholders)', whereArgs: stateIds),
       );
     }
     final playlistItems = _localMetaRows(await db.query('playlist_items'));
@@ -380,18 +362,10 @@ class FavoritesTransferService {
       if (value != null && value.isNotEmpty) audioMeta[key] = value;
     }
     data['audio'] = {
-      'asmr_marks': asmrMarks
-          .map((row) => _pickColumns(row, _asmrMarkColumns))
-          .toList(),
-      'jasmr_user_state': stateRows
-          .map((row) => _pickColumns(row, _jasmrStateColumns))
-          .toList(),
-      'jasmr_works': works
-          .map((row) => _pickColumns(row, _jasmrWorkColumns))
-          .toList(),
-      'jasmr_chapters': chapters
-          .map((row) => _pickColumns(row, _jasmrChapterColumns))
-          .toList(),
+      'asmr_marks': asmrMarks.map((row) => _pickColumns(row, _asmrMarkColumns)).toList(),
+      'jasmr_user_state': stateRows.map((row) => _pickColumns(row, _jasmrStateColumns)).toList(),
+      'jasmr_works': works.map((row) => _pickColumns(row, _jasmrWorkColumns)).toList(),
+      'jasmr_chapters': chapters.map((row) => _pickColumns(row, _jasmrChapterColumns)).toList(),
       'playlist_items': playlistItems
           .map((row) => _pickColumns(row, _playlistItemColumns))
           .toList(),
@@ -406,14 +380,10 @@ class FavoritesTransferService {
     stats['audioPlaylists'] = localPlaylistIds.length;
     stats['audioPlaylistItems'] = playlistItems.length;
     stats['audioMeta'] = audioMeta.length;
-    final onlineStats = _onlineCollectionStats(
-      audioMeta['asmr_online_collection_v1'],
-    );
+    final onlineStats = _onlineCollectionStats(audioMeta['asmr_online_collection_v1']);
     stats['audioOnlineEntries'] = onlineStats.$1;
     stats['audioOnlinePlaylists'] = onlineStats.$2;
-    stats['contentFavorites'] = _contentFavoritesCount(
-      audioMeta['content_favorites_v1'],
-    );
+    stats['contentFavorites'] = _contentFavoritesCount(audioMeta['content_favorites_v1']);
 
     // ---- 漫画：随机抽卡池、阅读进度、快速搜索、屏蔽规则、历史与设置 ----
     final store = JhentaiStore.instance;
@@ -426,6 +396,7 @@ class FavoritesTransferService {
       (sum, pool) => sum + pool.galleries.length,
     );
     final mangaQuickSearch = await store.loadQuickSearchMap();
+    final mangaQuickSearchCategories = await store.loadQuickSearchCategories();
     final mangaSearchHistory = await store.loadSearchHistory();
     final mangaReadIndex = await store.loadAllReadIndexRecords();
     final mangaHistory = await store.loadHistoryRaw();
@@ -442,6 +413,7 @@ class FavoritesTransferService {
         'autoAddFavorite': mangaSnapshot.autoAddFavorite,
       },
       'quick_search': mangaQuickSearch,
+      'quick_search_categories': mangaQuickSearchCategories,
       'search_history': mangaSearchHistory,
       'read_index_records': mangaReadIndex,
       'history': mangaHistory,
@@ -451,6 +423,7 @@ class FavoritesTransferService {
     stats['mangaPools'] = poolMaps.length;
     stats['mangaGalleries'] = galleryCount;
     stats['mangaQuickSearch'] = mangaQuickSearch.length;
+    stats['mangaQuickSearchCategories'] = mangaQuickSearchCategories.length;
     stats['mangaSearchHistory'] = mangaSearchHistory.length;
     stats['mangaReadProgress'] = mangaReadIndex.length;
     stats['mangaHistory'] = mangaHistory.length;
@@ -479,10 +452,7 @@ class FavoritesTransferService {
     List<Map<String, dynamic>> hanimePlaylists = const [];
     try {
       final hanime = await HanimeRuntime.instance.load();
-      hanimeFavorites = [
-        for (final drama in hanime.store.allFavoritesForTransfer)
-          drama.toJson(),
-      ];
+      hanimeFavorites = [for (final drama in hanime.store.allFavoritesForTransfer) drama.toJson()];
       hanimePlaylists = hanime.library.exportPlaylistsForTransfer();
     } catch (_) {
       // 里番模块初始化失败时不阻塞其他板块导出。
@@ -496,9 +466,7 @@ class FavoritesTransferService {
     stats['hanimePlaylists'] = hanimePlaylists.length;
     stats['videoMeta'] = videoMeta.length;
     stats['javFavorites'] = _jsonListLength(videoMeta['jav_liked_works_v1']);
-    stats['westernFavorites'] = _jsonListLength(
-      videoMeta['western_liked_works_v1'],
-    );
+    stats['westernFavorites'] = _jsonListLength(videoMeta['western_liked_works_v1']);
     stats['videoHistory'] =
         _jsonListLength(videoMeta['jav_history_v1']) +
         _jsonListLength(videoMeta['western_history_v1']);
@@ -512,9 +480,7 @@ class FavoritesTransferService {
 
     final prefs = await SharedPreferences.getInstance();
     final allBooks = _listOfMaps(_decodeJson(prefs.getString(_novelBooksKey)));
-    final annotations = _listOfMaps(
-      _decodeJson(prefs.getString(_novelAnnotationsKey)),
-    );
+    final annotations = _listOfMaps(_decodeJson(prefs.getString(_novelAnnotationsKey)));
     final reviews = _listOfMaps(_decodeJson(prefs.getString(_novelReviewsKey)));
     final annotationBookIds = annotations
         .map((row) => row['bookId']?.toString() ?? '')
@@ -562,9 +528,7 @@ class FavoritesTransferService {
         final bytes = await epubFile.readAsBytes();
         if (bytes.isNotEmpty) {
           final entryName = 'novels/books/$safeId.epub';
-          archive.addFile(
-            ArchiveFile(entryName, bytes.length, Uint8List.fromList(bytes)),
-          );
+          archive.addFile(ArchiveFile(entryName, bytes.length, Uint8List.fromList(bytes)));
           book['_epubEntry'] = entryName;
           exportedEpubs++;
         }
@@ -594,9 +558,7 @@ class FavoritesTransferService {
           var ext = p.extension(coverFile.path);
           if (ext.isEmpty) ext = '.jpg';
           final entryName = 'novels/covers/$safeId$ext';
-          archive.addFile(
-            ArchiveFile(entryName, bytes.length, Uint8List.fromList(bytes)),
-          );
+          archive.addFile(ArchiveFile(entryName, bytes.length, Uint8List.fromList(bytes)));
           book['_coverEntry'] = entryName;
           exportedCovers++;
         }
@@ -606,18 +568,10 @@ class FavoritesTransferService {
 
     data['gal'] = {
       'meta': galMeta,
-      'novels': {
-        'books': exportedBooks,
-        'annotations': annotations,
-        'reviews': reviews,
-      },
+      'novels': {'books': exportedBooks, 'annotations': annotations, 'reviews': reviews},
     };
-    stats['galGameLiked'] = _jsonListLength(
-      galMeta['dlsite_game_liked_works_v1'],
-    );
-    stats['galGameSaved'] = _jsonListLength(
-      galMeta['dlsite_game_saved_works_v1'],
-    );
+    stats['galGameLiked'] = _jsonListLength(galMeta['dlsite_game_liked_works_v1']);
+    stats['galGameSaved'] = _jsonListLength(galMeta['dlsite_game_saved_works_v1']);
     stats['galReviews'] = _jsonListLength(galMeta['dlsite_game_reviews_v1']);
     stats['novelBooks'] = exportedBooks.length;
     stats['novelEpubs'] = exportedEpubs;
@@ -636,20 +590,12 @@ class FavoritesTransferService {
 
     final settingsDir = await getApplicationSupportDirectory();
     var hasCustomBackground = false;
-    final backgroundFile = File(
-      p.join(settingsDir.path, 'custom_app_background.jpg'),
-    );
+    final backgroundFile = File(p.join(settingsDir.path, 'custom_app_background.jpg'));
     try {
       if (await backgroundFile.exists()) {
         final bytes = await backgroundFile.readAsBytes();
         if (bytes.isNotEmpty) {
-          archive.addFile(
-            ArchiveFile(
-              _backgroundEntry,
-              bytes.length,
-              Uint8List.fromList(bytes),
-            ),
-          );
+          archive.addFile(ArchiveFile(_backgroundEntry, bytes.length, Uint8List.fromList(bytes)));
           hasCustomBackground = true;
         }
       }
@@ -661,23 +607,13 @@ class FavoritesTransferService {
       if (await identityFile.exists()) {
         final bytes = await identityFile.readAsBytes();
         if (bytes.isNotEmpty) {
-          archive.addFile(
-            ArchiveFile(
-              _appIdentityEntry,
-              bytes.length,
-              Uint8List.fromList(bytes),
-            ),
-          );
+          archive.addFile(ArchiveFile(_appIdentityEntry, bytes.length, Uint8List.fromList(bytes)));
           hasAppIdentity = true;
         }
       }
     } catch (_) {}
 
-    final coveredMetaKeys = <String>{
-      ...audioMeta.keys,
-      ...videoMeta.keys,
-      ...galMeta.keys,
-    };
+    final coveredMetaKeys = <String>{...audioMeta.keys, ...videoMeta.keys, ...galMeta.keys};
     final extraLocalMeta = <String, String>{};
     try {
       final metaRows = await db.query('local_meta', columns: ['k', 'v']);
@@ -693,9 +629,7 @@ class FavoritesTransferService {
 
     final storeDir = Directory(p.join(settingsDir.path, 'store'));
     final activeUserId = await _readActiveStoreUserId(storeDir);
-    final userStoreDir = Directory(
-      p.join(storeDir.path, 'users', activeUserId),
-    );
+    final userStoreDir = Directory(p.join(storeDir.path, 'users', activeUserId));
     final storeGlobalSettings = _asMap(
       await _readJsonFile(File(p.join(storeDir.path, 'settings.json'))),
     );
@@ -738,9 +672,7 @@ class FavoritesTransferService {
       'stats': stats,
     });
     final manifestBytes = Uint8List.fromList(utf8.encode(manifest));
-    archive.addFile(
-      ArchiveFile(_manifestName, manifestBytes.length, manifestBytes),
-    );
+    archive.addFile(ArchiveFile(_manifestName, manifestBytes.length, manifestBytes));
     final dataBytes = Uint8List.fromList(utf8.encode(jsonEncode(data)));
     archive.addFile(ArchiveFile(_dataName, dataBytes.length, dataBytes));
 
@@ -752,9 +684,7 @@ class FavoritesTransferService {
     final fileName = '亨泰之神-数据迁移-${_timestamp()}.zip';
     Directory targetDir;
     if (_isDesktop) {
-      targetDir =
-          await getDownloadsDirectory() ??
-          await getApplicationDocumentsDirectory();
+      targetDir = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
     } else {
       targetDir = await getApplicationDocumentsDirectory();
     }
@@ -772,11 +702,7 @@ class FavoritesTransferService {
         shared = false;
       }
     }
-    return FavoritesTransferExportResult(
-      file: file,
-      shared: shared,
-      stats: stats,
-    );
+    return FavoritesTransferExportResult(file: file, shared: shared, stats: stats);
   }
 
   /// 选择 zip 文件并导入。
@@ -811,9 +737,7 @@ class FavoritesTransferService {
   }
 
   /// 从 zip 字节导入，合并进本机现有收藏。
-  static Future<FavoritesTransferImportResult> importFromZipBytes(
-    Uint8List zipBytes,
-  ) async {
+  static Future<FavoritesTransferImportResult> importFromZipBytes(Uint8List zipBytes) async {
     final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(zipBytes);
@@ -863,11 +787,7 @@ class FavoritesTransferService {
         final clean = _pickColumns(row, _jasmrWorkColumns);
         if ((clean['id'] ?? '').toString().isEmpty) continue;
         clean.putIfAbsent('updated_at', () => DateTime.now().toIso8601String());
-        await txn.insert(
-          'jasmr_works',
-          clean,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('jasmr_works', clean, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       for (final row in _listOfMaps(audio['jasmr_chapters'])) {
         final clean = _pickColumns(row, _jasmrChapterColumns);
@@ -875,11 +795,7 @@ class FavoritesTransferService {
         clean.putIfAbsent('chapter_index', () => 0);
         clean.putIfAbsent('title', () => '');
         clean.putIfAbsent('start_ms', () => 0);
-        await txn.insert(
-          'jasmr_chapters',
-          clean,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('jasmr_chapters', clean, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       for (final row in _listOfMaps(audio['jasmr_user_state'])) {
         final clean = _pickColumns(row, _jasmrStateColumns);
@@ -893,16 +809,11 @@ class FavoritesTransferService {
           limit: 1,
         );
         if (existing.isNotEmpty &&
-            _timeValue(existing.first['updated_at']) >
-                _timeValue(clean['updated_at'])) {
+            _timeValue(existing.first['updated_at']) > _timeValue(clean['updated_at'])) {
           continue;
         }
         clean.putIfAbsent('updated_at', () => DateTime.now().toIso8601String());
-        await txn.insert(
-          'jasmr_user_state',
-          clean,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('jasmr_user_state', clean, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       // 音频：ASMR.one 本地标记
       for (final row in _listOfMaps(audio['asmr_marks'])) {
@@ -916,19 +827,11 @@ class FavoritesTransferService {
           limit: 1,
         );
         if (existing.isNotEmpty &&
-            _timeValue(existing.first['updated_at']) >
-                _timeValue(clean['updated_at'])) {
+            _timeValue(existing.first['updated_at']) > _timeValue(clean['updated_at'])) {
           continue;
         }
-        clean.putIfAbsent(
-          'updated_at',
-          () => DateTime.now().millisecondsSinceEpoch,
-        );
-        await txn.insert(
-          'asmr_marks',
-          clean,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        clean.putIfAbsent('updated_at', () => DateTime.now().millisecondsSinceEpoch);
+        await txn.insert('asmr_marks', clean, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       // 音频：本地播放列表条目
       for (final row in _listOfMaps(audio['playlist_items'])) {
@@ -938,15 +841,8 @@ class FavoritesTransferService {
             (clean['ref_id'] ?? '').toString().isEmpty) {
           continue;
         }
-        clean.putIfAbsent(
-          'added_at',
-          () => DateTime.now().millisecondsSinceEpoch,
-        );
-        await txn.insert(
-          'playlist_items',
-          clean,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        clean.putIfAbsent('added_at', () => DateTime.now().millisecondsSinceEpoch);
+        await txn.insert('playlist_items', clean, conflictAlgorithm: ConflictAlgorithm.replace);
       }
 
       // 所有模块共享 local_meta，逐 key 合并。
@@ -998,10 +894,7 @@ class FavoritesTransferService {
             for (final gid in galleries) {
               if (!merged.contains(gid)) merged.add(gid);
             }
-            mergedPools[index] = MangaRandomPool(
-              name: existing.name,
-              galleries: merged,
-            );
+            mergedPools[index] = MangaRandomPool(name: existing.name, galleries: merged);
           } else {
             mergedPools.add(MangaRandomPool(name: name, galleries: galleries));
           }
@@ -1020,9 +913,7 @@ class FavoritesTransferService {
           shuffleWithoutRepetition: hadLocalPools
               ? snapshot.shuffleWithoutRepetition
               : randomSetting['shuffleWithoutRepetition'] == true,
-          splitByFile: hadLocalPools
-              ? snapshot.splitByFile
-              : randomSetting['splitByFile'] != false,
+          splitByFile: hadLocalPools ? snapshot.splitByFile : randomSetting['splitByFile'] != false,
           autoAddFavorite: hadLocalPools
               ? snapshot.autoAddFavorite
               : randomSetting['autoAddFavorite'] != false,
@@ -1053,6 +944,30 @@ class FavoritesTransferService {
       }
 
       final incomingQuick = _asMap(manga['quick_search']);
+      final incomingCategoriesRaw = manga['quick_search_categories'];
+      final incomingCategories = incomingCategoriesRaw is List
+          ? incomingCategoriesRaw
+                .map((e) => e is Map ? (e['name'] ?? e['title'] ?? '').toString() : e.toString())
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
+          : <String>[];
+      final localCategories = await store.loadQuickSearchCategories();
+      final mergedCategories = <String>[...localCategories];
+      for (final name in incomingCategories) {
+        if (!mergedCategories.contains(name)) mergedCategories.add(name);
+      }
+      for (final value in incomingQuick.values) {
+        if (value is! Map) continue;
+        final name = (value['category'] ?? value['categoryName'] ?? '').toString().trim();
+        if (name.isNotEmpty && !mergedCategories.contains(name)) {
+          mergedCategories.add(name);
+        }
+      }
+      if (mergedCategories.length != localCategories.length ||
+          !mergedCategories.every((e) => localCategories.contains(e))) {
+        await store.saveQuickSearchCategories(mergedCategories);
+      }
       if (incomingQuick.isNotEmpty) {
         final local = await store.loadQuickSearchMap();
         await store.saveQuickSearchMap({...local, ...incomingQuick});
@@ -1060,10 +975,7 @@ class FavoritesTransferService {
 
       final incomingSearchRaw = manga['search_history'];
       final incomingSearchHistory = incomingSearchRaw is List
-          ? incomingSearchRaw
-                .map((e) => e.toString().trim())
-                .where((e) => e.isNotEmpty)
-                .toList()
+          ? incomingSearchRaw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
           : <String>[];
       if (incomingSearchHistory.isNotEmpty) {
         final local = await store.loadSearchHistory();
@@ -1087,8 +999,7 @@ class FavoritesTransferService {
           final sub = (row['subConfigKey'] ?? '').toString();
           if (sub.isEmpty) continue;
           final existing = merged[sub];
-          if (existing == null ||
-              _timeValue(row['utime']) >= _timeValue(existing['utime'])) {
+          if (existing == null || _timeValue(row['utime']) >= _timeValue(existing['utime'])) {
             merged[sub] = row;
           }
         }
@@ -1108,8 +1019,7 @@ class FavoritesTransferService {
           if (gid == null || gid <= 0) continue;
           final existing = merged[gid];
           if (existing == null ||
-              _timeValue(row['lastReadTime']) >=
-                  _timeValue(existing['lastReadTime'])) {
+              _timeValue(row['lastReadTime']) >= _timeValue(existing['lastReadTime'])) {
             merged[gid] = row;
           }
         }
@@ -1127,8 +1037,7 @@ class FavoritesTransferService {
     // ---- 3. 视频：里番「我的喜爱」与播放列表 ----
     final incomingHanimeFavorites = _listOfMaps(video['hanime_favorites']);
     final incomingHanimePlaylists = _listOfMaps(video['hanime_playlists']);
-    if (incomingHanimeFavorites.isNotEmpty ||
-        incomingHanimePlaylists.isNotEmpty) {
+    if (incomingHanimeFavorites.isNotEmpty || incomingHanimePlaylists.isNotEmpty) {
       try {
         final hanime = await HanimeRuntime.instance.load();
         if (incomingHanimeFavorites.isNotEmpty) {
@@ -1144,9 +1053,7 @@ class FavoritesTransferService {
           }
         }
         if (incomingHanimePlaylists.isNotEmpty) {
-          await hanime.library.importPlaylistsForTransfer(
-            incomingHanimePlaylists,
-          );
+          await hanime.library.importPlaylistsForTransfer(incomingHanimePlaylists);
         }
       } catch (e) {
         warnings.add('里番收藏导入失败：$e');
@@ -1157,14 +1064,10 @@ class FavoritesTransferService {
     final incomingBooks = _listOfMaps(novels['books']);
     final incomingAnnotations = _listOfMaps(novels['annotations']);
     final incomingReviews = _listOfMaps(novels['reviews']);
-    if (incomingBooks.isNotEmpty ||
-        incomingAnnotations.isNotEmpty ||
-        incomingReviews.isNotEmpty) {
+    if (incomingBooks.isNotEmpty || incomingAnnotations.isNotEmpty || incomingReviews.isNotEmpty) {
       try {
         final prefs = await SharedPreferences.getInstance();
-        final existingBooks = _listOfMaps(
-          _decodeJson(prefs.getString(_novelBooksKey)),
-        );
+        final existingBooks = _listOfMaps(_decodeJson(prefs.getString(_novelBooksKey)));
         final bookById = <String, Map<String, dynamic>>{
           for (final book in existingBooks)
             if ((book['id']?.toString() ?? '').isNotEmpty)
@@ -1186,13 +1089,9 @@ class FavoritesTransferService {
             final existingEpub = existing?['filePath']?.toString() ?? '';
             if (existingEpub.isNotEmpty && await File(existingEpub).exists()) {
               epubPath = existingEpub;
-            } else if (epubEntryName != null &&
-                entries.containsKey(epubEntryName)) {
+            } else if (epubEntryName != null && entries.containsKey(epubEntryName)) {
               final target = File(p.join(booksDir.path, '$safeId.epub'));
-              await target.writeAsBytes(
-                Uint8List.fromList(entries[epubEntryName]!),
-                flush: true,
-              );
+              await target.writeAsBytes(Uint8List.fromList(entries[epubEntryName]!), flush: true);
               epubPath = target.path;
             }
             if (epubPath == null) {
@@ -1203,18 +1102,13 @@ class FavoritesTransferService {
 
             String? coverPath;
             final existingCover = existing?['coverPath']?.toString() ?? '';
-            if (existingCover.isNotEmpty &&
-                await File(existingCover).exists()) {
+            if (existingCover.isNotEmpty && await File(existingCover).exists()) {
               coverPath = existingCover;
-            } else if (coverEntryName != null &&
-                entries.containsKey(coverEntryName)) {
+            } else if (coverEntryName != null && entries.containsKey(coverEntryName)) {
               var ext = p.extension(coverEntryName);
               if (ext.isEmpty) ext = '.jpg';
               final target = File(p.join(coversDir.path, '$safeId$ext'));
-              await target.writeAsBytes(
-                Uint8List.fromList(entries[coverEntryName]!),
-                flush: true,
-              );
+              await target.writeAsBytes(Uint8List.fromList(entries[coverEntryName]!), flush: true);
               coverPath = target.path;
             } else if (existingCover.isNotEmpty) {
               coverPath = existingCover;
@@ -1222,14 +1116,8 @@ class FavoritesTransferService {
             book['coverPath'] = coverPath;
 
             if (existing != null) {
-              if (_timeValue(existing['lastReadAt']) >
-                  _timeValue(book['lastReadAt'])) {
-                for (final key in const [
-                  'progress',
-                  'currentPage',
-                  'totalPages',
-                  'lastReadAt',
-                ]) {
+              if (_timeValue(existing['lastReadAt']) > _timeValue(book['lastReadAt'])) {
+                for (final key in const ['progress', 'currentPage', 'totalPages', 'lastReadAt']) {
                   if (existing.containsKey(key)) book[key] = existing[key];
                 }
               }
@@ -1237,16 +1125,11 @@ class FavoritesTransferService {
             }
             bookById[id] = book;
           }
-          await prefs.setString(
-            _novelBooksKey,
-            jsonEncode(bookById.values.toList()),
-          );
+          await prefs.setString(_novelBooksKey, jsonEncode(bookById.values.toList()));
         }
 
         if (incomingAnnotations.isNotEmpty) {
-          final existing = _listOfMaps(
-            _decodeJson(prefs.getString(_novelAnnotationsKey)),
-          );
+          final existing = _listOfMaps(_decodeJson(prefs.getString(_novelAnnotationsKey)));
           final byId = <String, Map<String, dynamic>>{
             for (final item in existing)
               if ((item['id']?.toString() ?? '').isNotEmpty)
@@ -1257,16 +1140,11 @@ class FavoritesTransferService {
             if (id.isEmpty) continue;
             byId[id] = Map<String, dynamic>.from(item);
           }
-          await prefs.setString(
-            _novelAnnotationsKey,
-            jsonEncode(byId.values.toList()),
-          );
+          await prefs.setString(_novelAnnotationsKey, jsonEncode(byId.values.toList()));
         }
 
         if (incomingReviews.isNotEmpty) {
-          final existing = _listOfMaps(
-            _decodeJson(prefs.getString(_novelReviewsKey)),
-          );
+          final existing = _listOfMaps(_decodeJson(prefs.getString(_novelReviewsKey)));
           final byBookId = <String, Map<String, dynamic>>{
             for (final item in existing)
               if ((item['bookId']?.toString() ?? '').isNotEmpty)
@@ -1277,10 +1155,7 @@ class FavoritesTransferService {
             if (bookId.isEmpty) continue;
             byBookId[bookId] = Map<String, dynamic>.from(item);
           }
-          await prefs.setString(
-            _novelReviewsKey,
-            jsonEncode(byBookId.values.toList()),
-          );
+          await prefs.setString(_novelReviewsKey, jsonEncode(byBookId.values.toList()));
         }
       } catch (e) {
         warnings.add('小说收藏导入失败：$e');
@@ -1317,10 +1192,7 @@ class FavoritesTransferService {
             applied++;
           } else if (type == 'stringList' && value is List) {
             await prefs.remove(key);
-            await prefs.setStringList(
-              key,
-              value.map((e) => e.toString()).toList(),
-            );
+            await prefs.setStringList(key, value.map((e) => e.toString()).toList());
             applied++;
           }
         }
@@ -1344,9 +1216,7 @@ class FavoritesTransferService {
 
       final storeDir = Directory(p.join(supportDir.path, 'store'));
       final activeUserId = await _readActiveStoreUserId(storeDir);
-      final userStoreDir = Directory(
-        p.join(storeDir.path, 'users', activeUserId),
-      );
+      final userStoreDir = Directory(p.join(storeDir.path, 'users', activeUserId));
       await storeDir.create(recursive: true);
       await userStoreDir.create(recursive: true);
 
@@ -1384,10 +1254,7 @@ class FavoritesTransferService {
       if (incomingFollowChecks.isNotEmpty) {
         final file = File(p.join(userStoreDir.path, 'followChecks.json'));
         final local = _asMap(await _readJsonFile(file));
-        await file.writeAsString(
-          jsonEncode({...local, ...incomingFollowChecks}),
-          flush: true,
-        );
+        await file.writeAsString(jsonEncode({...local, ...incomingFollowChecks}), flush: true);
       }
     } catch (e) {
       warnings.add('整体设置导入失败：$e');
@@ -1413,13 +1280,10 @@ class FavoritesTransferService {
     final videoMeta = _asMap(video['meta']);
     final settings = _asMap(data['settings']);
     final pools = _listOfMaps(_asMap(manga['random_pool_setting'])['pools']);
-    final localPlaylistIds = _listOfMaps(audio['playlist_items'])
-        .map((row) => row['playlist_id']?.toString() ?? '')
-        .where((id) => id.isNotEmpty)
-        .toSet();
-    final onlineStats = _onlineCollectionStats(
-      audioMeta['asmr_online_collection_v1'],
-    );
+    final localPlaylistIds = _listOfMaps(
+      audio['playlist_items'],
+    ).map((row) => row['playlist_id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
+    final onlineStats = _onlineCollectionStats(audioMeta['asmr_online_collection_v1']);
     return {
       'audioMarks': _listOfMaps(audio['asmr_marks']).length,
       'audioLibraryWorks': _listOfMaps(audio['jasmr_user_state']).length,
@@ -1428,19 +1292,16 @@ class FavoritesTransferService {
       'audioMeta': audioMeta.length,
       'audioOnlineEntries': onlineStats.$1,
       'audioOnlinePlaylists': onlineStats.$2,
-      'contentFavorites': _contentFavoritesCount(
-        audioMeta['content_favorites_v1'],
-      ),
+      'contentFavorites': _contentFavoritesCount(audioMeta['content_favorites_v1']),
       'mangaPools': pools.length,
       'mangaGalleries': pools.fold<int>(
         0,
-        (sum, pool) =>
-            sum +
-            (pool['galleries'] is List
-                ? (pool['galleries'] as List).length
-                : 0),
+        (sum, pool) => sum + (pool['galleries'] is List ? (pool['galleries'] as List).length : 0),
       ),
       'mangaQuickSearch': _asMap(manga['quick_search']).length,
+      'mangaQuickSearchCategories': manga['quick_search_categories'] is List
+          ? (manga['quick_search_categories'] as List).length
+          : 0,
       'mangaSearchHistory': manga['search_history'] is List
           ? (manga['search_history'] as List).length
           : 0,
@@ -1456,23 +1317,15 @@ class FavoritesTransferService {
       'videoHistory':
           _jsonListLength(videoMeta['jav_history_v1']) +
           _jsonListLength(videoMeta['western_history_v1']),
-      'galGameLiked': _jsonListLength(
-        galMeta['dlsite_game_liked_works_v1']?.toString(),
-      ),
-      'galGameSaved': _jsonListLength(
-        galMeta['dlsite_game_saved_works_v1']?.toString(),
-      ),
-      'galReviews': _jsonListLength(
-        galMeta['dlsite_game_reviews_v1']?.toString(),
-      ),
+      'galGameLiked': _jsonListLength(galMeta['dlsite_game_liked_works_v1']?.toString()),
+      'galGameSaved': _jsonListLength(galMeta['dlsite_game_saved_works_v1']?.toString()),
+      'galReviews': _jsonListLength(galMeta['dlsite_game_reviews_v1']?.toString()),
       'novelBooks': _listOfMaps(novels['books']).length,
       'novelAnnotations': _listOfMaps(novels['annotations']).length,
       'novelBookReviews': _listOfMaps(novels['reviews']).length,
       'settingsPreferences': _asMap(settings['preferences']).length,
       'settingsLocalMeta': _asMap(settings['local_meta']).length,
-      'settingsCustomBackground': settings['has_custom_background'] == true
-          ? 1
-          : 0,
+      'settingsCustomBackground': settings['has_custom_background'] == true ? 1 : 0,
       'settingsAppIdentity': settings['has_app_identity'] == true ? 1 : 0,
       'settingsStoreGlobal': _asMap(settings['store_global_settings']).length,
       'settingsStoreUser': _asMap(settings['store_user_settings']).length,
@@ -1488,7 +1341,7 @@ class FavoritesTransferService {
         '${v('audioOnlineEntries')} 个在线收藏条目（${v('audioOnlinePlaylists')} 个在线播放列表）；\n'
         '漫画：${v('mangaPools')} 个随机池（${v('mangaGalleries')} 个画廊）、'
         '${v('mangaReadProgress')} 条阅读进度、${v('mangaHistory')} 条历史、'
-        '${v('mangaQuickSearch')} 个快速搜索、${v('mangaSearchHistory')} 条搜索历史、'
+        '${v('mangaQuickSearch')} 个快速搜索（${v('mangaQuickSearchCategories')} 个分类）、${v('mangaSearchHistory')} 条搜索历史、'
         '${v('mangaBlockRules')} 条屏蔽规则、${v('mangaConfigs')} 项设置；\n'
         '视频：里番 ${v('hanimeFavorites')} 部喜爱、${v('hanimePlaylists')} 个列表，'
         'JAVDB ${v('javFavorites')} 部喜爱、欧美 ${v('westernFavorites')} 部喜爱、'
@@ -1509,10 +1362,7 @@ class FavoritesTransferService {
     final map = _asMap(_decodeJson(raw?.toString()));
     final entries = map['entries'];
     final playlists = map['playlists'];
-    return (
-      entries is List ? entries.length : 0,
-      playlists is List ? playlists.length : 0,
-    );
+    return (entries is List ? entries.length : 0, playlists is List ? playlists.length : 0);
   }
 
   static int _contentFavoritesCount(Object? raw) {
@@ -1538,10 +1388,7 @@ class FavoritesTransferService {
     if (value is int) return {'type': 'int', 'value': value};
     if (value is double) return {'type': 'double', 'value': value};
     if (value is List) {
-      return {
-        'type': 'stringList',
-        'value': value.map((e) => e?.toString() ?? '').toList(),
-      };
+      return {'type': 'stringList', 'value': value.map((e) => e?.toString() ?? '').toList()};
     }
     return null;
   }
@@ -1552,14 +1399,12 @@ class FavoritesTransferService {
     for (final prefix in _excludedPreferencePrefixes) {
       if (key.startsWith(prefix)) return false;
     }
-    if (key.startsWith('work_detail_display_') ||
-        key.startsWith('work_detail_time_')) {
+    if (key.startsWith('work_detail_display_') || key.startsWith('work_detail_time_')) {
       return true;
     }
     if (key.startsWith('work_detail_')) return false;
     if (key.startsWith('javdb_list_works_v1_')) return false;
-    if (key.toLowerCase().contains('cookie') ||
-        key.toLowerCase().contains('token')) {
+    if (key.toLowerCase().contains('cookie') || key.toLowerCase().contains('token')) {
       return false;
     }
     return true;
@@ -1587,9 +1432,7 @@ class FavoritesTransferService {
   }
 
   static Future<String> _readActiveStoreUserId(Directory storeDir) async {
-    final map = _asMap(
-      await _readJsonFile(File(p.join(storeDir.path, 'users.json'))),
-    );
+    final map = _asMap(await _readJsonFile(File(p.join(storeDir.path, 'users.json'))));
     final active = (map['active']?.toString() ?? '').trim();
     return active.isEmpty ? 'default' : active;
   }
@@ -1625,8 +1468,7 @@ class FavoritesTransferService {
         final id = drama is Map ? (drama['id']?.toString() ?? '').trim() : '';
         if (id.isEmpty) continue;
         final existing = byId[id];
-        if (existing == null ||
-            _timeValue(row['updatedAt']) >= _timeValue(existing['updatedAt'])) {
+        if (existing == null || _timeValue(row['updatedAt']) >= _timeValue(existing['updatedAt'])) {
           byId[id] = Map<String, dynamic>.from(row);
         }
       }
@@ -1635,10 +1477,7 @@ class FavoritesTransferService {
     addRows(local);
     addRows(incoming);
     final merged = byId.values.toList()
-      ..sort(
-        (a, b) =>
-            _timeValue(b['updatedAt']).compareTo(_timeValue(a['updatedAt'])),
-      );
+      ..sort((a, b) => _timeValue(b['updatedAt']).compareTo(_timeValue(a['updatedAt'])));
     return merged.take(300).toList();
   }
 
@@ -1703,10 +1542,7 @@ class FavoritesTransferService {
     return jsonEncode(out);
   }
 
-  static String _mergeAsmrOnlineCollection(
-    String? localRaw,
-    String incomingRaw,
-  ) {
+  static String _mergeAsmrOnlineCollection(String? localRaw, String incomingRaw) {
     final local = _asMap(_decodeJson(localRaw));
     final incoming = _asMap(_decodeJson(incomingRaw));
     if (local.isEmpty) return incomingRaw;
@@ -1739,10 +1575,7 @@ class FavoritesTransferService {
 
     addPlaylists(local['playlists']);
     addPlaylists(incoming['playlists']);
-    return jsonEncode({
-      'entries': entries.values.toList(),
-      'playlists': playlists.values.toList(),
-    });
+    return jsonEncode({'entries': entries.values.toList(), 'playlists': playlists.values.toList()});
   }
 
   static String _mergeTimestampString(String? localRaw, String incomingRaw) {
@@ -1752,11 +1585,7 @@ class FavoritesTransferService {
     return incomingTime >= localTime ? incomingRaw : localRaw;
   }
 
-  static String _mergeMetaValue(
-    String key,
-    String? localRaw,
-    String incomingRaw,
-  ) {
+  static String _mergeMetaValue(String key, String? localRaw, String incomingRaw) {
     if (localRaw == null || localRaw.trim().isEmpty) return incomingRaw;
     if (localRaw == incomingRaw) return incomingRaw;
 
@@ -1782,18 +1611,10 @@ class FavoritesTransferService {
       });
     }
     if (key == 'dlsite_game_reviews_v1') {
-      return _mergeListByIdentity(
-        localRaw,
-        incomingRaw,
-        (row) => row['workId']?.toString() ?? '',
-      );
+      return _mergeListByIdentity(localRaw, incomingRaw, (row) => row['workId']?.toString() ?? '');
     }
     // 其余作品列表（DLsite 喜欢/标记、JAV 收藏/想看/清单作品、
     // 欧美喜欢/标记等）都按 id 去重合并。
-    return _mergeListByIdentity(
-      localRaw,
-      incomingRaw,
-      (row) => row['id']?.toString() ?? '',
-    );
+    return _mergeListByIdentity(localRaw, incomingRaw, (row) => row['id']?.toString() ?? '');
   }
 }

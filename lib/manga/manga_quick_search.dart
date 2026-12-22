@@ -10,40 +10,842 @@ String quickSearchConfigText(dynamic config) {
   final parts = <String>[
     (config['keyword'] ?? '').toString(),
     ...((config['tags'] is List)
-        ? (config['tags'] as List).map((e) => e is Map ? (e['_key'] ?? e['key'] ?? '').toString() : e.toString())
+        ? (config['tags'] as List).map(
+            (e) => e is Map ? (e['_key'] ?? e['key'] ?? '').toString() : e.toString(),
+          )
         : const <String>[]),
     (config['language'] ?? '').toString(),
   ];
   return parts.where((e) => e.trim().isNotEmpty).join(' ').toLowerCase();
 }
 
-/// 把详情页选中的文本（名称及其关键词）直接新增为一条快速搜索。
-/// 返回 false 表示这条快速搜索已经存在，没有重复添加。
-Future<bool> addTextToMangaQuickSearch(String rawText) async {
-  final text = rawText.trim();
-  if (text.isEmpty) return false;
-  final map = await JhentaiStore.instance.loadQuickSearchMap();
-  final existing = map[text];
-  if (existing is Map && (existing['keyword'] ?? '').toString().trim() == text) {
-    return false;
+String quickSearchCategoryForConfig(dynamic config, List<String> categories) {
+  if (config is Map) {
+    final raw = (config['category'] ?? config['categoryName'] ?? '').toString().trim();
+    if (raw.isNotEmpty) return raw;
   }
-  final next = Map<String, dynamic>.from(map);
+  if (categories.isNotEmpty) return categories.first;
+  return kDefaultMangaQuickSearchCategory;
+}
+
+class QuickSearchAddResult {
+  const QuickSearchAddResult({
+    required this.added,
+    required this.alreadyExists,
+    required this.category,
+    this.movedCategory = false,
+  });
+
+  final bool added;
+  final bool alreadyExists;
+  final String category;
+  final bool movedCategory;
+}
+
+class QuickSearchDraft {
+  const QuickSearchDraft({required this.name, required this.query, required this.category});
+
+  final String name;
+  final String query;
+  final String category;
+}
+
+/// 把详情页选中的文本（名称及其关键词）新增为一条带分类的快速搜索。
+/// 返回 null 表示用户取消了分类选择。
+Future<QuickSearchAddResult?> addTextToMangaQuickSearch(
+  BuildContext context,
+  String rawText,
+) async {
+  final text = rawText.trim();
+  if (text.isEmpty) return null;
+  final store = JhentaiStore.instance;
+  final map = await store.loadQuickSearchMap();
+  final categories = await store.loadQuickSearchCategories();
+  final existing = map[text];
+  final existingSame = existing is Map && (existing['keyword'] ?? '').toString().trim() == text;
+  final previousCategory = existingSame ? quickSearchCategoryForConfig(existing, categories) : null;
+
+  if (!context.mounted) return null;
+  final category = await pickQuickSearchCategory(
+    context,
+    categories: categories,
+    title: existingSame ? '修改快速搜索分类' : '添加到快速搜索',
+    message: existingSame ? '「$text」已经在快速搜索中，请选择要保存到的分类：' : '「$text」需要加入一个分类，请选择要添加到的分类：',
+    confirmLabel: existingSame ? '保存分类' : '添加',
+    initialCategory: existingSame ? previousCategory : null,
+  );
+  if (category == null) return null;
+
+  final latestMap = await store.loadQuickSearchMap();
+  final latestExisting = latestMap[text];
+  final latestExistingSame =
+      latestExisting is Map && (latestExisting['keyword'] ?? '').toString().trim() == text;
+  final next = Map<String, dynamic>.from(latestMap);
+  if (latestExistingSame) {
+    final base = Map<String, dynamic>.from(latestExisting);
+    if (base['tags'] is! List) base['tags'] = <String>[];
+    base['category'] = category;
+    next[text] = base;
+    await store.saveQuickSearchMap(next);
+    updateMangaQuickSearchKeywords(next);
+    return QuickSearchAddResult(
+      added: false,
+      alreadyExists: true,
+      category: category,
+      movedCategory: previousCategory != category,
+    );
+  }
+
   next[text] = <String, dynamic>{
     'keyword': text,
     'tags': <String>[],
     'searchType': 0,
+    'category': category,
   };
-  await JhentaiStore.instance.saveQuickSearchMap(next);
+  await store.saveQuickSearchMap(next);
   updateMangaQuickSearchKeywords(next);
+  return QuickSearchAddResult(added: true, alreadyExists: false, category: category);
+}
+
+/// 把分类选择、条目编辑等修改统一落盘，并立即刷新卡片高亮关键词。
+Future<void> upsertQuickSearchEntry({String? oldName, required QuickSearchDraft draft}) async {
+  final store = JhentaiStore.instance;
+  final current = await store.loadQuickSearchMap();
+  final next = <String, dynamic>{};
+
+  Map<String, dynamic> buildConfig(dynamic existing) {
+    final base = existing is Map ? Map<String, dynamic>.from(existing) : <String, dynamic>{};
+    // 编辑框内展示的是合并后的完整查询串，保存时直接写入 keyword，
+    // 避免旧 tags / language 字段再次拼接造成重复。
+    base['keyword'] = draft.query;
+    base['tags'] = <String>[];
+    base.remove('language');
+    base['category'] = draft.category;
+    return base;
+  }
+
+  if (oldName == null) {
+    next.addAll(current);
+    next[draft.name] = buildConfig(current[draft.name]);
+  } else {
+    var replaced = false;
+    for (final entry in current.entries) {
+      if (entry.key == oldName) {
+        next[draft.name] = buildConfig(entry.value);
+        replaced = true;
+      } else if (entry.key != draft.name) {
+        next[entry.key] = entry.value;
+      }
+    }
+    if (!replaced) {
+      next[draft.name] = buildConfig(current[draft.name]);
+    }
+  }
+  await store.saveQuickSearchMap(next);
+  updateMangaQuickSearchKeywords(next);
+}
+
+Future<void> deleteQuickSearchEntry(String name) async {
+  final store = JhentaiStore.instance;
+  final current = await store.loadQuickSearchMap();
+  final next = Map<String, dynamic>.from(current)..remove(name);
+  await store.saveQuickSearchMap(next);
+  updateMangaQuickSearchKeywords(next);
+}
+
+Future<bool> renameQuickSearchCategory(String oldName, String newName) async {
+  final oldTrim = oldName.trim();
+  final newTrim = newName.trim();
+  if (oldTrim.isEmpty || newTrim.isEmpty || oldTrim == newTrim) return false;
+  final store = JhentaiStore.instance;
+  final categories = await store.loadQuickSearchCategories();
+  if (!categories.contains(oldTrim) || categories.contains(newTrim)) {
+    return false;
+  }
+  final nextCategories = categories.map((c) => c == oldTrim ? newTrim : c).toList();
+  final map = await store.loadQuickSearchMap();
+  final nextMap = <String, dynamic>{};
+  for (final entry in map.entries) {
+    if (entry.value is Map) {
+      final config = Map<String, dynamic>.from(entry.value as Map);
+      if (quickSearchCategoryForConfig(entry.value, categories) == oldTrim) {
+        config['category'] = newTrim;
+      }
+      nextMap[entry.key] = config;
+    } else {
+      nextMap[entry.key] = entry.value;
+    }
+  }
+  await store.saveQuickSearchCategories(nextCategories);
+  await store.saveQuickSearchMap(nextMap);
+  updateMangaQuickSearchKeywords(nextMap);
   return true;
 }
 
-class MangaQuickSearchPanel extends StatefulWidget {
-  const MangaQuickSearchPanel({
-    super.key,
-    required this.onRun,
-    this.onClose,
+Future<bool> deleteQuickSearchCategory(String name, {String? moveTo}) async {
+  final targetName = name.trim();
+  final store = JhentaiStore.instance;
+  final categories = await store.loadQuickSearchCategories();
+  if (!categories.contains(targetName) || categories.length <= 1) {
+    return false;
+  }
+  final map = await store.loadQuickSearchMap();
+  final affected = <String>[];
+  for (final entry in map.entries) {
+    if (quickSearchCategoryForConfig(entry.value, categories) == targetName) {
+      affected.add(entry.key);
+    }
+  }
+  final moveToTrim = (moveTo ?? '').trim();
+  if (affected.isNotEmpty) {
+    if (moveToTrim.isEmpty || moveToTrim == targetName || !categories.contains(moveToTrim)) {
+      return false;
+    }
+  }
+  final nextCategories = categories.where((c) => c != targetName).toList();
+  final nextMap = <String, dynamic>{};
+  for (final entry in map.entries) {
+    if (affected.contains(entry.key) && entry.value is Map) {
+      final config = Map<String, dynamic>.from(entry.value as Map);
+      config['category'] = moveToTrim;
+      nextMap[entry.key] = config;
+    } else {
+      nextMap[entry.key] = entry.value;
+    }
+  }
+  await store.saveQuickSearchCategories(nextCategories);
+  await store.saveQuickSearchMap(nextMap);
+  updateMangaQuickSearchKeywords(nextMap);
+  return true;
+}
+
+Future<String?> promptQuickSearchCategoryName(
+  BuildContext context, {
+  String title = '新建分类',
+  String initial = '',
+  List<String> existing = const [],
+}) async {
+  final controller = TextEditingController(text: initial);
+  String? error;
+  final result = await showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) {
+        void submit() {
+          final name = controller.text.trim();
+          if (name.isEmpty) {
+            setLocal(() => error = '分类名称不能为空');
+            return;
+          }
+          if (name != initial.trim() && existing.contains(name)) {
+            setLocal(() => error = '已存在同名分类');
+            return;
+          }
+          Navigator.pop(ctx, name);
+        }
+
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1B2030),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Text(title),
+          content: SizedBox(
+            width: 360,
+            child: TextField(
+              controller: controller,
+              autofocus: true,
+              maxLength: 24,
+              onSubmitted: (_) => submit(),
+              decoration: InputDecoration(
+                labelText: '分类名称',
+                hintText: '例如：画师 / 社团 / 题材',
+                errorText: error,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(onPressed: submit, child: const Text('保存')),
+          ],
+        );
+      },
+    ),
+  );
+  controller.dispose();
+  return result;
+}
+
+Future<String?> pickQuickSearchCategory(
+  BuildContext context, {
+  List<String>? categories,
+  String title = '选择分类',
+  String? message,
+  String confirmLabel = '确定',
+  String? initialCategory,
+  bool allowCreate = true,
+}) async {
+  final current = categories ?? await JhentaiStore.instance.loadQuickSearchCategories();
+  if (!context.mounted) return null;
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _QuickSearchCategoryPickerDialog(
+      categories: current,
+      title: title,
+      message: message,
+      confirmLabel: confirmLabel,
+      initialCategory: initialCategory,
+      allowCreate: allowCreate,
+    ),
+  );
+}
+
+class _QuickSearchCategoryPickerDialog extends StatefulWidget {
+  const _QuickSearchCategoryPickerDialog({
+    required this.categories,
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    required this.initialCategory,
+    required this.allowCreate,
   });
+
+  final List<String> categories;
+  final String title;
+  final String? message;
+  final String confirmLabel;
+  final String? initialCategory;
+  final bool allowCreate;
+
+  @override
+  State<_QuickSearchCategoryPickerDialog> createState() => _QuickSearchCategoryPickerDialogState();
+}
+
+class _QuickSearchCategoryPickerDialogState extends State<_QuickSearchCategoryPickerDialog> {
+  late List<String> _categories;
+  String? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _categories = List<String>.from(widget.categories);
+    if (_categories.isEmpty) {
+      _categories = [kDefaultMangaQuickSearchCategory];
+    }
+    final initial = (widget.initialCategory ?? '').trim();
+    _selected = initial.isNotEmpty && _categories.contains(initial) ? initial : null;
+  }
+
+  Future<void> _createCategory() async {
+    final name = await promptQuickSearchCategoryName(context, title: '新建分类', existing: _categories);
+    if (name == null || !mounted) return;
+    final next = [..._categories, name];
+    await JhentaiStore.instance.saveQuickSearchCategories(next);
+    if (!mounted) return;
+    setState(() {
+      _categories = next;
+      _selected = name;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF1B2030),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Row(
+        children: [
+          const Icon(Icons.folder_special_rounded, color: mangaAccent),
+          const SizedBox(width: 9),
+          Expanded(child: Text(widget.title)),
+        ],
+      ),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.message != null) ...[
+              Text(
+                widget.message!,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: Colors.white.withValues(alpha: 0.72),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final category in _categories)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Material(
+                          color: _selected == category
+                              ? mangaAccent.withValues(alpha: 0.18)
+                              : Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(13),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(13),
+                            onTap: () => setState(() => _selected = category),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _selected == category
+                                        ? Icons.check_circle_rounded
+                                        : Icons.radio_button_unchecked_rounded,
+                                    size: 19,
+                                    color: _selected == category ? mangaAccent : Colors.white38,
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Text(
+                                      category,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: _selected == category
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (widget.allowCreate)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _createCategory,
+                          icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                          label: const Text('新建分类'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+          onPressed: _selected == null ? null : () => Navigator.pop(context, _selected),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickSearchEntryDialog extends StatefulWidget {
+  const _QuickSearchEntryDialog({this.oldName, this.oldConfig, required this.categories});
+
+  final String? oldName;
+  final dynamic oldConfig;
+  final List<String> categories;
+
+  @override
+  State<_QuickSearchEntryDialog> createState() => _QuickSearchEntryDialogState();
+}
+
+class _QuickSearchEntryDialogState extends State<_QuickSearchEntryDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _queryCtrl;
+  late List<String> _categories;
+  String? _category;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.oldName ?? '');
+    _queryCtrl = TextEditingController(
+      text: widget.oldConfig == null ? '' : quickSearchQueryFromConfig(widget.oldConfig),
+    );
+    _categories = List<String>.from(widget.categories);
+    if (_categories.isEmpty) {
+      _categories = [kDefaultMangaQuickSearchCategory];
+    }
+    _category = widget.oldConfig == null
+        ? null
+        : quickSearchCategoryForConfig(widget.oldConfig, _categories);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _queryCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseCategory() async {
+    final picked = await pickQuickSearchCategory(
+      context,
+      categories: _categories,
+      title: '选择分类',
+      confirmLabel: '确定',
+      initialCategory: _category,
+    );
+    if (picked == null || !mounted) return;
+    final latest = await JhentaiStore.instance.loadQuickSearchCategories();
+    if (!mounted) return;
+    setState(() {
+      _categories = latest;
+      _category = picked;
+      _error = null;
+    });
+  }
+
+  void _save() {
+    final name = _nameCtrl.text.trim();
+    final query = _queryCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = '请输入名称');
+      return;
+    }
+    if (query.isEmpty) {
+      setState(() => _error = '请输入搜索关键词');
+      return;
+    }
+    if (_category == null || _category!.trim().isEmpty) {
+      setState(() => _error = '请选择快速搜索分类');
+      return;
+    }
+    Navigator.pop(context, QuickSearchDraft(name: name, query: query, category: _category!));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF1B2030),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Text(widget.oldName == null ? '新增快速搜索' : '修改快速搜索'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '名称（如 [Hisato]）',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _queryCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: '搜索关键词（EH 语法）',
+                  hintText: r'''例如：artist:"name$" language:chinese''',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Material(
+                color: Colors.white.withValues(alpha: 0.05),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _chooseCategory,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.folder_outlined, size: 19, color: mangaAccent),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            _category ?? '选择分类（必选）',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: _category == null
+                                  ? Colors.white.withValues(alpha: 0.48)
+                                  : Colors.white,
+                              fontWeight: _category == null ? FontWeight.w500 : FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.expand_more_rounded, size: 20, color: Colors.white54),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(fontSize: 12.5, color: Color(0xFFFF8A9B))),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(onPressed: _save, child: const Text('保存')),
+      ],
+    );
+  }
+}
+
+Future<QuickSearchDraft?> showQuickSearchEntryDialog(
+  BuildContext context, {
+  String? oldName,
+  dynamic oldConfig,
+  List<String>? categories,
+}) async {
+  final current = categories ?? await JhentaiStore.instance.loadQuickSearchCategories();
+  if (!context.mounted) return null;
+  return showDialog<QuickSearchDraft>(
+    context: context,
+    builder: (_) =>
+        _QuickSearchEntryDialog(oldName: oldName, oldConfig: oldConfig, categories: current),
+  );
+}
+
+Future<bool> _renameCategoryInteractive(
+  BuildContext context,
+  String oldName,
+  List<String> categories,
+) async {
+  final newName = await promptQuickSearchCategoryName(
+    context,
+    title: '重命名分类',
+    initial: oldName,
+    existing: categories.where((c) => c != oldName).toList(),
+  );
+  if (newName == null || newName == oldName) return false;
+  return renameQuickSearchCategory(oldName, newName);
+}
+
+Future<bool> _deleteCategoryInteractive(
+  BuildContext context,
+  String category,
+  List<String> categories,
+) async {
+  if (categories.length <= 1) {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1B2030),
+        title: const Text('无法删除分类'),
+        content: const Text('至少需要保留一个快速搜索分类。'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了'))],
+      ),
+    );
+    return false;
+  }
+  final store = JhentaiStore.instance;
+  final map = await store.loadQuickSearchMap();
+  final count = map.values
+      .where((config) => quickSearchCategoryForConfig(config, categories) == category)
+      .length;
+  if (!context.mounted) return false;
+  if (count > 0) {
+    final target = await pickQuickSearchCategory(
+      context,
+      categories: categories.where((c) => c != category).toList(),
+      title: '删除分类「$category」',
+      message: '该分类下有 $count 项快速搜索，请选择删除后要移动到哪个分类：',
+      confirmLabel: '移动并删除',
+      allowCreate: false,
+    );
+    if (target == null) return false;
+    return deleteQuickSearchCategory(category, moveTo: target);
+  }
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF1B2030),
+      title: Text('删除分类「$category」？'),
+      content: const Text('该分类下没有快速搜索，删除后不会影响其他内容。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  return deleteQuickSearchCategory(category);
+}
+
+Future<void> showQuickSearchCategoryManager(BuildContext context) async {
+  await showDialog<void>(
+    context: context,
+    builder: (_) => const _QuickSearchCategoryManagerDialog(),
+  );
+}
+
+class _QuickSearchCategoryManagerDialog extends StatefulWidget {
+  const _QuickSearchCategoryManagerDialog();
+
+  @override
+  State<_QuickSearchCategoryManagerDialog> createState() =>
+      _QuickSearchCategoryManagerDialogState();
+}
+
+class _QuickSearchCategoryManagerDialogState extends State<_QuickSearchCategoryManagerDialog> {
+  bool _loading = true;
+  List<String> _categories = const [];
+  Map<String, int> _counts = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    final store = JhentaiStore.instance;
+    final categories = await store.loadQuickSearchCategories();
+    final map = await store.loadQuickSearchMap();
+    final counts = <String, int>{for (final c in categories) c: 0};
+    for (final value in map.values) {
+      final category = quickSearchCategoryForConfig(value, categories);
+      counts[category] = (counts[category] ?? 0) + 1;
+    }
+    if (!mounted) return;
+    setState(() {
+      _categories = categories;
+      _counts = counts;
+      _loading = false;
+    });
+  }
+
+  Future<void> _addCategory() async {
+    final name = await promptQuickSearchCategoryName(context, title: '新建分类', existing: _categories);
+    if (name == null) return;
+    await JhentaiStore.instance.saveQuickSearchCategories([..._categories, name]);
+    await _reload();
+  }
+
+  Future<void> _rename(String category) async {
+    final changed = await _renameCategoryInteractive(context, category, _categories);
+    if (changed && mounted) await _reload();
+  }
+
+  Future<void> _delete(String category) async {
+    final changed = await _deleteCategoryInteractive(context, category, _categories);
+    if (changed && mounted) await _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF1B2030),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: const Row(
+        children: [
+          Icon(Icons.folder_special_rounded, color: mangaAccent),
+          SizedBox(width: 9),
+          Expanded(child: Text('管理快速搜索分类')),
+        ],
+      ),
+      content: SizedBox(
+        width: 380,
+        child: _loading
+            ? const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()))
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 360),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final category in _categories)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Material(
+                              color: Colors.white.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 4, 2, 4),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.folder_rounded, size: 19, color: mangaAccent),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            category,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${_counts[category] ?? 0} 项',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.white.withValues(alpha: 0.45),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: '重命名分类',
+                                      icon: const Icon(Icons.edit_outlined, size: 18),
+                                      onPressed: () => _rename(category),
+                                    ),
+                                    IconButton(
+                                      tooltip: '删除分类',
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                                      onPressed: () => _delete(category),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _addCategory,
+                      icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                      label: const Text('新建分类'),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+      actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('完成'))],
+    );
+  }
+}
+
+class MangaQuickSearchPanel extends StatefulWidget {
+  const MangaQuickSearchPanel({super.key, required this.onRun, this.onClose});
 
   final void Function(String name, String query) onRun;
   final VoidCallback? onClose;
@@ -55,110 +857,52 @@ class MangaQuickSearchPanel extends StatefulWidget {
 class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
   final TextEditingController _filterController = TextEditingController();
   Map<String, dynamic> _entries = <String, dynamic>{};
+  List<String> _categories = const [kDefaultMangaQuickSearchCategory];
+  final Set<String> _collapsed = <String>{};
   bool _loading = true;
   bool _showFilter = false;
 
   @override
   void initState() {
     super.initState();
+    mangaQuickSearchDataRevision.addListener(_onCatalogChanged);
     _load();
   }
 
   @override
   void dispose() {
+    mangaQuickSearchDataRevision.removeListener(_onCatalogChanged);
     _filterController.dispose();
     super.dispose();
   }
 
+  void _onCatalogChanged() {
+    if (mounted) _load();
+  }
+
   Future<void> _load() async {
-    final map = await JhentaiStore.instance.loadQuickSearchMap();
+    final store = JhentaiStore.instance;
+    final map = await store.loadQuickSearchMap();
+    final categories = await store.loadQuickSearchCategories();
     if (!mounted) return;
     setState(() {
       _entries = map;
+      _categories = categories;
       _loading = false;
     });
     updateMangaQuickSearchKeywords(map);
   }
 
-  Future<void> _save(Map<String, dynamic> next) async {
-    await JhentaiStore.instance.saveQuickSearchMap(next);
-    if (!mounted) return;
-    setState(() => _entries = next);
-    updateMangaQuickSearchKeywords(next);
-  }
-
   Future<void> _addOrEdit({String? oldName}) async {
     final oldConfig = oldName == null ? null : _entries[oldName];
-    final nameCtrl = TextEditingController(text: oldName ?? '');
-    final queryCtrl = TextEditingController(
-      text: oldConfig == null ? '' : quickSearchQueryFromConfig(oldConfig),
+    final draft = await showQuickSearchEntryDialog(
+      context,
+      oldName: oldName,
+      oldConfig: oldConfig,
+      categories: _categories,
     );
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1B2030),
-        title: Text(oldName == null ? '新增快速搜索' : '修改快速搜索'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: '名称（如 [Hisato]）',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: queryCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: '搜索关键词（EH 语法）',
-                  hintText: r'''例如：artist:"name$" language:chinese''',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final name = nameCtrl.text.trim();
-    final query = queryCtrl.text.trim();
-    nameCtrl.dispose();
-    queryCtrl.dispose();
-    if (name.isEmpty || query.isEmpty) return;
-
-    final next = <String, dynamic>{};
-    if (oldName == null) {
-      next.addAll(_entries);
-      next[name] = {'keyword': query, 'tags': <String>[], 'searchType': 0};
-    } else {
-      for (final e in _entries.entries) {
-        if (e.key == oldName) {
-          final base = e.value is Map
-              ? Map<String, dynamic>.from(e.value as Map)
-              : <String, dynamic>{};
-          base['keyword'] = query;
-          if (base['tags'] is! List) base['tags'] = <String>[];
-          next[name] = base;
-        } else {
-          next[e.key] = e.value;
-        }
-      }
-      if (!next.containsKey(name)) {
-        next[name] = {'keyword': query, 'tags': <String>[], 'searchType': 0};
-      }
-    }
-    await _save(next);
+    if (draft == null) return;
+    await upsertQuickSearchEntry(oldName: oldName, draft: draft);
   }
 
   Future<void> _delete(String name) async {
@@ -175,17 +919,185 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
       ),
     );
     if (ok != true) return;
-    final next = Map<String, dynamic>.from(_entries)..remove(name);
-    await _save(next);
+    await deleteQuickSearchEntry(name);
   }
 
-  Future<void> _reorder(int oldIndex, int newIndex) async {
-    final list = _entries.entries.toList();
-    if (newIndex > oldIndex) newIndex -= 1;
-    final item = list.removeAt(oldIndex);
-    list.insert(newIndex, item);
-    final next = <String, dynamic>{for (final e in list) e.key: e.value};
-    await _save(next);
+  Future<void> _reorderInCategory(String category, int oldIndex, int newIndex) async {
+    final all = _entries.entries.toList();
+    final inCategory = all
+        .where((e) => quickSearchCategoryForConfig(e.value, _categories) == category)
+        .toList();
+    if (oldIndex < 0 || oldIndex >= inCategory.length) return;
+    final moved = inCategory.removeAt(oldIndex);
+    final target = newIndex.clamp(0, inCategory.length);
+    inCategory.insert(target, moved);
+    var cursor = 0;
+    final next = <String, dynamic>{};
+    for (final entry in all) {
+      if (quickSearchCategoryForConfig(entry.value, _categories) == category) {
+        next[inCategory[cursor].key] = inCategory[cursor].value;
+        cursor++;
+      } else {
+        next[entry.key] = entry.value;
+      }
+    }
+    await JhentaiStore.instance.saveQuickSearchMap(next);
+    updateMangaQuickSearchKeywords(next);
+  }
+
+  void _toggleCollapsed(String category) {
+    setState(() {
+      if (!_collapsed.add(category)) {
+        _collapsed.remove(category);
+      }
+    });
+  }
+
+  Widget _buildCategoryHeader(
+    BuildContext context,
+    String category,
+    int count,
+    bool collapsed,
+    bool filterActive,
+  ) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.075),
+      borderRadius: BorderRadius.circular(15),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(15),
+        onTap: filterActive ? null : () => _toggleCollapsed(category),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 7, 2, 7),
+          child: Row(
+            children: [
+              Icon(
+                collapsed ? Icons.folder_outlined : Icons.folder_open_rounded,
+                size: 19,
+                color: mangaAccent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  category,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white.withValues(alpha: 0.72),
+                  ),
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: '分类操作',
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.more_horiz_rounded, size: 19, color: Colors.white54),
+                onSelected: (value) async {
+                  if (value == 'rename') {
+                    await _renameCategoryInteractive(context, category, _categories);
+                  } else if (value == 'delete') {
+                    await _deleteCategoryInteractive(context, category, _categories);
+                  }
+                  if (mounted) await _load();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'rename', child: Text('重命名分类')),
+                  PopupMenuItem(value: 'delete', child: Text('删除分类')),
+                ],
+              ),
+              if (!filterActive)
+                Icon(
+                  collapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded,
+                  size: 20,
+                  color: Colors.white54,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSection(
+    BuildContext context,
+    String category,
+    List<MapEntry<String, dynamic>> items,
+    String q,
+  ) {
+    final filterActive = q.isNotEmpty;
+    final collapsed = !filterActive && _collapsed.contains(category);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildCategoryHeader(context, category, items.length, collapsed, filterActive),
+          if (!collapsed) ...[
+            const SizedBox(height: 4),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Text(
+                  '这个分类下还没有快速搜索',
+                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.42)),
+                ),
+              )
+            else
+              ReorderableListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                padding: EdgeInsets.zero,
+                itemCount: items.length,
+                onReorderItem: (oldIndex, newIndex) {
+                  if (!filterActive) {
+                    _reorderInCategory(category, oldIndex, newIndex);
+                  }
+                },
+                proxyDecorator: (child, _, _) => Material(color: Colors.transparent, child: child),
+                itemBuilder: (context, i) {
+                  final entry = items[i];
+                  final query = quickSearchQueryFromConfig(entry.value);
+                  return _QuickTile(
+                    key: ValueKey('qs_${category}_${entry.key}'),
+                    name: entry.key,
+                    query: query,
+                    onTap: () {
+                      if (query.isNotEmpty) widget.onRun(entry.key, query);
+                    },
+                    onEdit: () => _addOrEdit(oldName: entry.key),
+                    onDelete: () => _delete(entry.key),
+                    trailing: filterActive
+                        ? null
+                        : ReorderableDragStartListener(
+                            index: i,
+                            child: const Padding(
+                              padding: EdgeInsets.all(10),
+                              child: Icon(
+                                Icons.drag_indicator_rounded,
+                                size: 19,
+                                color: Colors.white38,
+                              ),
+                            ),
+                          ),
+                  );
+                },
+              ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -196,8 +1108,25 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
         ? all
         : all.where((e) {
             return e.key.toLowerCase().contains(q) ||
+                quickSearchCategoryForConfig(e.value, _categories).toLowerCase().contains(q) ||
                 quickSearchConfigText(e.value).contains(q);
           }).toList();
+
+    final categories = List<String>.from(_categories);
+    final grouped = <String, List<MapEntry<String, dynamic>>>{
+      for (final category in categories) category: [],
+    };
+    for (final entry in filtered) {
+      final category = quickSearchCategoryForConfig(entry.value, categories);
+      if (!grouped.containsKey(category)) {
+        categories.add(category);
+        grouped[category] = [];
+      }
+      grouped[category]!.add(entry);
+    }
+    final visibleCategories = q.isEmpty
+        ? categories
+        : categories.where((category) => grouped[category]!.isNotEmpty).toList();
 
     return Container(
       decoration: const BoxDecoration(
@@ -211,7 +1140,7 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 10, 10),
+              padding: const EdgeInsets.fromLTRB(16, 14, 4, 10),
               child: Row(
                 children: [
                   const Icon(Icons.travel_explore_rounded, color: mangaAccent),
@@ -223,7 +1152,7 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
                     ),
                   ),
                   IconButton(
-                    tooltip: '按名称 / 关键词 / 标签筛选',
+                    tooltip: '按名称 / 关键词 / 分类筛选',
                     onPressed: () {
                       setState(() => _showFilter = !_showFilter);
                       if (!_showFilter) {
@@ -235,6 +1164,14 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
                       _showFilter ? Icons.search_off_rounded : Icons.search_rounded,
                       color: _showFilter ? mangaAccent : Colors.white70,
                     ),
+                  ),
+                  IconButton(
+                    tooltip: '管理分类',
+                    onPressed: () async {
+                      await showQuickSearchCategoryManager(context);
+                      if (mounted) await _load();
+                    },
+                    icon: const Icon(Icons.folder_special_rounded, color: Colors.white70),
                   ),
                   IconButton(
                     tooltip: '添加快速搜索',
@@ -259,7 +1196,7 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
                   onChanged: (_) => setState(() {}),
                   style: const TextStyle(fontSize: 13.5),
                   decoration: InputDecoration(
-                    hintText: '筛选名称、关键词、标签名…',
+                    hintText: '筛选名称、关键词、分类…',
                     prefixIcon: const Icon(Icons.filter_alt_outlined, size: 18),
                     suffixIcon: _filterController.text.isEmpty
                         ? null
@@ -288,72 +1225,30 @@ class _MangaQuickSearchPanelState extends State<MangaQuickSearchPanel> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : all.isEmpty
-                      ? const MangaEmptyView(
-                          title: '还没有快速搜索',
-                          message: '点右上角「+」添加一个常用搜索，之后点一下即可搜索。',
-                          icon: Icons.travel_explore_rounded,
-                        )
-                      : filtered.isEmpty
-                          ? const MangaEmptyView(
-                              title: '没有匹配的快速搜索',
-                              message: '清空筛选关键词再试一次。',
-                              icon: Icons.search_off_rounded,
-                            )
-                          : q.isEmpty
-                              ? ReorderableListView.builder(
-                                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 30),
-                                  itemCount: filtered.length,
-                                  onReorder: _reorder,
-                                  proxyDecorator: (child, _, __) => Material(
-                                    color: Colors.transparent,
-                                    child: child,
-                                  ),
-                                  itemBuilder: (context, i) {
-                                    final e = filtered[i];
-                                    return _QuickTile(
-                                      key: ValueKey('qs_${e.key}'),
-                                      name: e.key,
-                                      query: quickSearchQueryFromConfig(e.value),
-                                      onTap: () {
-                                        final query = quickSearchQueryFromConfig(e.value);
-                                        if (query.isNotEmpty) widget.onRun(e.key, query);
-                                      },
-                                      onEdit: () => _addOrEdit(oldName: e.key),
-                                      onDelete: () => _delete(e.key),
-                                      trailing: ReorderableDragStartListener(
-                                        index: i,
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(10),
-                                          child: Icon(Icons.drag_indicator_rounded, size: 19, color: Colors.white38),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                )
-                              : ListView.builder(
-                                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 30),
-                                  itemCount: filtered.length,
-                                  itemBuilder: (context, i) {
-                                    final e = filtered[i];
-                                    return _QuickTile(
-                                      key: ValueKey('qsf_${e.key}'),
-                                      name: e.key,
-                                      query: quickSearchQueryFromConfig(e.value),
-                                      onTap: () {
-                                        final query = quickSearchQueryFromConfig(e.value);
-                                        if (query.isNotEmpty) widget.onRun(e.key, query);
-                                      },
-                                      onEdit: () => _addOrEdit(oldName: e.key),
-                                      onDelete: () => _delete(e.key),
-                                    );
-                                  },
-                                ),
+                  ? const MangaEmptyView(
+                      title: '还没有快速搜索',
+                      message: '点右上角「+」新增，或在作品详情长按标签/选中文本选择「添加到快速搜索」；添加时需要选择分类。',
+                      icon: Icons.travel_explore_rounded,
+                    )
+                  : filtered.isEmpty
+                  ? const MangaEmptyView(
+                      title: '没有匹配的快速搜索',
+                      message: '清空筛选关键词再试一次。',
+                      icon: Icons.search_off_rounded,
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 30),
+                      children: [
+                        for (final category in visibleCategories)
+                          _buildSection(context, category, grouped[category] ?? const [], q),
+                      ],
+                    ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: Text(
                 q.isEmpty
-                    ? '共 ${all.length} 项 · 按住右侧手柄可拖动排序'
+                    ? '共 ${all.length} 项 · ${_categories.length} 个分类 · 点击分类标题可折叠/展开'
                     : '筛选结果 ${filtered.length} / ${all.length} · 筛选时已禁用拖拽排序',
                 style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.42)),
               ),
@@ -443,6 +1338,323 @@ class _QuickTile extends StatelessWidget {
             ),
             ?trailing,
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class MangaQuickSearchPage extends StatefulWidget {
+  const MangaQuickSearchPage({super.key, required this.onRun});
+
+  final void Function(String name, String query) onRun;
+
+  @override
+  State<MangaQuickSearchPage> createState() => _MangaQuickSearchPageState();
+}
+
+class _MangaQuickSearchPageState extends State<MangaQuickSearchPage> {
+  Map<String, dynamic> _entries = <String, dynamic>{};
+  List<String> _categories = const [kDefaultMangaQuickSearchCategory];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    mangaQuickSearchDataRevision.addListener(_onCatalogChanged);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    mangaQuickSearchDataRevision.removeListener(_onCatalogChanged);
+    super.dispose();
+  }
+
+  void _onCatalogChanged() {
+    if (mounted) _load();
+  }
+
+  Future<void> _load() async {
+    final store = JhentaiStore.instance;
+    final map = await store.loadQuickSearchMap();
+    final categories = await store.loadQuickSearchCategories();
+    if (!mounted) return;
+    setState(() {
+      _entries = map;
+      _categories = categories;
+      _loading = false;
+    });
+    updateMangaQuickSearchKeywords(map);
+  }
+
+  Future<void> _addOrEdit({String? oldName}) async {
+    final oldConfig = oldName == null ? null : _entries[oldName];
+    final draft = await showQuickSearchEntryDialog(
+      context,
+      oldName: oldName,
+      oldConfig: oldConfig,
+      categories: _categories,
+    );
+    if (draft == null) return;
+    await upsertQuickSearchEntry(oldName: oldName, draft: draft);
+    if (mounted) await _load();
+  }
+
+  Future<void> _delete(String name) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1B2030),
+        title: const Text('删除快速搜索？'),
+        content: Text('将删除「$name」，不会影响其他配置。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await deleteQuickSearchEntry(name);
+    if (mounted) await _load();
+  }
+
+  Widget _buildCategoryGrid(String category, List<MapEntry<String, dynamic>> items) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+            child: Row(
+              children: [
+                const Icon(Icons.folder_open_rounded, size: 18, color: mangaAccent),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Text(
+                  '${items.length} 项',
+                  style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.48)),
+                ),
+              ],
+            ),
+          ),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              mainAxisExtent: 124,
+            ),
+            itemCount: items.length,
+            itemBuilder: (context, i) {
+              final entry = items[i];
+              final query = quickSearchQueryFromConfig(entry.value);
+              return _QuickSearchCard(
+                key: ValueKey('qsp_${category}_${entry.key}'),
+                name: entry.key,
+                query: query,
+                category: category,
+                onTap: () {
+                  if (query.isNotEmpty) widget.onRun(entry.key, query);
+                },
+                onEdit: () => _addOrEdit(oldName: entry.key),
+                onDelete: () => _delete(entry.key),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = _entries.entries.toList();
+    final categories = List<String>.from(_categories);
+    final grouped = <String, List<MapEntry<String, dynamic>>>{
+      for (final category in categories) category: [],
+    };
+    for (final entry in all) {
+      final category = quickSearchCategoryForConfig(entry.value, categories);
+      if (!grouped.containsKey(category)) {
+        categories.add(category);
+        grouped[category] = [];
+      }
+      grouped[category]!.add(entry);
+    }
+    final categoriesWithItems = categories
+        .where((category) => grouped[category]!.isNotEmpty)
+        .toList();
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        slivers: [
+          SliverToBoxAdapter(
+            child: MangaHeader(
+              title: '快速搜索',
+              subtitle: '本地保存的常用搜索，按分类展示；点击卡片即可搜索。右滑可快速展开。',
+              icon: Icons.travel_explore_rounded,
+              actions: [
+                MangaRoundButton(
+                  icon: Icons.folder_special_rounded,
+                  tooltip: '管理快速搜索分类',
+                  onTap: () async {
+                    await showQuickSearchCategoryManager(context);
+                    if (mounted) await _load();
+                  },
+                ),
+                const SizedBox(width: 8),
+                MangaRoundButton(
+                  icon: Icons.add_rounded,
+                  tooltip: '新增快速搜索',
+                  onTap: () => _addOrEdit(),
+                ),
+              ],
+            ),
+          ),
+          if (_loading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (all.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: MangaEmptyView(
+                title: '还没有快速搜索',
+                message: '在作品详情长按标签或选中文本，选择「添加到快速搜索」并选择分类；也可以点下方按钮手动新增。',
+                icon: Icons.travel_explore_rounded,
+                action: FilledButton.icon(
+                  onPressed: () => _addOrEdit(),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('新增快速搜索'),
+                ),
+              ),
+            )
+          else ...[
+            SliverList(
+              delegate: SliverChildListDelegate([
+                for (final category in categoriesWithItems)
+                  _buildCategoryGrid(category, grouped[category]!),
+              ]),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 148)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickSearchCard extends StatelessWidget {
+  const _QuickSearchCard({
+    super.key,
+    required this.name,
+    required this.query,
+    required this.category,
+    required this.onTap,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final String name;
+  final String query;
+  final String category;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return KikoGlassSurface(
+      borderRadius: BorderRadius.circular(18),
+      padding: EdgeInsets.zero,
+      tintAlpha: 0.08,
+      borderAlpha: 0.16,
+      blur: 12,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(13, 11, 36, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: Text(
+                        query.isEmpty ? '（未设置关键词）' : query,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: Colors.white.withValues(alpha: 0.58),
+                        ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        const Icon(Icons.folder_rounded, size: 13, color: mangaAccent),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            category,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Colors.white.withValues(alpha: 0.52),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: PopupMenuButton<String>(
+                  tooltip: '操作',
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.more_vert_rounded, size: 18, color: Colors.white54),
+                  onSelected: (v) {
+                    if (v == 'edit') onEdit();
+                    if (v == 'delete') onDelete();
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('修改')),
+                    PopupMenuItem(value: 'delete', child: Text('删除')),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

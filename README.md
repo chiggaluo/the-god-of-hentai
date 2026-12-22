@@ -147,8 +147,8 @@
 
 ### 安装与获取
 
-- **iOS**：在 [Releases](https://github.com/chiggaluo/the-god-of-hentai/releases) 下载未签名 IPA（如 `hengtai-ios-latest` 发布资产），使用自备签名或侧载工具安装。当前仓库的 Release 以 iOS 未签名 IPA 为主，最新版本以 Releases 页面为准。
-- **Windows / 其他平台**：使用 Flutter 3.x 与 Go 工具链按 [DEVELOPMENT.md](DEVELOPMENT.md) 自行构建。Windows 构建产物生成在 `build/windows/x64/runner/Release/`，`scripts/deploy_windows_desktop.py` 可将新版本覆盖同步到固定部署目录并保留 `userdata` 用户数据。
+- **iOS**：在 [Releases](https://github.com/chiggaluo/the-god-of-hentai/releases) 下载当前版本的未签名 IPA（文件名形如 `hengtai-2.1.4+124-ios-unsigned.ipa`），使用自备签名或侧载工具安装。
+- **Windows 便携版**：在同一 Release 下载 `hengtai-2.1.4+124-windows-x64.zip`，解压后运行 `亨泰之神.exe`；用户数据保存在程序旁的 `userdata` 目录。其他平台可使用 Flutter 3.x 与 Go 工具链按 [DEVELOPMENT.md](DEVELOPMENT.md) 自行构建，`scripts/deploy_windows_desktop.py` 可将新版本覆盖同步到固定部署目录并保留 `userdata`。
 - 部分站点需要登录 Cookie、账号或本地网络代理，请按各模块设置自行配置。
 
 ### 使用说明
@@ -313,8 +313,8 @@ The following capabilities come from upstream guoapp and remain in the unified p
 
 ### Installation
 
-- **iOS**: download an unsigned IPA from [Releases](https://github.com/chiggaluo/the-god-of-hentai/releases) (for example the `hengtai-ios-latest` release asset) and install it with your own signing or sideloading tool. Repository releases currently focus on unsigned iOS IPAs; check Releases for the latest version.
-- **Windows / other platforms**: build with Flutter 3.x and the Go toolchain by following [DEVELOPMENT.md](DEVELOPMENT.md). Windows output is generated under `build/windows/x64/runner/Release/`; `scripts/deploy_windows_desktop.py` can overwrite-sync a new build to the fixed deployment directory while preserving `userdata`.
+- **iOS**: download the current unsigned IPA from [Releases](https://github.com/chiggaluo/the-god-of-hentai/releases) (for example `hengtai-2.1.4+124-ios-unsigned.ipa`) and install it with your own signing or sideloading tool.
+- **Windows portable build**: download `hengtai-2.1.4+124-windows-x64.zip` from the same Release, extract it, and run `亨泰之神.exe`; user data is stored in the `userdata` directory next to the executable. Other platforms can be built with Flutter 3.x and the Go toolchain by following [DEVELOPMENT.md](DEVELOPMENT.md); `scripts/deploy_windows_desktop.py` can overwrite-sync a new build to the fixed deployment directory while preserving `userdata`.
 - Some sites require login cookies, accounts, or a local network proxy; configure them in the corresponding module settings.
 
 ### Usage Notes
