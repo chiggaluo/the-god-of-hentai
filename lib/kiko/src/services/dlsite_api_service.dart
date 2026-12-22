@@ -235,6 +235,8 @@ class DlsiteApiService {
     return workUrlForId(id);
   }
 
+  static String _htmlCacheKey(String url) => 'dlsite_html|$url';
+
   /// 列表页 / 搜索页 / 详情页共用的 HTML 缓存。命中时不再等待日本线路就绪，
   /// 失败时回退到过期缓存，减少转圈与偶发网络失败。
   Future<String> _fetchHtml(
@@ -244,7 +246,7 @@ class DlsiteApiService {
     required String errorMessage,
     Duration receiveTimeout = const Duration(seconds: 11),
   }) async {
-    final key = 'dlsite_html|$url';
+    final key = _htmlCacheKey(url);
     final hit = await AudioHttpCache.readText(key, ttl);
     if (hit != null) return hit;
     try {
@@ -258,6 +260,22 @@ class DlsiteApiService {
       final stale = await AudioHttpCache.readText(key, ttl, allowStale: true);
       if (stale != null) return stale;
       rethrow;
+    }
+  }
+
+  /// 只读旧缓存（不受 3 分钟新鲜期限制），用于页面首次打开时先把列表铺出来，
+  /// 再后台刷新最新内容，避免网络慢时整页一直转圈。
+  Future<DlsitePageResult?> peekCachedPage(int page) async {
+    final body = await AudioHttpCache.readText(
+      _htmlCacheKey(listUrl(page)),
+      Duration.zero,
+      allowStale: true,
+    );
+    if (body == null || body.isEmpty) return null;
+    try {
+      return parseHtml(body, page: page);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -360,9 +378,13 @@ class DlsiteApiService {
     final now = DateTime.now();
     final preferJp = _preferJpUntil != null && now.isBefore(_preferJpUntil!);
     Object? systemError;
-    bool systemGeoRestricted = false;
+    Object? jpError;
+    var systemTried = false;
+    var jpTried = false;
 
     Future<String?> trySystem({bool rebuild = false}) async {
+      if (systemTried) return null;
+      systemTried = true;
       // 系统代理/VPN 刚切换节点、或复用到了旧连接池时，握手可能被中途
       // 断开（HandshakeException）。重新读取系统代理并重建连接池再试一次，
       // 避免偶发失败直接落到「加载失败」。
@@ -374,7 +396,6 @@ class DlsiteApiService {
             receiveTimeout: receiveTimeout,
           );
           if (_looksGeoRestricted(url, result.body, result.finalUrl)) {
-            systemGeoRestricted = true;
             systemError = StateError('当前 VPN 出口被 DLsite 地区限制');
             return null;
           }
@@ -392,51 +413,64 @@ class DlsiteApiService {
       return null;
     }
 
-    // 1) 先用用户当前的系统代理 / VPN 出口；不再无条件等待独立日本线路，
-    // 这样 VPN 临时切到日本或其它可用节点时都能直接秒开。
+    Future<String?> tryJp() async {
+      if (jpTried || !_jpProxyUsable) return null;
+      jpTried = true;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final result = await _requestHtml(
+            _dio,
+            url,
+            receiveTimeout: receiveTimeout,
+          );
+          if (!_looksGeoRestricted(url, result.body, result.finalUrl)) {
+            // 已验证可用的日本线路在接下来一段时间内保持优先，
+            // 不再每次先探一次可能被地区重定向的系统出口。
+            _preferJpUntil = DateTime.now().add(const Duration(minutes: 10));
+            return result.body;
+          }
+          jpError = StateError('日本线路也被 DLsite 地区限制');
+          break;
+        } catch (e) {
+          jpError = e;
+          if (attempt == 0 && _isRetryableNetworkError(e)) {
+            await Future<void>.delayed(const Duration(milliseconds: 350));
+            continue;
+          }
+          _jpProxySkipUntil = DateTime.now().add(const Duration(minutes: 2));
+          break;
+        }
+      }
+      return null;
+    }
+
+    // 1) 日本线路已经就绪时直接优先走它：本地已经选定可用东京节点，
+    // 直接用日本 IP 出站，省掉先被系统出口地区重定向再回退的一次往返。
+    if (_jpProxyUsable) {
+      final body = await tryJp();
+      if (body != null) return body;
+    }
+
+    // 2) 系统代理 / VPN 可用时（或日本线路尚在启动）先用系统出口，
+    // 这样 VPN 节点本身就是日本时也能直接秒开。
     if (!preferJp) {
       final body = await trySystem();
       if (body != null) return body;
     }
 
-    // 2) 当前出口失败或被地区限制时，再回退到本机独立的日本线路。
-    Object? jpError;
-    if (_jpProxyUsable || DlsiteJpProxyService.instance.enabled) {
+    // 3) 当前出口失败或被地区限制时，等待并回退到本机独立的日本线路。
+    if (!jpTried &&
+        (_jpProxyUsable || DlsiteJpProxyService.instance.enabled)) {
       await _waitForDlsiteProxy();
       if (_jpProxyUsable) {
-        for (var attempt = 0; attempt < 2; attempt++) {
-          try {
-            final result = await _requestHtml(
-              _dio,
-              url,
-              receiveTimeout: receiveTimeout,
-            );
-            if (!_looksGeoRestricted(url, result.body, result.finalUrl)) {
-              // 系统出口刚失败时，短时间优先走已验证可用的日本线路；
-              // 2 分钟后再重新探测系统出口，以便适应 VPN 节点切换。
-              if (systemError != null || systemGeoRestricted) {
-                _preferJpUntil = DateTime.now().add(const Duration(minutes: 2));
-              }
-              return result.body;
-            }
-            jpError = StateError('日本线路也被 DLsite 地区限制');
-            break;
-          } catch (e) {
-            jpError = e;
-            if (attempt == 0 && _isRetryableNetworkError(e)) {
-              await Future<void>.delayed(const Duration(milliseconds: 350));
-              continue;
-            }
-            _jpProxySkipUntil = DateTime.now().add(const Duration(minutes: 2));
-            break;
-          }
-        }
+        final body = await tryJp();
+        if (body != null) return body;
       }
     }
 
-    // 3) 如果刚才因「优先日本线路」跳过了系统出口，再试一次当前 VPN，
-    // 覆盖用户在 2 分钟内切换了 VPN 节点的情况。
-    if (preferJp) {
+    // 4) 如果刚才因「优先日本线路」跳过了系统出口，再试一次当前 VPN，
+    // 覆盖用户在 10 分钟内切换了 VPN 节点的情况。
+    if (preferJp && !systemTried) {
       final body = await trySystem(rebuild: true);
       if (body != null) return body;
     }
@@ -445,7 +479,7 @@ class DlsiteApiService {
       throw StateError('当前 VPN 线路失败（$systemError），日本线路也失败（$jpError）');
     }
     if (systemError != null) throw systemError!;
-    if (jpError != null) throw jpError;
+    if (jpError != null) throw jpError!;
     throw StateError('DLsite 请求失败');
   }
 

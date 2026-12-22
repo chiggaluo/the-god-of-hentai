@@ -47,6 +47,6 @@ void main() {
     final values = TranslationSource.values.map((e) => e.value).toSet();
     expect(values, containsAll(['readest_google', 'readest_azure', 'readest_yandex']));
     expect(TranslationSource.fromValue('readest_yandex'), TranslationSource.readestYandex);
-    expect(TranslationSource.defaultSource, TranslationSource.readestAzure);
+    expect(TranslationSource.defaultSource, TranslationSource.readestGoogle);
   });
 }

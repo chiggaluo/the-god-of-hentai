@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../safe_mode.dart';
@@ -30,7 +29,6 @@ class WesternDetailScreen extends ConsumerStatefulWidget {
 
 class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
   late WesternWork _work;
-  WesternMediaInfo? _media;
   List<IdjSourceMatch> _sourceMatches = const [];
   _WesternSourceState _sourceState = _WesternSourceState.checking;
   String _probedSourceSignature = '';
@@ -81,7 +79,6 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
       if (!mounted) return;
       setState(() {
         _work = detail.work;
-        _media = detail.media;
         _refreshingDetail = false;
         _error = null;
         _needVerify = false;
@@ -253,7 +250,6 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
       if (!mounted) return;
       setState(() {
         _work = detail.work;
-        _media = detail.media;
         _loading = false;
         _error = null;
         _needVerify = false;
@@ -273,13 +269,6 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
         );
       }
     }
-  }
-
-  Future<void> _play() async {
-    final preloaded = _media != null && _media!.variants.isNotEmpty
-        ? WesternDetailData(work: _work, media: _media)
-        : null;
-    await playWesternWork(context, ref, _work, preloaded: preloaded);
   }
 
   Future<void> _showStreamSheet() async {
@@ -407,8 +396,32 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
     );
   }
 
+  Future<void> _openCoverPreview(
+    Map<String, String> headers,
+    bool blurred,
+  ) async {
+    final url = _work.cover.trim();
+    if (url.isEmpty) return;
+    await showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: '关闭图片预览',
+      barrierColor: Colors.black,
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, _, _) => _WesternCoverViewer(
+        imageUrl: url,
+        headers: headers,
+        blurred: blurred,
+      ),
+      transitionBuilder: (ctx, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+    );
+  }
+
   Widget _buildCover(bool blurred, Map<String, String> headers) {
-    Widget child = _work.cover.isEmpty
+    final hasCover = _work.cover.trim().isNotEmpty;
+    Widget child = !hasCover
         ? Container(
             color: kWesternPanel,
             alignment: Alignment.center,
@@ -422,7 +435,7 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
             _work.cover,
             headers: headers,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(
+            errorBuilder: (_, _, _) => Container(
               color: kWesternPanel,
               alignment: Alignment.center,
               child: const Icon(
@@ -432,18 +445,63 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
               ),
             ),
           );
-    if (blurred) {
+    if (hasCover) {
+      if (blurred) {
+        child = ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: child,
+        );
+      }
+      child = Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          Positioned(
+            top: 9,
+            right: 9,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.52),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: const Icon(
+                  Icons.zoom_in_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    } else if (blurred) {
       child = ImageFiltered(
         imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: child,
       );
     }
-    return ClipRRect(
+    final cover = ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: AspectRatio(
         // IRMLAB 使用 DMM 竖版包装图（约 295:400），其余站点保持横版 16:9。
         aspectRatio: _work.source == 'irm' ? 295 / 400 : 16 / 9,
         child: ColoredBox(color: kWesternPanel, child: child),
+      ),
+    );
+    if (!hasCover) return cover;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Semantics(
+        button: true,
+        label: '查看大图',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openCoverPreview(headers, blurred),
+          child: cover,
+        ),
       ),
     );
   }
@@ -760,6 +818,165 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
         ),
+      ),
+    );
+  }
+}
+
+class _WesternCoverViewer extends StatefulWidget {
+  const _WesternCoverViewer({
+    required this.imageUrl,
+    required this.headers,
+    required this.blurred,
+  });
+
+  final String imageUrl;
+  final Map<String, String> headers;
+  final bool blurred;
+
+  @override
+  State<_WesternCoverViewer> createState() => _WesternCoverViewerState();
+}
+
+class _WesternCoverViewerState extends State<_WesternCoverViewer> {
+  final TransformationController _controller = TransformationController();
+  Offset _doubleTapPosition = Offset.zero;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _toggleZoom() {
+    final currentScale = _controller.value.getMaxScaleOnAxis();
+    if (currentScale > 1.05) {
+      _controller.value = Matrix4.identity();
+      return;
+    }
+    const scale = 2.5;
+    final p = _doubleTapPosition;
+    _controller.value = Matrix4.identity()
+      ..translateByDouble(p.dx, p.dy, 0, 1)
+      ..scaleByDouble(scale, scale, scale, 1)
+      ..translateByDouble(-p.dx, -p.dy, 0, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.of(context).pop(),
+            onDoubleTapDown: (details) {
+              _doubleTapPosition = details.localPosition;
+            },
+            onDoubleTap: _toggleZoom,
+            child: InteractiveViewer(
+              transformationController: _controller,
+              minScale: 1,
+              maxScale: 5,
+              clipBehavior: Clip.none,
+              child: SizedBox.expand(
+                child: Image.network(
+                  widget.imageUrl,
+                  headers: widget.headers,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: double.infinity,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress != null) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: Colors.white70,
+                        ),
+                      );
+                    }
+                    if (!widget.blurred) return child;
+                    return ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: child,
+                    );
+                  },
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white54,
+                          size: 52,
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          '图片加载失败',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 8,
+            top: 0,
+            child: SafeArea(
+              child: IconButton(
+                tooltip: '关闭',
+                onPressed: () => Navigator.of(context).pop(),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black54,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: IgnorePointer(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          '双指缩放 · 双击放大 · 点击关闭',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

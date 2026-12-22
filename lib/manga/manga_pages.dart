@@ -47,6 +47,8 @@ class MangaFeedPage extends StatefulWidget {
     this.resumeSavedOffset = false,
     this.trackLastSeen = false,
     this.ignoreBlockRules = false,
+    this.showHeader = true,
+    this.showQuickSearchAction = true,
   });
 
   final String title;
@@ -59,6 +61,12 @@ class MangaFeedPage extends StatefulWidget {
   final String emptyMessage;
   final bool historyHint;
   final bool reloadOnReturn;
+
+  /// 是否在列表顶部显示标题说明栏（主页已移除该栏位）。
+  final bool showHeader;
+
+  /// 标题栏右侧是否显示“快速搜索”按钮；快速搜索也可从屏幕右侧往左滑打开。
+  final bool showQuickSearchAction;
 
   /// 首次打开列表时是否强制跳过页面缓存，直接拉取最新内容。
   /// 漫画主页、收藏、关注、搜索等列表默认都应为最新状态。
@@ -577,32 +585,37 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                   parent: BouncingScrollPhysics(),
                 ),
                 slivers: [
-                  SliverToBoxAdapter(
-                    child: MangaHeader(
-                      title: widget.title,
-                      subtitle: widget.subtitle,
-                      icon: widget.icon,
-                      actions: [
-                        MangaRoundButton(
-                          icon: Icons.travel_explore_rounded,
-                          tooltip: '快速搜索（也可从右往左滑）',
-                          onTap: () =>
-                              Scaffold.maybeOf(context)?.openEndDrawer(),
-                        ),
-                        const SizedBox(width: 8),
-                        MangaRoundButton(
-                          icon: Icons.refresh_rounded,
-                          tooltip: '刷新',
-                          busy: _loading,
-                          onTap: () => _load(
-                            reset: true,
-                            forceRefresh: true,
-                            notifyResult: true,
+                  if (widget.showHeader)
+                    SliverToBoxAdapter(
+                      child: MangaHeader(
+                        title: widget.title,
+                        subtitle: widget.subtitle,
+                        icon: widget.icon,
+                        actions: [
+                          if (widget.showQuickSearchAction) ...[
+                            MangaRoundButton(
+                              icon: Icons.travel_explore_rounded,
+                              tooltip: '快速搜索（也可从右往左滑）',
+                              onTap: () =>
+                                  Scaffold.maybeOf(context)?.openEndDrawer(),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          MangaRoundButton(
+                            icon: Icons.refresh_rounded,
+                            tooltip: '刷新',
+                            busy: _loading,
+                            onTap: () => _load(
+                              reset: true,
+                              forceRefresh: true,
+                              notifyResult: true,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
+                        ],
+                      ),
+                    )
+                  else
+                    const SliverToBoxAdapter(child: SizedBox(height: 10)),
                   if (widget.extraHeader != null)
                     SliverToBoxAdapter(child: widget.extraHeader!),
                   if (_error != null && _items.isEmpty)
@@ -752,10 +765,11 @@ class MangaHomePage extends StatelessWidget {
       title: '漫画主页',
       subtitle: '读取 ExHentai / E-Hentai 首页内容；长按画廊可进入多选，向下滚动继续翻页。',
       icon: Icons.home_rounded,
+      showHeader: false,
       loader: (nextGid, {bool forceRefresh = false}) => EhClient.instance
           .fetchFrontPage(nextGid: nextGid, forceRefresh: forceRefresh),
       emptyTitle: '主页暂时没有作品',
-      emptyMessage: '检查网络或稍后刷新。',
+      emptyMessage: '检查网络或稍后下拉刷新。',
       sessionKey: 'home',
       resumeSavedOffset: resumeSavedOffset,
       trackLastSeen: true,
@@ -911,15 +925,8 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
             SliverToBoxAdapter(
               child: MangaHeader(
                 title: '漫画搜索',
-                subtitle: '搜索 ExHentai / E-Hentai 全站作品；右侧「快速搜索」可保存常用搜索并按名称筛选。',
+                subtitle: '搜索 ExHentai / E-Hentai 全站作品；从屏幕右侧往左滑可打开快速搜索，保存常用搜索并按名称筛选。',
                 icon: Icons.search_rounded,
-                actions: [
-                  MangaRoundButton(
-                    icon: Icons.travel_explore_rounded,
-                    tooltip: '快速搜索（也可从右往左滑）',
-                    onTap: () => Scaffold.maybeOf(context)?.openEndDrawer(),
-                  ),
-                ],
               ),
             ),
             SliverToBoxAdapter(child: searchBar),
@@ -945,6 +952,7 @@ class _MangaSearchPageState extends State<MangaSearchPage> {
           : '快速搜索「${_requestName}」：$_submitted',
       icon: Icons.search_rounded,
       extraHeader: searchBar,
+      showQuickSearchAction: false,
       loader: (nextGid, {bool forceRefresh = false}) => EhClient.instance
           .search(_submitted, nextGid: nextGid, forceRefresh: forceRefresh),
       ignoreBlockRules: true,

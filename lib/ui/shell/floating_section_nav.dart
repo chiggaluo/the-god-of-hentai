@@ -17,10 +17,25 @@ class FloatingSectionNavMetrics {
   static const double globalCapsuleBottomMargin = 10;
 
   /// 子导航与全局大胶囊之间的间距。
-  static const double gapAboveGlobalCapsule = 8;
+  static const double gapAboveGlobalCapsule = 16;
 
   /// 子导航上方留给页面内容的缓冲间距。
   static const double gapAboveNav = 8;
+
+  /// 读取系统底部安全区。
+  ///
+  /// 统一外壳使用 `Scaffold(extendBody: true)`，其 body 的 MediaQuery 会
+  /// 扣掉底部安全区，导致 `viewPadding.bottom` 变成 0；而全局底部胶囊本身
+  /// 仍按真实系统安全区定位。这里同时读取平台视图的安全区，避免子导航下沉
+  /// 到全局胶囊后面。
+  static double systemBottomInset(BuildContext context) {
+    final platformBottom =
+        MediaQueryData.fromView(View.of(context)).viewPadding.bottom;
+    final inheritedBottom = MediaQuery.viewPaddingOf(context).bottom;
+    return platformBottom > inheritedBottom
+        ? platformBottom
+        : inheritedBottom;
+  }
 
   /// 子导航胶囊底边距屏幕底部的距离（包含底部安全区）。
   static double navBottomOffset(double safeBottom) =>
@@ -83,10 +98,9 @@ class _FloatingSectionNavState extends State<FloatingSectionNav> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 统一外壳的 Scaffold(extendBody:true) 会把底部大胶囊高度叠加进
-    // MediaQuery.padding.bottom；这里要用系统安全区 viewPadding.bottom，
-    // 否则会把全局大胶囊重复计算一次，子导航被顶得过高。
-    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    // 统一外壳的 Scaffold(extendBody:true) 会从 body 的 MediaQuery 扣掉
+    // 系统底部安全区；这里读取真实平台安全区，避免子导航掉进全局大胶囊里。
+    final safeBottom = FloatingSectionNavMetrics.systemBottomInset(context);
     _dockExtent.value = FloatingSectionNavMetrics.bottomExtent(safeBottom);
   }
 
@@ -98,7 +112,7 @@ class _FloatingSectionNavState extends State<FloatingSectionNav> {
 
   @override
   Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final safeBottom = FloatingSectionNavMetrics.systemBottomInset(context);
     return Stack(
       fit: StackFit.expand,
       children: [

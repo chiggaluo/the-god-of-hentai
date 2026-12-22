@@ -37,6 +37,9 @@ class _MangaModuleState extends State<MangaModule> {
       ValueNotifier<MangaSearchRequest?>(null);
   int _searchSeq = 0;
   bool _drawerGesture = true;
+  int? _quickSwipePointer;
+  Offset? _quickSwipeStart;
+  bool _quickSwipeTriggered = false;
   bool _bootReady = Platform.environment['MANGA_INITIAL_SECTION'] != null;
   bool _resumeHomeOffset = false;
   double _splitRatio = 0.66;
@@ -197,6 +200,48 @@ class _MangaModuleState extends State<MangaModule> {
     _scaffoldKey.currentState?.openEndDrawer();
   }
 
+  /// 主页、搜索页等任意页面都支持从屏幕右侧往左滑打开快速搜索抽屉。
+  /// 用 Listener 旁路监听指针，不参与手势竞技场，因此不会打断纵向滚动、
+  /// 卡片点击或输入框选字。
+  void _onQuickSwipeDown(PointerDownEvent e, double width) {
+    if (!_drawerGesture || _quickSwipePointer != null) return;
+    if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) return;
+    if (e.localPosition.dx < width * 0.68) return;
+    _quickSwipePointer = e.pointer;
+    _quickSwipeStart = e.localPosition;
+    _quickSwipeTriggered = false;
+  }
+
+  void _onQuickSwipeMove(PointerMoveEvent e) {
+    if (e.pointer != _quickSwipePointer || _quickSwipeTriggered) return;
+    final start = _quickSwipeStart;
+    if (start == null) return;
+    final delta = e.localPosition - start;
+    final mostlyHorizontal = delta.dx.abs() >= delta.dy.abs() * 1.35;
+    if (delta.dx <= -48 && mostlyHorizontal) {
+      _quickSwipeTriggered = true;
+      _openQuickSearch();
+    }
+  }
+
+  void _onQuickSwipeEnd(PointerEvent e) {
+    if (e.pointer != _quickSwipePointer) return;
+    _quickSwipePointer = null;
+    _quickSwipeStart = null;
+    _quickSwipeTriggered = false;
+  }
+
+  Widget _wrapQuickSwipe(Widget child, double width) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _onQuickSwipeDown(e, width),
+      onPointerMove: _onQuickSwipeMove,
+      onPointerUp: _onQuickSwipeEnd,
+      onPointerCancel: _onQuickSwipeEnd,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_bootReady) {
@@ -287,6 +332,7 @@ class _MangaModuleState extends State<MangaModule> {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: Colors.transparent,
+      drawerEdgeDragWidth: 48,
       endDrawerEnableOpenDragGesture: _drawerGesture,
       endDrawer: Drawer(
         width: 380,
@@ -301,7 +347,7 @@ class _MangaModuleState extends State<MangaModule> {
           final wide = constraints.maxWidth >= 1040;
           Widget mainContent;
           if (!wide) {
-            mainContent = pages;
+            mainContent = _wrapQuickSwipe(pages, constraints.maxWidth);
           } else {
             // 子导航已改为底部浮动胶囊，内容区域不再为左侧导航栏让出宽度。
             final available = constraints.maxWidth.clamp(
@@ -321,7 +367,7 @@ class _MangaModuleState extends State<MangaModule> {
                     width: leftWidth,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(26),
-                      child: pages,
+                      child: _wrapQuickSwipe(pages, leftWidth),
                     ),
                   ),
                   Tooltip(

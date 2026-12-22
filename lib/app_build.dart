@@ -1,4 +1,10 @@
 import 'app_language.dart';
+import 'ui/unified/app_identity.dart';
 
-String get appName => tr('亨泰之神');
+String get appName {
+  final custom = currentAppDisplayName;
+  if (custom == defaultAppName) return tr(defaultAppName);
+  return custom;
+}
+
 const appSlug = 'guoapp';

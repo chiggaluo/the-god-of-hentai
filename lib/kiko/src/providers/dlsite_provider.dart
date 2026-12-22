@@ -228,6 +228,7 @@ class DlsiteBrowseNotifier extends StateNotifier<DlsiteState> {
   /// 只抓取一页（100 条），再在本地按销量过滤。不在后台偷偷补抓多页。
   Future<void> refresh() async {
     if (state.isLoading) return;
+    final hadData = _rawWorks.isNotEmpty || state.works.isNotEmpty;
     state = state.copyWith(
       isLoading: true,
       clearError: true,
@@ -236,12 +237,34 @@ class DlsiteBrowseNotifier extends StateNotifier<DlsiteState> {
 
     try {
       await loadSettings();
+      if (_disposed) return;
+
+      // 首次进入且当前没有内容时，先用磁盘/内存里的旧页面缓存立刻铺出列表；
+      // 网络刷新继续在后台进行，这样即使缓存过了 3 分钟新鲜期也不会一直转圈。
+      if (!hadData) {
+        final cached = await _api.peekCachedPage(1);
+        if (_disposed) return;
+        if (cached != null && cached.works.isNotEmpty) {
+          _rawWorks
+            ..clear()
+            ..addAll(cached.works);
+          _nextPage = 2;
+          final visible = _rawWorks.where(_shouldShow).toList(growable: false);
+          state = state.copyWith(
+            works: visible,
+            hasMore: cached.hasNextPage,
+            loadedPages: 1,
+            hiddenCount: _rawWorks.length - visible.length,
+          );
+        }
+      }
+
+      final result = await _api.fetchPage(1);
+      if (_disposed) return;
       _rawWorks.clear();
       _nextPage = 1;
-
-      final result = await _api.fetchPage(_nextPage);
-      _nextPage++;
       _appendRaw(result.works);
+      _nextPage++;
       // 把这次看到的最新作品记下来，作为下次进入列表时的「上次浏览到这里」标记。
       if (_rawWorks.isNotEmpty) {
         final newestId = _rawWorks.first.id;
@@ -250,19 +273,26 @@ class DlsiteBrowseNotifier extends StateNotifier<DlsiteState> {
           await prefs.setString(_key(_lastSeenKey), newestId);
         }
       }
-
       if (_disposed) return;
+
       final visible = _rawWorks.where(_shouldShow).toList(growable: false);
       state = state.copyWith(
         works: visible,
         isLoading: false,
+        clearError: true,
         hasMore: result.hasNextPage,
         loadedPages: 1,
         hiddenCount: _rawWorks.length - visible.length,
       );
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      // 已展示旧缓存/旧列表时保留内容，不把整页替换成错误页。
+      final hasContent = state.works.isNotEmpty;
+      state = state.copyWith(
+        isLoading: false,
+        clearError: hasContent,
+        error: hasContent ? null : e.toString(),
+      );
     }
   }
 

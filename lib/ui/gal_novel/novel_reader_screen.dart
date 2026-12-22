@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,9 +51,18 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   double _progress = 0;
   Timer? _saveTimer;
   Timer? _batteryTimer;
+  Timer? _clockTimer;
+  DateTime _clockNow = DateTime.now();
   ({int level, bool charging})? _battery;
   bool _batteryLoading = false;
   bool _showTranslationBusy = false;
+  bool _capturedInsets = false;
+  double _initialTopInset = 0;
+  Size? _lastLayoutSize;
+  final List<Map<String, dynamic>> _readerTranslationQueue = [];
+  Timer? _readerTranslationFlushTimer;
+  final List<({String id, String text})> _readerTranslationBatchQueue = [];
+  Timer? _readerTranslationBatchTimer;
 
   static const double _statusStripHeight = 28;
 
@@ -76,6 +86,113 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       const Duration(seconds: 30),
       (_) => unawaited(_pollBattery()),
     );
+    _startClock();
+    // 阅读页顶部用自绘状态行展示页数、电量和时间；隐藏系统状态栏避免重叠。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_enterReaderSystemUi());
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final media = MediaQuery.of(context);
+    if (!_capturedInsets) {
+      _capturedInsets = true;
+      _initialTopInset = media.padding.top > media.viewPadding.top
+          ? media.padding.top
+          : media.viewPadding.top;
+    }
+    final previousSize = _lastLayoutSize;
+    _lastLayoutSize = media.size;
+    if (previousSize != null && previousSize != media.size && _webReady) {
+      unawaited(_pushSettings());
+    }
+  }
+
+  ({
+    double top,
+    double left,
+    double right,
+    double bottom,
+    bool useTopStatus,
+    double bandHeight,
+    double contentTop,
+  })
+  _readerInsets() {
+    final media = MediaQuery.of(context);
+    final isLandscape = media.orientation == Orientation.landscape;
+    final rawTopInset = media.padding.top > media.viewPadding.top
+        ? media.padding.top
+        : media.viewPadding.top;
+    // iOS 隐藏系统状态栏后仍保留刘海/灵动岛安全距离；横屏时该距离转移到左右两侧。
+    final safeTop =
+        Platform.isIOS && !isLandscape && _initialTopInset > rawTopInset
+        ? _initialTopInset
+        : rawTopInset;
+    final safeLeft = media.padding.left > media.viewPadding.left
+        ? media.padding.left
+        : media.viewPadding.left;
+    final safeRight = media.padding.right > media.viewPadding.right
+        ? media.padding.right
+        : media.viewPadding.right;
+    final safeBottom = media.padding.bottom > media.viewPadding.bottom
+        ? media.padding.bottom
+        : media.viewPadding.bottom;
+    final isMobile = Platform.isIOS || Platform.isAndroid;
+    final useTopStatus = isMobile || safeTop > 0;
+    final bandHeight = useTopStatus ? (safeTop < 28 ? 28.0 : safeTop) : 0.0;
+    return (
+      top: safeTop,
+      left: safeLeft,
+      right: safeRight,
+      bottom: safeBottom,
+      useTopStatus: useTopStatus,
+      bandHeight: bandHeight,
+      contentTop: useTopStatus ? bandHeight : 0.0,
+    );
+  }
+
+  void _startClock() {
+    _clockTimer?.cancel();
+    void scheduleNext() {
+      final now = DateTime.now();
+      final elapsedInMinute = now.second * 1000 + now.millisecond;
+      final wait = Duration(milliseconds: 60000 - elapsedInMinute + 80);
+      _clockTimer = Timer(wait, () {
+        if (!mounted) return;
+        setState(() => _clockNow = DateTime.now());
+        scheduleNext();
+      });
+    }
+
+    _clockNow = DateTime.now();
+    scheduleNext();
+  }
+
+  Future<void> _enterReaderSystemUi() async {
+    if (!Platform.isIOS && !Platform.isAndroid) return;
+    try {
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: const [SystemUiOverlay.bottom],
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _restoreSystemUi() async {
+    if (Platform.isIOS) {
+      try {
+        await SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.manual,
+          overlays: SystemUiOverlay.values,
+        );
+      } catch (_) {}
+    } else if (Platform.isAndroid) {
+      try {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      } catch (_) {}
+    }
   }
 
   Future<void> _pollBattery() async {
@@ -97,7 +214,15 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   void dispose() {
     _saveTimer?.cancel();
     _batteryTimer?.cancel();
+    _clockTimer?.cancel();
+    _readerTranslationFlushTimer?.cancel();
+    _readerTranslationQueue.clear();
+    _readerTranslationBatchTimer?.cancel();
+    _readerTranslationBatchQueue.clear();
     EpubAudioSettings.speed.removeListener(_applyAudioSpeed);
+    if (Platform.isIOS || Platform.isAndroid) {
+      unawaited(_restoreSystemUi());
+    }
     super.dispose();
   }
 
@@ -146,8 +271,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   Future<void> _pushSettings() async {
     if (!_webReady) return;
     final s = ref.read(novelReaderSettingsProvider);
+    final insets = _readerInsets();
     await _eval(
-      'window.readerApplySettings && window.readerApplySettings(${jsonEncode({'backgroundColor': s.backgroundColor, 'textColor': s.textColor, 'fontSize': s.fontSize, 'lineHeight': s.lineHeight, 'translationColor': s.translationColor, 'translationFont': NovelTranslationFonts.cssFamily(s.translationFont)})});',
+      'window.readerApplySettings && window.readerApplySettings(${jsonEncode({'backgroundColor': s.backgroundColor, 'textColor': s.textColor, 'fontSize': s.fontSize, 'lineHeight': s.lineHeight, 'translationColor': s.translationColor, 'translationFont': NovelTranslationFonts.cssFamily(s.translationFont), 'safeTop': insets.contentTop, 'safeLeft': insets.left, 'safeRight': insets.right})});',
     );
   }
 
@@ -162,6 +288,10 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   Future<void> _pushTranslation() async {
     if (!_webReady) return;
     final enabled = ref.read(novelReaderSettingsProvider).translationEnabled;
+    if (enabled) {
+      // 在把新配置推给阅读器之前就开始预热，切换引擎后无需再等会话/认证。
+      unawaited(TranslationService().warmUp());
+    }
     final config = await TranslationService().readerTranslationConfig();
     await _eval(
       'window.readerSetTranslationConfig && window.readerSetTranslationConfig(${jsonEncode(config)});',
@@ -200,11 +330,11 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       }
     }
     await _eval('window.readerRefresh && window.readerRefresh();');
+    // 即使用户暂未开启翻译，也先在后台预热当前引擎的会话/认证，
+    // 之后点自动翻译时可以少等一轮握手。
+    unawaited(TranslationService().warmUp());
     // 等滚动位置恢复后再开启翻译，避免先翻译书首、真正阅读位置反而排队。
     await _pushTranslation();
-    if (ref.read(novelReaderSettingsProvider).translationEnabled) {
-      unawaited(TranslationService().warmUp());
-    }
     if (mounted) setState(() {});
   }
 
@@ -290,27 +420,74 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   }
 
   Future<void> _translateForReader(String reqId, String text) async {
-    Map<String, dynamic> payload;
-    if (text.isEmpty) {
-      payload = {'id': reqId, 'text': '', 'error': '原文为空'};
-    } else {
-      try {
-        final result = await TranslationService().translate(
-          text,
-          fastMode: true,
-        );
-        payload = {'id': reqId, 'text': result, 'error': null};
-      } catch (e) {
-        payload = {
-          'id': reqId,
+    if (text.trim().isEmpty) {
+      if (mounted && _webReady) {
+        _queueReaderTranslation({'id': reqId, 'text': '', 'error': '原文为空'});
+      }
+      return;
+    }
+    _readerTranslationBatchQueue.add((id: reqId, text: text));
+    _readerTranslationBatchTimer ??= Timer(
+      const Duration(milliseconds: 16),
+      () {
+        _readerTranslationBatchTimer = null;
+        unawaited(_flushReaderTranslationBatch());
+      },
+    );
+  }
+
+  Future<void> _flushReaderTranslationBatch() async {
+    if (_readerTranslationBatchQueue.isEmpty) return;
+    final batch = List<({String id, String text})>.from(
+      _readerTranslationBatchQueue,
+    );
+    _readerTranslationBatchQueue.clear();
+    final results = await TranslationService().translateReaderBatch([
+      for (final item in batch) item.text,
+    ]);
+    if (!mounted || !_webReady) return;
+    for (var i = 0; i < batch.length; i++) {
+      final item = batch[i];
+      final ({String? text, Object? error}) result = i < results.length
+          ? results[i]
+          : (text: null, error: StateError('翻译结果缺失'));
+      if (result.error != null) {
+        _queueReaderTranslation({
+          'id': item.id,
           'text': null,
-          'error': _friendlyReaderTranslationError(e),
-        };
+          'error': _friendlyReaderTranslationError(result.error!),
+        });
+      } else {
+        _queueReaderTranslation({
+          'id': item.id,
+          'text': result.text,
+          'error': null,
+        });
       }
     }
-    if (!mounted || !_webReady) return;
+  }
+
+  /// 同一时间段完成的译文合并为一次 JS 调用，减少 WebView 桥接次数和
+  /// 多次分批布局造成的卡顿。
+  void _queueReaderTranslation(Map<String, dynamic> payload) {
+    _readerTranslationQueue.add(payload);
+    if (_readerTranslationFlushTimer != null) return;
+    _readerTranslationFlushTimer = Timer(
+      const Duration(milliseconds: 16),
+      () => unawaited(_flushReaderTranslations()),
+    );
+  }
+
+  Future<void> _flushReaderTranslations() async {
+    _readerTranslationFlushTimer = null;
+    if (!mounted || !_webReady || _readerTranslationQueue.isEmpty) {
+      _readerTranslationQueue.clear();
+      return;
+    }
+    final batch = List<Map<String, dynamic>>.from(_readerTranslationQueue);
+    _readerTranslationQueue.clear();
     await _eval(
-      'window.readerReceiveTranslation && window.readerReceiveTranslation(${jsonEncode(payload)});',
+      'window.readerReceiveTranslations && window.readerReceiveTranslations(${jsonEncode(batch)});',
     );
   }
 
@@ -673,9 +850,6 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       s.copyWith(translationEnabled: !s.translationEnabled),
     );
     await _pushTranslation();
-    if (ref.read(novelReaderSettingsProvider).translationEnabled) {
-      unawaited(TranslationService().warmUp());
-    }
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (mounted) setState(() => _showTranslationBusy = false);
   }
@@ -711,43 +885,59 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     final bg = _parseHex(settings.backgroundColor) ?? const Color(0xFFCCE8CF);
     final fg = _parseHex(settings.textColor) ?? const Color(0xFF203126);
     final readerVisible = !_preparing && _error == null && _htmlPath != null;
-    final safeBottom = MediaQuery.of(context).padding.bottom;
+    final insets = _readerInsets();
+    final safeRight = insets.right;
+    final safeBottom = insets.bottom;
+    final useTopStatus = insets.useTopStatus;
+    final statusBandHeight = insets.bandHeight;
+    final contentTopInset = insets.contentTop;
 
     return Scaffold(
       backgroundColor: bg,
       body: Stack(
         children: [
+          // WebView 全屏铺底，阅读正文与悬浮图通过 CSS 安全区变量避开刘海/灵动岛。
           Positioned.fill(child: _buildReaderBody()),
+          if (readerVisible && useTopStatus)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: statusBandHeight,
+              child: ColoredBox(color: bg),
+            ),
           // 右缘常驻进度条：平时为细竖条，点按展开后拖动定位。
           if (readerVisible)
             Positioned(
-              top: 0,
-              right: 0,
+              top: contentTopInset,
+              right: safeRight,
               bottom: 0,
-              child: SafeArea(
-                left: false,
-                bottom: false,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    top: 18,
-                    bottom: _statusStripHeight + safeBottom + 10,
-                  ),
-                  child: _ReaderEdgeProgress(
-                    key: const ValueKey('novel-edge-progress'),
-                    progress: _progress,
-                    foreground: fg,
-                    background: bg,
-                    onChanged: _seekProgress,
-                  ),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: 18,
+                  bottom:
+                      safeBottom +
+                      (useTopStatus ? 12 : _statusStripHeight + 10),
+                ),
+                child: _ReaderEdgeProgress(
+                  key: const ValueKey('novel-edge-progress'),
+                  progress: _progress,
+                  foreground: fg,
+                  background: bg,
+                  onChanged: _seekProgress,
                 ),
               ),
             ),
-          // 屏幕最下方常驻横条：电量、页数、阅读百分比。
-          if (readerVisible) _buildStatusStrip(bg, fg, safeBottom),
+          // 移动端顶部状态行：灵动岛左侧为页数，右侧为电量与时间。
+          if (readerVisible && useTopStatus)
+            _buildTopStatusBar(fg, statusBandHeight, insets.left, safeRight),
+          // 桌面端保留底部常驻横条：电量、页数、阅读百分比。
+          if (readerVisible && !useTopStatus)
+            _buildStatusStrip(bg, fg, safeBottom),
           Positioned(
             left: 0,
             right: 0,
-            top: 0,
+            top: contentTopInset,
             child: IgnorePointer(
               ignoring: !_chromeVisible,
               child: AnimatedSlide(
@@ -766,7 +956,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
             left: 0,
             right: 0,
             bottom: readerVisible
-                ? safeBottom + _statusStripHeight + 8
+                ? safeBottom + (useTopStatus ? 8 : _statusStripHeight + 8)
                 : 0,
             child: IgnorePointer(
               ignoring: !_chromeVisible,
@@ -787,6 +977,61 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTopStatusBar(
+    Color fg,
+    double height,
+    double safeLeft,
+    double safeRight,
+  ) {
+    final subtle = fg.withValues(alpha: 0.78);
+    final battery = _battery;
+    final numbersStyle = TextStyle(
+      color: subtle,
+      fontSize: 11.5,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
+    final hour = _clockNow.hour.toString().padLeft(2, '0');
+    final minute = _clockNow.minute.toString().padLeft(2, '0');
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      height: height,
+      child: IgnorePointer(
+        child: Padding(
+          padding: EdgeInsets.only(left: safeLeft + 14, right: safeRight + 14),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '第 $_currentPage / $_totalPages 页',
+                  maxLines: 1,
+                  style: numbersStyle,
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (battery != null) ...[
+                      _ReaderBatteryBadge(battery: battery, color: subtle),
+                      const SizedBox(width: 6),
+                    ],
+                    Text('$hour:$minute', maxLines: 1, style: numbersStyle),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -977,6 +1222,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
         .watch(novelReaderSettingsProvider)
         .translationEnabled;
     return SafeArea(
+      top: false,
       bottom: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),

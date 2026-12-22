@@ -16,6 +16,7 @@ import '../../kiko/src/providers/asmr_online_collection_provider.dart';
 import '../../kiko/src/providers/content_favorites_provider.dart';
 import '../../kiko/src/providers/dlsite_game_favorites_provider.dart';
 import '../../kiko/src/providers/dlsite_game_reviews_provider.dart';
+import '../../kiko/src/providers/dlsite_provider.dart';
 import '../../kiko/src/providers/dlsite_liked_provider.dart';
 import '../../kiko/src/providers/dlsite_saved_provider.dart';
 import '../../kiko/src/providers/local_marks_provider.dart';
@@ -34,6 +35,7 @@ import '../video/video_module.dart';
 import '../western/western_settings_screen.dart';
 import '../western/western_store.dart';
 import '../shell/dock_glass.dart';
+import 'app_identity.dart';
 import 'custom_background.dart';
 import 'unified_chrome.dart';
 
@@ -143,6 +145,18 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
             .clamp(0, _lastModuleIndex);
     unifiedSelectedModuleIndex.value = _index;
     unifiedSelectedModuleIndex.addListener(_onSelectedModuleChanged);
+    // 启动后在后台预热两个 DLsite 列表（音声 / 游戏），并提前触发日本线路
+    // 检查与首屏缓存写入；用户点进对应页面时直接显示内容，不再等整页转圈。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final container = ProviderScope.containerOf(context, listen: false);
+        unawaited(container.read(dlsiteBrowseProvider.notifier).refresh());
+        unawaited(container.read(dlsiteGameBrowseProvider.notifier).refresh());
+      } catch (_) {
+        // ProviderScope 尚未挂载时忽略，页面自身仍会按需加载。
+      }
+    });
   }
 
   @override
@@ -629,16 +643,17 @@ class UnifiedFloatingCapsuleOverlay extends StatelessWidget {
 // 顶部玻璃栏
 // ---------------------------------------------------------------------------
 
-class _TopBar extends StatelessWidget {
+class _TopBar extends ConsumerWidget {
   const _TopBar({required this.spec, this.onSearch});
 
   final _ModuleSpec spec;
   final VoidCallback? onSearch;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 900;
+    final identity = ref.watch(customAppIdentityProvider);
     return SizedBox(
       height: 74,
       child: Padding(
@@ -669,42 +684,58 @@ class _TopBar extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12.5),
-                child: Image.asset(
-                  'assets/icon/hentai_god.png',
-                  fit: BoxFit.cover,
-                  filterQuality: FilterQuality.high,
-                ),
+                child: identity.hasCustomIcon
+                    ? Image.memory(
+                        identity.iconBytes!,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.high,
+                      )
+                    : Image.asset(
+                        'assets/icon/hentai_god.png',
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.high,
+                      ),
               ),
             ),
             const SizedBox(width: 12),
-            const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '亨泰之神',
-                  style: TextStyle(
-                    fontSize: 19,
-                    height: 1.08,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4,
-                    color: Colors.white,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: compact ? 126 : 220),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    identity.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      height: 1.08,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                      color: Colors.white,
+                    ),
                   ),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'HENTAI GOD  ·  MEDIA LIBRARY',
-                  style: TextStyle(
-                    fontSize: 8.8,
-                    height: 1.1,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.35,
-                    color: Color(0x80FFFFFF),
+                  const SizedBox(height: 3),
+                  Text(
+                    identity.hasCustomName
+                        ? 'CUSTOM BRAND  ·  MEDIA LIBRARY'
+                        : 'HENTAI GOD  ·  MEDIA LIBRARY',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 8.8,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.35,
+                      color: Color(0x80FFFFFF),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-            const SizedBox(width: 24),
+            SizedBox(width: compact ? 12 : 24),
             if (!compact) ...[
               _HeaderCrumb(spec: spec),
               const Spacer(),
@@ -3223,17 +3254,20 @@ class _MinePage extends StatelessWidget {
           accent: Color(0xFFD8DEEA),
         ),
         const SizedBox(height: 12),
+        const _AppIdentitySettingCard(),
+        const SizedBox(height: 12),
         const _BackgroundSettingCard(),
       ],
     );
   }
 }
 
-class _GlobalMineHub extends StatelessWidget {
+class _GlobalMineHub extends ConsumerWidget {
   const _GlobalMineHub();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final identity = ref.watch(customAppIdentityProvider);
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
@@ -3245,21 +3279,69 @@ class _GlobalMineHub extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                '我的',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '二级入口：音声设置、漫画设置、视频设置与软件本身的设置都在这里。',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.white.withValues(alpha: 0.55),
-                ),
+              Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.26),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(
+                            0xFF8B7CFF,
+                          ).withValues(alpha: 0.28),
+                          blurRadius: 18,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: identity.hasCustomIcon
+                        ? Image.memory(
+                            identity.iconBytes!,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.high,
+                          )
+                        : Image.asset(
+                            'assets/icon/hentai_god.png',
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.high,
+                          ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '我的',
+                          style: TextStyle(
+                            fontSize: 28,
+                            height: 1.08,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${identity.displayName} · 二级入口：音声设置、漫画设置、视频设置与软件本身的设置都在这里。',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.white.withValues(alpha: 0.55),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 26),
               _MineSectionLabel(label: '音声模块', accent: Color(0xFF6DF2D2)),
@@ -3326,6 +3408,8 @@ class _GlobalMineHub extends StatelessWidget {
               const SizedBox(height: 26),
               const _MineSectionLabel(label: '软件设置', accent: Color(0xFF8B7CFF)),
               const SizedBox(height: 10),
+              const _AppIdentitySettingCard(),
+              const SizedBox(height: 14),
               const _FavoritesTransferCard(),
               const SizedBox(height: 14),
               const _BackgroundSettingCard(),
@@ -3878,6 +3962,414 @@ class _FavoritesTransferCardState
   }
 }
 
+class _AppIdentitySettingCard extends ConsumerStatefulWidget {
+  const _AppIdentitySettingCard();
+
+  @override
+  ConsumerState<_AppIdentitySettingCard> createState() =>
+      _AppIdentitySettingCardState();
+}
+
+class _AppIdentitySettingCardState
+    extends ConsumerState<_AppIdentitySettingCard> {
+  bool _pickingIcon = false;
+
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  Future<void> _editName() async {
+    final identity = ref.read(customAppIdentityProvider);
+    final nextName = await showDialog<String>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      builder: (_) => _AppNameDialog(
+        initialName: identity.displayName,
+        defaultName: defaultAppName,
+      ),
+    );
+    if (nextName == null || !mounted) return;
+    await ref.read(customAppIdentityProvider.notifier).setName(nextName);
+  }
+
+  Future<void> _pickIcon() async {
+    if (_pickingIcon) return;
+    setState(() => _pickingIcon = true);
+    try {
+      final picked = await FilePicker.pickFile(
+        type: FileType.image,
+        dialogTitle: '选择应用图标',
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (bytes.isEmpty || !mounted) return;
+      final cropped = await showDialog<Uint8List>(
+        context: context,
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        builder: (_) => _BackgroundCropDialog(
+          imageBytes: bytes,
+          aspectRatio: 1.0,
+          outputWidth: 512,
+          outputHeight: 512,
+          title: '裁剪应用图标',
+          confirmLabel: '使用此图标',
+          headerIcon: Icons.apps_rounded,
+          encodePng: true,
+        ),
+      );
+      if (cropped == null || !mounted) return;
+      await ref.read(customAppIdentityProvider.notifier).setIcon(cropped);
+    } catch (_) {
+      // 选择失败或取消时保持原图标。
+    } finally {
+      if (mounted) setState(() => _pickingIcon = false);
+    }
+  }
+
+  Future<void> _reset() async {
+    await ref.read(customAppIdentityProvider.notifier).reset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final identity = ref.watch(customAppIdentityProvider);
+    final hasCustom = identity.isCustomized;
+    final preview = Container(
+      width: 64,
+      height: 64,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.24),
+          width: 1.2,
+        ),
+        color: const Color(0xFF0D1626),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6DF2B8).withValues(alpha: 0.14),
+            blurRadius: 20,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: identity.hasCustomIcon
+          ? Image.memory(
+              identity.iconBytes!,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.high,
+              errorBuilder: (_, _, _) => Image.asset(
+                'assets/icon/hentai_god.png',
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.high,
+              ),
+            )
+          : Image.asset(
+              'assets/icon/hentai_god.png',
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
+            ),
+    );
+    final info = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        preview,
+        const SizedBox(width: 15),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      identity.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _MiniTag(
+                    text: _pickingIcon ? '处理中' : (hasCustom ? '已自定义' : '默认标识'),
+                    color: hasCustom
+                        ? const Color(0xFF6DF2B8)
+                        : const Color(0xFFB7C3D4),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _isDesktop
+                    ? '自定义软件名称和应用图标，修改后立即应用到软件标识、窗口标题与切换器并保存在本机；系统桌面快捷方式和安装包标识仍由打包决定。'
+                    : '自定义软件名称和应用图标，修改后立即应用到软件内标识和切换器并保存在本机；手机桌面的应用名和图标由安装包决定，无法在运行时直接覆盖。',
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 11.2,
+                  height: 1.5,
+                  color: Colors.white.withValues(alpha: 0.46),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.end,
+      children: [
+        if (hasCustom)
+          _SmallActionButton(
+            label: '恢复默认',
+            icon: Icons.restart_alt_rounded,
+            color: const Color(0xFFD8DEEA),
+            subtle: true,
+            onTap: _reset,
+          ),
+        _SmallActionButton(
+          label: '改名称',
+          icon: Icons.edit_rounded,
+          color: const Color(0xFFD8DEEA),
+          onTap: _editName,
+        ),
+        _SmallActionButton(
+          label: _pickingIcon ? '处理中' : '换图标',
+          icon: Icons.image_outlined,
+          color: const Color(0xFFD8DEEA),
+          onTap: _pickingIcon ? null : _pickIcon,
+        ),
+      ],
+    );
+    return _GlassPanel(
+      padding: const EdgeInsets.all(18),
+      radius: 22,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 620;
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                info,
+                const SizedBox(height: 12),
+                Align(alignment: Alignment.centerRight, child: actions),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: info),
+              const SizedBox(width: 12),
+              actions,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _AppNameDialog extends StatefulWidget {
+  const _AppNameDialog({required this.initialName, required this.defaultName});
+
+  final String initialName;
+  final String defaultName;
+
+  @override
+  State<_AppNameDialog> createState() => _AppNameDialogState();
+}
+
+class _AppNameDialogState extends State<_AppNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF1A2338), Color(0xFF0C1220)],
+            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.55),
+                blurRadius: 42,
+                offset: const Offset(0, 20),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(11),
+                      color: const Color(0xFF6DF2B8).withValues(alpha: 0.14),
+                    ),
+                    child: const Icon(
+                      Icons.badge_outlined,
+                      size: 19,
+                      color: Color(0xFF6DF2B8),
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  const Expanded(
+                    child: Text(
+                      '自定义软件名称',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    color: Colors.white70,
+                    tooltip: '取消',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                maxLength: 20,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+                decoration: InputDecoration(
+                  hintText: widget.defaultName,
+                  hintStyle: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.34),
+                  ),
+                  helperText: '最多 20 个字符；留空并保存可恢复默认名称',
+                  helperStyle: const TextStyle(
+                    fontSize: 10.5,
+                    color: Color(0x80FFFFFF),
+                  ),
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.07),
+                  counterStyle: const TextStyle(
+                    fontSize: 10.5,
+                    color: Color(0x80FFFFFF),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(13),
+                    borderSide: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(13),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF6DF2B8),
+                      width: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 42,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.16),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                        child: const Text(
+                          '取消',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 42,
+                      child: FilledButton(
+                        onPressed: _submit,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF6DF2B8),
+                          foregroundColor: const Color(0xFF0A1118),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                        child: const Text(
+                          '保存',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BackgroundSettingCard extends ConsumerStatefulWidget {
   const _BackgroundSettingCard();
 
@@ -3942,92 +4434,127 @@ class _BackgroundSettingCardState
     final ratioText = _isDesktop
         ? '16:9'
         : '${(MediaQuery.sizeOf(context).width / MediaQuery.sizeOf(context).height).toStringAsFixed(2)} : 1';
+    final preview = Container(
+      width: 82,
+      height: 52,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.24),
+          width: 1.2,
+        ),
+        color: const Color(0xFF0D1626),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: hasCustom
+          ? Image.memory(
+              customBg,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.high,
+            )
+          : const Icon(
+              Icons.wallpaper_rounded,
+              color: Color(0xFF8FA3C4),
+              size: 26,
+            ),
+    );
+    final info = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        preview,
+        const SizedBox(width: 15),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  const Text(
+                    '自定义界面背景',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  _MiniTag(
+                    text: _picking ? '处理中' : (hasCustom ? '已自定义' : '默认背景'),
+                    color: hasCustom
+                        ? const Color(0xFF6DF2B8)
+                        : const Color(0xFFB7C3D4),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _isDesktop
+                    ? '从本机相册选择图片，按 16:9 裁剪；应用于整个软件界面并保存在本机。'
+                    : '从相册选择图片，按当前手机屏幕比例 $ratioText 裁剪；应用于整个软件界面并保存在本机。',
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 11.2,
+                  height: 1.5,
+                  color: Colors.white.withValues(alpha: 0.46),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.end,
+      children: [
+        if (hasCustom)
+          _SmallActionButton(
+            label: '恢复默认',
+            icon: Icons.restart_alt_rounded,
+            color: const Color(0xFFD8DEEA),
+            subtle: true,
+            onTap: () => ref.read(customBackgroundProvider.notifier).reset(),
+          ),
+        _SmallActionButton(
+          label: '选择图片',
+          icon: Icons.photo_library_outlined,
+          color: const Color(0xFFD8DEEA),
+          onTap: _pickAndCropBackground,
+        ),
+      ],
+    );
     return _GlassPanel(
       padding: const EdgeInsets.all(18),
       radius: 22,
-      child: Row(
-        children: [
-          Container(
-            width: 82,
-            height: 52,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.24),
-                width: 1.2,
-              ),
-              color: const Color(0xFF0D1626),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: hasCustom
-                ? Image.memory(
-                    customBg,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.high,
-                  )
-                : const Icon(
-                    Icons.wallpaper_rounded,
-                    color: Color(0xFF8FA3C4),
-                    size: 26,
-                  ),
-          ),
-          const SizedBox(width: 15),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 手机/窄窗口下，选择图片后多出的「恢复默认」按钮会把说明文字
+          // 挤成极窄的一列；改为按钮换到说明下方，宽屏仍保持横向布局。
+          final compact = constraints.maxWidth < 620;
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    const Text(
-                      '自定义界面背景',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _MiniTag(
-                      text: _picking ? '处理中' : (hasCustom ? '已自定义' : '默认背景'),
-                      color: hasCustom
-                          ? const Color(0xFF6DF2B8)
-                          : const Color(0xFFB7C3D4),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _isDesktop
-                      ? '从本机相册选择图片，按 16:9 裁剪；应用于整个软件界面并保存在本机。'
-                      : '从相册选择图片，按当前手机屏幕比例 $ratioText 裁剪；应用于整个软件界面并保存在本机。',
-                  style: TextStyle(
-                    fontSize: 11.2,
-                    height: 1.5,
-                    color: Colors.white.withValues(alpha: 0.46),
-                  ),
-                ),
+                info,
+                const SizedBox(height: 12),
+                Align(alignment: Alignment.centerRight, child: actions),
               ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          if (hasCustom) ...[
-            _SmallActionButton(
-              label: '恢复默认',
-              icon: Icons.restart_alt_rounded,
-              color: const Color(0xFFD8DEEA),
-              subtle: true,
-              onTap: () => ref.read(customBackgroundProvider.notifier).reset(),
-            ),
-            const SizedBox(width: 8),
-          ],
-          _SmallActionButton(
-            label: '选择图片',
-            icon: Icons.photo_library_outlined,
-            color: const Color(0xFFD8DEEA),
-            onTap: _pickAndCropBackground,
-          ),
-        ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: info),
+              const SizedBox(width: 12),
+              actions,
+            ],
+          );
+        },
       ),
     );
   }
@@ -4039,12 +4566,20 @@ class _BackgroundCropDialog extends StatefulWidget {
     required this.aspectRatio,
     required this.outputWidth,
     required this.outputHeight,
+    this.title = '裁剪界面背景',
+    this.confirmLabel = '使用此背景',
+    this.headerIcon = Icons.wallpaper_rounded,
+    this.encodePng = false,
   });
 
   final Uint8List imageBytes;
   final double aspectRatio;
   final int outputWidth;
   final int outputHeight;
+  final String title;
+  final String confirmLabel;
+  final IconData headerIcon;
+  final bool encodePng;
 
   @override
   State<_BackgroundCropDialog> createState() => _BackgroundCropDialogState();
@@ -4184,7 +4719,7 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
     final output = await picture.toImage(outW, outH);
     final data = await output.toByteData(format: ui.ImageByteFormat.rawRgba);
     Uint8List? pngBytes;
-    if (data != null) {
+    if (!widget.encodePng && data != null) {
       try {
         final decoded = ui_image.Image.fromBytes(
           width: outW,
@@ -4345,10 +4880,10 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
                       borderRadius: BorderRadius.circular(11),
                       color: const Color(0xFF6DF2D2).withValues(alpha: 0.14),
                     ),
-                    child: const Icon(
-                      Icons.wallpaper_rounded,
+                    child: Icon(
+                      widget.headerIcon,
                       size: 19,
-                      color: Color(0xFF6DF2D2),
+                      color: const Color(0xFF6DF2D2),
                     ),
                   ),
                   const SizedBox(width: 11),
@@ -4356,9 +4891,9 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          '裁剪界面背景',
-                          style: TextStyle(
+                        Text(
+                          widget.title,
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
@@ -4437,7 +4972,7 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
                           ),
                         ),
                         child: Text(
-                          _exporting ? '处理中…' : '使用此背景',
+                          _exporting ? '处理中…' : widget.confirmLabel,
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),

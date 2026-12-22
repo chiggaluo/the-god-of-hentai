@@ -60,7 +60,8 @@ String _shortLang(String? code, {bool keepScript = false}) {
   if (raw.isEmpty || raw == 'auto') return '';
   if (raw.startsWith('zh')) {
     if (!keepScript) return 'zh';
-    final traditional = raw.contains('hant') ||
+    final traditional =
+        raw.contains('hant') ||
         raw.contains('tw') ||
         raw.contains('hk') ||
         raw.contains('mo') ||
@@ -75,7 +76,8 @@ String _googleLang(String? code) {
   final raw = (code ?? '').trim().toLowerCase();
   if (raw.isEmpty || raw == 'auto') return 'auto';
   if (raw.startsWith('zh')) {
-    final traditional = raw.contains('hant') ||
+    final traditional =
+        raw.contains('hant') ||
         raw.contains('tw') ||
         raw.contains('hk') ||
         raw.contains('mo') ||
@@ -144,16 +146,16 @@ List<String> splitForReadest(
 }
 
 Dio _newDio() => Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 8),
-        receiveTimeout: const Duration(seconds: 15),
-        sendTimeout: const Duration(seconds: 10),
-        followRedirects: true,
-        maxRedirects: 6,
-        validateStatus: (_) => true,
-        responseType: ResponseType.plain,
-      ),
-    );
+  BaseOptions(
+    connectTimeout: const Duration(seconds: 8),
+    receiveTimeout: const Duration(seconds: 15),
+    sendTimeout: const Duration(seconds: 10),
+    followRedirects: true,
+    maxRedirects: 6,
+    validateStatus: (_) => true,
+    responseType: ResponseType.plain,
+  ),
+);
 
 String _decodeBody(dynamic data) {
   if (data == null) return '';
@@ -183,9 +185,24 @@ class ReadestGoogleTranslator {
   /// 与 Readest 的 Google 免费接口并发上限一致。
   int get concurrency => 4;
 
-  Future<void> warmUp() async {}
+  /// 提前完成到 translate.googleapis.com 的 TCP/TLS 握手，
+  /// 避免第一轮批量翻译还要额外等待连接建立。
+  Future<void> warmUp() async {
+    try {
+      await _dio.headUri<dynamic>(
+        Uri.parse('https://translate.googleapis.com/'),
+        options: Options(
+          headers: {'User-Agent': _userAgent, 'Accept': '*/*'},
+          followRedirects: false,
+          receiveTimeout: const Duration(seconds: 5),
+          sendTimeout: const Duration(seconds: 5),
+        ),
+      );
+    } catch (_) {}
+  }
 
-  static const _endpoint = 'https://translate.googleapis.com/translate_a/single';
+  static const _endpoint =
+      'https://translate.googleapis.com/translate_a/single';
   static const _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -194,27 +211,27 @@ class ReadestGoogleTranslator {
     String text, {
     String? sourceLang,
     String targetLang = 'zh-CN',
+    CancelToken? cancelToken,
   }) async {
     if (text.trim().isEmpty) return text;
     final from = _googleLang(sourceLang);
     final to = _googleLang(targetLang);
-    final chunks = splitForReadest(
-      text,
-      maxChars: 1200,
-      maxSentenceChars: 800,
-    );
-    final out = <String>[];
-    for (final chunk in chunks) {
-      if (chunk.trim().isEmpty) {
-        out.add(chunk);
-      } else {
-        out.add(await _translateChunk(chunk, from, to));
-      }
-    }
+    final chunks = splitForReadest(text, maxChars: 1200, maxSentenceChars: 800);
+    final out = await Future.wait([
+      for (final chunk in chunks)
+        chunk.trim().isEmpty
+            ? Future.value(chunk)
+            : _translateChunk(chunk, from, to, cancelToken: cancelToken),
+    ]);
     return out.join();
   }
 
-  Future<String> _translateChunk(String chunk, String from, String to) {
+  Future<String> _translateChunk(
+    String chunk,
+    String from,
+    String to, {
+    CancelToken? cancelToken,
+  }) {
     return _gate.run(() async {
       final uri = Uri.parse(_endpoint).replace(
         queryParameters: {
@@ -227,19 +244,13 @@ class ReadestGoogleTranslator {
       );
       final response = await _dio.getUri<String>(
         uri,
-        options: Options(
-          headers: {
-            'User-Agent': _userAgent,
-            'Accept': '*/*',
-          },
-        ),
+        cancelToken: cancelToken,
+        options: Options(headers: {'User-Agent': _userAgent, 'Accept': '*/*'}),
       );
       final status = response.statusCode ?? 0;
       final body = _decodeBody(response.data);
       if (status != 200) {
-        throw ReadestTranslatorException(
-          'Readest Google 翻译失败：HTTP $status',
-        );
+        throw ReadestTranslatorException('Readest Google 翻译失败：HTTP $status');
       }
       final data = _tryJsonDecode(body);
       if (data is List && data.isNotEmpty && data[0] is List) {
@@ -348,9 +359,7 @@ class ReadestAzureTranslator {
     final ig = RegExp(r'IG\s*:\s*"([A-Fa-f0-9]+)"').firstMatch(html);
     final iid = RegExp(r'data-iid\s*=\s*"([^"]+)"').firstMatch(html);
     if (abuse == null || ig == null || iid == null) {
-      throw const ReadestTranslatorException(
-        'Readest Bing 认证失败：无法解析翻译页参数',
-      );
+      throw const ReadestTranslatorException('Readest Bing 认证失败：无法解析翻译页参数');
     }
     final ttlMs = int.tryParse(abuse.group(3) ?? '') ?? 3600000;
     final expiresAt = DateTime.now().add(
@@ -364,9 +373,7 @@ class ReadestAzureTranslator {
       expiresAt: expiresAt,
     );
     if (auth.key.isEmpty || auth.token.isEmpty) {
-      throw const ReadestTranslatorException(
-        'Readest Bing 认证失败：参数为空',
-      );
+      throw const ReadestTranslatorException('Readest Bing 认证失败：参数为空');
     }
     _cachedAuth = auth;
     return auth;
@@ -376,25 +383,20 @@ class ReadestAzureTranslator {
     String text, {
     String? sourceLang,
     String targetLang = 'zh-Hans',
+    CancelToken? cancelToken,
   }) async {
     if (text.trim().isEmpty) return text;
     final normalizedSource = _shortLang(sourceLang, keepScript: true);
     final from = normalizedSource.isEmpty ? 'auto-detect' : normalizedSource;
     final normalizedTarget = _shortLang(targetLang, keepScript: true);
     final to = normalizedTarget.isEmpty ? 'zh-Hans' : normalizedTarget;
-    final chunks = splitForReadest(
-      text,
-      maxChars: 1000,
-      maxSentenceChars: 700,
-    );
-    final out = <String>[];
-    for (final chunk in chunks) {
-      if (chunk.trim().isEmpty) {
-        out.add(chunk);
-      } else {
-        out.add(await _translateChunk(chunk, from, to));
-      }
-    }
+    final chunks = splitForReadest(text, maxChars: 1000, maxSentenceChars: 700);
+    final out = await Future.wait([
+      for (final chunk in chunks)
+        chunk.trim().isEmpty
+            ? Future.value(chunk)
+            : _translateChunk(chunk, from, to, cancelToken: cancelToken),
+    ]);
     return out.join();
   }
 
@@ -403,14 +405,13 @@ class ReadestAzureTranslator {
     String from,
     String to, {
     bool retryAuth = true,
+    CancelToken? cancelToken,
   }) async {
-    final auth = await _getAuth(forceRefresh: !retryAuth && _cachedAuth == null);
+    final auth = await _getAuth(
+      forceRefresh: !retryAuth && _cachedAuth == null,
+    );
     final query = Uri(
-      queryParameters: {
-        'isVertical': '1',
-        'IG': auth.ig,
-        'IID': auth.iid,
-      },
+      queryParameters: {'isVertical': '1', 'IG': auth.ig, 'IID': auth.iid},
     ).query;
     final body = Uri(
       queryParameters: {
@@ -425,6 +426,7 @@ class ReadestAzureTranslator {
       () => _dio.postUri<String>(
         Uri.parse('$_translateUrl?$query'),
         data: body,
+        cancelToken: cancelToken,
         options: Options(
           contentType: Headers.formUrlEncodedContentType,
           headers: {
@@ -446,7 +448,13 @@ class ReadestAzureTranslator {
       if (statusCode is num && statusCode != 200) {
         if (statusCode == 205 && retryAuth) {
           if (_cachedAuth?.token == auth.token) _cachedAuth = null;
-          return _translateChunk(chunk, from, to, retryAuth: false);
+          return _translateChunk(
+            chunk,
+            from,
+            to,
+            retryAuth: false,
+            cancelToken: cancelToken,
+          );
         }
         throw ReadestTranslatorException(
           'Readest Bing 翻译失败：statusCode $statusCode',
@@ -493,16 +501,13 @@ class ReadestYandexTranslator {
   /// 两个域名都需要各自完成 TLS 握手；提前发一条极短预热请求可以把后续
   /// 真正翻译的等待时间明显降下来。
   Future<void> warmUp() async {
-    try {
-      await _getSession();
-      await _translateChunk('hello', 'en', 'zh', retrySession: false);
-    } catch (_) {
-      // 预热失败不影响后续正式翻译，正式请求会自行重试/回退。
-    }
+    await _getSession();
+    await _translateChunk('hello', 'en', 'zh', retrySession: false);
   }
 
   static const _origin = 'https://translate.yandex.ru';
-  static const _sessionUrl = 'https://translate.yandex.ru/props/api/v1.0/sessions';
+  static const _sessionUrl =
+      'https://translate.yandex.ru/props/api/v1.0/sessions';
   static const _translateUrl =
       'https://translate.yandex.net/api/v1/tr.json/translate';
   static const _userAgent =
@@ -522,28 +527,26 @@ class ReadestYandexTranslator {
       (DateTime.now().millisecondsSinceEpoch * 1000).toString();
 
   String _baseParams() => Uri(
-        queryParameters: {
-          'srv': 'tr-text',
-          'yu': _genYandexUid(),
-          'yum': _genYandexMetrikaUid(),
-        },
-      ).query;
+    queryParameters: {
+      'srv': 'tr-text',
+      'yu': _genYandexUid(),
+      'yum': _genYandexMetrikaUid(),
+    },
+  ).query;
 
   Map<String, String> get _headers => {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent': _userAgent,
-        'Origin': _origin,
-        'Referer': '$_origin/',
-      };
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'User-Agent': _userAgent,
+    'Origin': _origin,
+    'Referer': '$_origin/',
+  };
 
   Future<String> _createSession() async {
     final response = await _gate.run(
       () => _dio.postUri<String>(
         Uri.parse('$_sessionUrl?${_baseParams()}'),
         data: '',
-        options: Options(
-          headers: _headers,
-        ),
+        options: Options(headers: _headers),
       ),
     );
     final status = response.statusCode ?? 0;
@@ -594,24 +597,19 @@ class ReadestYandexTranslator {
     String text, {
     String? sourceLang,
     String targetLang = 'zh',
+    CancelToken? cancelToken,
   }) async {
     if (text.trim().isEmpty) return text;
     final source = _shortLang(sourceLang);
     final target = _shortLang(targetLang);
     final to = target.isEmpty ? 'zh' : target;
-    final chunks = splitForReadest(
-      text,
-      maxChars: 600,
-      maxSentenceChars: 250,
-    );
-    final out = <String>[];
-    for (final chunk in chunks) {
-      if (chunk.trim().isEmpty) {
-        out.add(chunk);
-      } else {
-        out.add(await _translateChunk(chunk, source, to));
-      }
-    }
+    final chunks = splitForReadest(text, maxChars: 600, maxSentenceChars: 250);
+    final out = await Future.wait([
+      for (final chunk in chunks)
+        chunk.trim().isEmpty
+            ? Future.value(chunk)
+            : _translateChunk(chunk, source, to, cancelToken: cancelToken),
+    ]);
     return out.join();
   }
 
@@ -621,6 +619,7 @@ class ReadestYandexTranslator {
     String target, {
     bool retrySession = true,
     int rateLimitRetries = 2,
+    CancelToken? cancelToken,
   }) async {
     final sid = await _getSession();
     final params = <String, String>{
@@ -637,17 +636,13 @@ class ReadestYandexTranslator {
     };
     if (source.isNotEmpty) params['source_lang'] = source;
     final query = Uri(queryParameters: params).query;
-    final body = Uri(
-      queryParameters: {
-        'options': '0',
-        'text': chunk,
-      },
-    ).query;
+    final body = Uri(queryParameters: {'options': '0', 'text': chunk}).query;
 
     final response = await _gate.run(
       () => _dio.postUri<String>(
         Uri.parse('$_translateUrl?$query'),
         data: body,
+        cancelToken: cancelToken,
         options: Options(headers: _headers),
       ),
     );
@@ -668,6 +663,7 @@ class ReadestYandexTranslator {
         target,
         retrySession: retrySession,
         rateLimitRetries: rateLimitRetries - 1,
+        cancelToken: cancelToken,
       );
     }
     final code = data is Map && data['code'] is num
@@ -685,6 +681,7 @@ class ReadestYandexTranslator {
           target,
           retrySession: false,
           rateLimitRetries: rateLimitRetries,
+          cancelToken: cancelToken,
         );
       }
       final message = data is Map ? (data['message'] ?? data['error']) : null;

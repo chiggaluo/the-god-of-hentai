@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 import 'package:translator/translator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
@@ -192,11 +193,7 @@ class TranslationService {
       'readest_azure' => _microsoftTargetLang(config.targetLocale),
       _ => _googleTargetLang(config.targetLocale),
     };
-    return {
-      'provider': source,
-      'sourceLang': '',
-      'targetLang': targetLang,
-    };
+    return {'provider': source, 'sourceLang': '', 'targetLang': targetLang};
   }
 
   final _pending = <String, Future<String>>{};
@@ -209,7 +206,8 @@ class TranslationService {
   }
 
   String _settingsIdentity(SharedPreferences prefs, {String? sourceOverride}) {
-    final source = sourceOverride ??
+    final source =
+        sourceOverride ??
         prefs.getString('translation_source') ??
         _defaultSourceValue;
     final config = _getLanguageConfig(prefs, source);
@@ -229,18 +227,21 @@ class TranslationService {
   Future<String> translate(
     String text, {
     String? sourceLang,
+
     /// 指定翻译来源；例如简介翻译固定使用 Google，避免跟随用户全局设置切换。
     String? forceSource,
     bool Function(String)? validate,
     bool Function()? shouldCache,
     bool Function()? settingsUnchanged,
+
     /// EPUB 阅读器使用的快速路径：不做耗时串行回退；
     /// Azure/Yandex 慢时并行竞速最快的 Readest Google 免费接口。
     bool fastMode = false,
   }) async {
     if (text.trim().isEmpty) return text;
     final prefs = await SharedPreferences.getInstance();
-    final source = forceSource ??
+    final source =
+        forceSource ??
         prefs.getString('translation_source') ??
         _defaultSourceValue;
     final config = _getLanguageConfig(prefs, source);
@@ -250,6 +251,18 @@ class TranslationService {
       text,
     ]);
     final key = '${_cachePrefix}v2_${sha256.convert(utf8.encode(identity))}';
+    String acceptResult(String result) {
+      if (result.trim().isEmpty ||
+          result.trimLeft().startsWith('Error:') ||
+          (validate != null && !validate(result))) {
+        throw const FormatException('翻译服务返回的内容无效');
+      }
+      return result;
+    }
+
+    final inFlight = _pending[key];
+    if (inFlight != null) return acceptResult(await inFlight);
+
     final cached = await _getCachedTranslation(key);
     if (settingsUnchanged?.call() == false) {
       throw StateError('翻译设置已更改，请重试');
@@ -260,28 +273,131 @@ class TranslationService {
     // 每个调用方仍按自己的段落结构校验结果。
     final pending = _pending.putIfAbsent(
       key,
-      () => _request(
-        text,
-        sourceLang,
-        source,
-        config,
-        fastMode: fastMode,
-      ),
+      () => _request(text, sourceLang, source, config, fastMode: fastMode),
     );
     try {
-      final result = await pending;
-      if (result.trim().isEmpty ||
-          result.trimLeft().startsWith('Error:') ||
-          (validate != null && !validate(result))) {
-        throw const FormatException('翻译服务返回的内容无效');
-      }
-      // 专名、数字等可能本就不需要翻译，保留显示但不缓存为成功译文。
+      final result = acceptResult(await pending);
+      // 落盘缓存不阻塞译文回填：JS 端已有内存/本地缓存，先把译文显示出来。
       if (text.trim() != result.trim() && (shouldCache?.call() ?? true)) {
-        await _cacheTranslation(key, result);
+        unawaited(_cacheTranslation(key, result));
       }
       return result;
     } finally {
       if (identical(_pending[key], pending)) _pending.remove(key);
+    }
+  }
+
+  /// EPUB 阅读器批量翻译：把同一时间到达的短段落合并成少量长请求，
+  /// 显著减少 HTTP 往返次数。若合并后的换行分段数量与原文不一致，
+  /// 会安全回退为逐段翻译，避免译文错位。
+  Future<List<({String? text, Object? error})>> translateReaderBatch(
+    List<String> texts,
+  ) async {
+    if (texts.isEmpty) return const [];
+    final prefs = await SharedPreferences.getInstance();
+    final source = prefs.getString('translation_source') ?? _defaultSourceValue;
+    final limits = switch (source) {
+      'readest_yandex' => (maxChars: 500, maxItems: 6),
+      'readest_google' => (maxChars: 1000, maxItems: 6),
+      'readest_azure' => (maxChars: 900, maxItems: 6),
+      _ => null,
+    };
+    if (limits == null) {
+      final results = <({String? text, Object? error})>[];
+      for (var start = 0; start < texts.length; start += 8) {
+        final end = start + 8 > texts.length ? texts.length : start + 8;
+        results.addAll(
+          await Future.wait(
+            texts.sublist(start, end).map(_translateReaderItem),
+          ),
+        );
+      }
+      return results;
+    }
+    if (texts.length == 1) return [await _translateReaderItem(texts.first)];
+    final maxChars = limits.maxChars;
+    final maxItems = limits.maxItems;
+
+    final normalized = texts
+        .map((text) => text.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim())
+        .toList(growable: false);
+    final groups = <List<int>>[];
+    var current = <int>[];
+    var currentLength = 0;
+    for (var i = 0; i < texts.length; i++) {
+      final extra = normalized[i].length + (current.isEmpty ? 0 : 1);
+      if (current.isNotEmpty &&
+          (current.length >= maxItems || currentLength + extra > maxChars)) {
+        groups.add(current);
+        current = <int>[];
+        currentLength = 0;
+      }
+      current.add(i);
+      currentLength += normalized[i].length + (current.length == 1 ? 0 : 1);
+    }
+    if (current.isNotEmpty) groups.add(current);
+
+    final results = List<({String? text, Object? error})?>.filled(
+      texts.length,
+      null,
+    );
+    final groupResults = await Future.wait(
+      groups.map(
+        (indices) => _translateReaderGroup(indices, texts, normalized),
+      ),
+    );
+    for (var g = 0; g < groups.length; g++) {
+      final indices = groups[g];
+      final items = groupResults[g];
+      for (var i = 0; i < indices.length; i++) {
+        results[indices[i]] = items[i];
+      }
+    }
+    return results
+        .map((item) => item ?? (text: null, error: StateError('翻译结果缺失')))
+        .toList(growable: false);
+  }
+
+  Future<List<({String? text, Object? error})>> _translateReaderGroup(
+    List<int> indices,
+    List<String> texts,
+    List<String> normalized,
+  ) async {
+    if (indices.length == 1) {
+      return [await _translateReaderItem(texts[indices.first])];
+    }
+    final joined = indices.map((i) => normalized[i]).join('\n');
+    try {
+      final translated = await translate(
+        joined,
+        fastMode: true,
+        shouldCache: () => false,
+      );
+      final parts = translated
+          .replaceAll('\r\n', '\n')
+          .replaceAll('\r', '\n')
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList(growable: false);
+      if (parts.length == indices.length) {
+        return [for (final part in parts) (text: part, error: null)];
+      }
+    } catch (_) {
+      // 合并请求失败或分段不可靠时，逐段回退保证每段都能独立显示/报错。
+    }
+    return Future.wait(indices.map((i) => _translateReaderItem(texts[i])));
+  }
+
+  Future<({String? text, Object? error})> _translateReaderItem(
+    String text,
+  ) async {
+    if (text.trim().isEmpty) return (text: '', error: null);
+    try {
+      final result = await translate(text, fastMode: true);
+      return (text: result, error: null);
+    } catch (e) {
+      return (text: null, error: e);
     }
   }
 
@@ -351,6 +467,7 @@ class TranslationService {
     String source,
     _TranslationLanguageConfig config, {
     bool fastMode = false,
+    CancelToken? cancelToken,
   }) async {
     try {
       final result = await _translateSingle(
@@ -358,12 +475,16 @@ class TranslationService {
         sourceLang,
         source,
         config,
+        cancelToken: cancelToken,
       ).timeout(_timeoutForSource(source, fastMode: fastMode));
       if (result.trim().isEmpty) {
         throw const FormatException('翻译服务返回空结果');
       }
       return result;
     } on TimeoutException {
+      if (cancelToken != null && !cancelToken.isCancelled) {
+        cancelToken.cancel('translate_timeout');
+      }
       throw ReadestTranslatorException('${_sourceLabel(source)} 翻译超时');
     } catch (e) {
       _log.captureOutput('Translation source $source failed: $e');
@@ -393,6 +514,7 @@ class TranslationService {
       if (fallback != source && !chain.contains(fallback)) chain.add(fallback);
     }
     final completer = Completer<String>();
+    final cancelTokens = <CancelToken>[];
     var pending = 0;
     var nextIndex = 0;
     Object? lastError;
@@ -404,9 +526,16 @@ class TranslationService {
       hardTimer?.cancel();
     }
 
+    void cancelRemaining() {
+      for (final token in cancelTokens) {
+        if (!token.isCancelled) token.cancel('hedge_finished');
+      }
+    }
+
     void finishError() {
       if (completer.isCompleted || pending > 0) return;
       stopTimers();
+      cancelRemaining();
       completer.completeError(
         lastError ?? ReadestTranslatorException('翻译失败，请检查网络节点'),
       );
@@ -429,6 +558,8 @@ class TranslationService {
     attemptNext = () {
       if (completer.isCompleted || nextIndex >= chain.length) return;
       final src = chain[nextIndex++];
+      final cancelToken = CancelToken();
+      cancelTokens.add(cancelToken);
       pending++;
       _translateSingleTimed(
         text,
@@ -436,11 +567,15 @@ class TranslationService {
         src,
         config,
         fastMode: true,
+        cancelToken: cancelToken,
       ).then(
         (result) {
           pending--;
           if (completer.isCompleted) return;
           stopTimers();
+          // 胜出的引擎返回后，立即中止其它还在路上的对冲请求，
+          // 避免失败引擎继续占用并发闸门和免费接口配额。
+          cancelRemaining();
           completer.complete(result);
         },
         onError: (Object error) {
@@ -458,6 +593,7 @@ class TranslationService {
     hardTimer = Timer(const Duration(seconds: 48), () {
       if (completer.isCompleted) return;
       stopTimers();
+      cancelRemaining();
       completer.completeError(
         lastError ?? ReadestTranslatorException('翻译超时，请检查网络节点'),
       );
@@ -465,22 +601,56 @@ class TranslationService {
     return completer.future;
   }
 
+  String? _warmedSource;
+  DateTime? _warmedAt;
+  String? _warmUpInFlightSource;
+  Future<void>? _warmUpInFlight;
+
   /// 打开阅读器/切换翻译开关时预热当前源的认证（Bing）或会话（Yandex）。
-  Future<void> warmUp() async {
+  /// 同一翻译源短时间内只预热一次；切换引擎或失败后会重新预热。
+  Future<void> warmUp({bool force = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final source = prefs.getString('translation_source') ?? _defaultSourceValue;
+    if (source != 'readest_google' &&
+        source != 'readest_azure' &&
+        source != 'readest_yandex') {
+      return;
+    }
+    if (!force &&
+        _warmedSource == source &&
+        _warmedAt != null &&
+        DateTime.now().difference(_warmedAt!) < const Duration(minutes: 5)) {
+      return;
+    }
+    if (_warmUpInFlightSource == source && _warmUpInFlight != null) {
+      return _warmUpInFlight!;
+    }
+    final future = _doWarmUp(source);
+    _warmUpInFlightSource = source;
+    _warmUpInFlight = future;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final source =
-          prefs.getString('translation_source') ?? _defaultSourceValue;
-      switch (source) {
-        case 'readest_google':
-          await _readestGoogleTranslator.warmUp();
-        case 'readest_azure':
-          await _readestAzureTranslator.warmUp();
-        case 'readest_yandex':
-          await _readestYandexTranslator.warmUp();
-      }
+      await future;
+      _warmedSource = source;
+      _warmedAt = DateTime.now();
     } catch (e) {
+      _warmedSource = null;
       _log.captureOutput('Translation warmUp failed: $e');
+    } finally {
+      if (identical(_warmUpInFlight, future)) {
+        _warmUpInFlight = null;
+        _warmUpInFlightSource = null;
+      }
+    }
+  }
+
+  Future<void> _doWarmUp(String source) async {
+    switch (source) {
+      case 'readest_google':
+        await _readestGoogleTranslator.warmUp();
+      case 'readest_azure':
+        await _readestAzureTranslator.warmUp();
+      case 'readest_yandex':
+        await _readestYandexTranslator.warmUp();
     }
   }
 
@@ -488,8 +658,9 @@ class TranslationService {
     String text,
     String? sourceLang,
     String source,
-    _TranslationLanguageConfig config,
-  ) async {
+    _TranslationLanguageConfig config, {
+    CancelToken? cancelToken,
+  }) async {
     final targetLocale = config.targetLocale;
     switch (source) {
       case 'readest_google':
@@ -497,18 +668,21 @@ class TranslationService {
           text,
           sourceLang: sourceLang,
           targetLang: _googleTargetLang(targetLocale),
+          cancelToken: cancelToken,
         );
       case 'readest_azure':
         return _readestAzureTranslator.translate(
           text,
           sourceLang: sourceLang,
           targetLang: _microsoftTargetLang(targetLocale),
+          cancelToken: cancelToken,
         );
       case 'readest_yandex':
         return _readestYandexTranslator.translate(
           text,
           sourceLang: sourceLang,
           targetLang: _yandexTargetLang(targetLocale),
+          cancelToken: cancelToken,
         );
       case 'youdao':
         return _youdaoTranslator.translate(
@@ -549,8 +723,7 @@ class TranslationService {
 
     // 获取并发设置：对照 Readest 各免费接口的并发闸门
     final prefs = await SharedPreferences.getInstance();
-    final source =
-        prefs.getString('translation_source') ?? _defaultSourceValue;
+    final source = prefs.getString('translation_source') ?? _defaultSourceValue;
     int concurrency;
     switch (source) {
       case 'llm':
@@ -655,8 +828,7 @@ class TranslationService {
 
     // 获取并发设置
     final prefs = await SharedPreferences.getInstance();
-    final source =
-        prefs.getString('translation_source') ?? _defaultSourceValue;
+    final source = prefs.getString('translation_source') ?? _defaultSourceValue;
     int concurrency = 1;
     if (source == 'llm') {
       concurrency = LLMSettings.normalizeConcurrency(

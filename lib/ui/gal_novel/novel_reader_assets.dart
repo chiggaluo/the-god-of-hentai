@@ -7,6 +7,9 @@ const String kNovelReaderCss = r'''
   --reader-line-height: 1.85;
   --translation-color: #2B6CB0;
   --translation-font: inherit;
+  --reader-safe-top: 0px;
+  --reader-safe-left: 0px;
+  --reader-safe-right: 0px;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -22,7 +25,10 @@ html, body {
   word-break: break-word;
 }
 body {
-  padding: 16px 20px 150px;
+  padding: calc(16px + var(--reader-safe-top, 0px))
+    calc(20px + var(--reader-safe-right, 0px))
+    150px
+    calc(20px + var(--reader-safe-left, 0px));
   min-height: 100vh;
 }
 #epub-root {
@@ -96,9 +102,9 @@ body {
 /* 上一张图片固定在屏幕上方 1/4 区域 */
 #sticky-prev {
   position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
+  left: var(--reader-safe-left, 0px);
+  right: var(--reader-safe-right, 0px);
+  top: var(--reader-safe-top, 0px);
   height: 25vh;
   z-index: 60;
   display: flex;
@@ -356,14 +362,20 @@ const String kNovelReaderJs = r'''
   var translationEnabled = false;
   var translationGeneration = 0;
   var translationInFlight = 0;
-  var translationMaxConcurrent = 8;
+  var translationMaxConcurrent = 18;
+  var translationPrefetchMaxConcurrent = 12;
+  var translationPrefetchPages = 2;
+  var translationPumpTimer = null;
   var translationSeq = 0;
   var translationBlocks = [];
   var translationPending = {};
   var translationFailed = {};
   var translationVisibleEls = {};
+  var translationPlaceholders = {};
   var translationObserver = null;
   var translationScanTimer = null;
+  var translationScanTimerAt = 0;
+  var translationLastScanAt = 0;
   var translationResizeTimer = null;
   var translationProvider = 'readest_google';
   var translationSourceLang = '';
@@ -412,10 +424,13 @@ const String kNovelReaderJs = r'''
   }
 
   function textWithoutAudio(el) {
-    if (!el.querySelector('.epub-audio-card')) return (el.textContent || '').trim();
+    if (!el.querySelector('.epub-audio-card, .epub-translation')) {
+      return (el.textContent || '').trim();
+    }
     var clone = el.cloneNode(true);
-    clone.querySelectorAll('.epub-audio-card').forEach(function (card) { card.remove(); });
-    clone.querySelectorAll('.epub-translation').forEach(function (t) { t.remove(); });
+    clone.querySelectorAll('.epub-audio-card, .epub-translation').forEach(function (card) {
+      card.remove();
+    });
     return (clone.textContent || '').trim();
   }
 
@@ -889,6 +904,81 @@ const String kNovelReaderJs = r'''
     if (holder && holder.parentNode) holder.parentNode.removeChild(holder);
   }
 
+  function removeTranslationPlaceholder(pid) {
+    if (!pid) return;
+    var entry = translationPlaceholders[pid];
+    if (!entry) return;
+    delete translationPlaceholders[pid];
+    if (entry.holder && entry.holder.parentNode) {
+      entry.holder.parentNode.removeChild(entry.holder);
+    }
+  }
+
+  function clearPlaceholderForEl(el) {
+    if (!el) return;
+    removeTranslationPlaceholder(el.getAttribute('data-epub-pid') || '');
+  }
+
+  function clearTranslationPlaceholders() {
+    Object.keys(translationPlaceholders).forEach(function (pid) {
+      removeTranslationPlaceholder(pid);
+    });
+    translationPlaceholders = {};
+  }
+
+  function adoptTranslationPlaceholder(el) {
+    if (!el) return null;
+    var pid = el.getAttribute('data-epub-pid') || '';
+    if (!pid) return null;
+    var entry = translationPlaceholders[pid];
+    if (!entry || entry.el !== el) return null;
+    delete translationPlaceholders[pid];
+    var holder = entry.holder;
+    if (holder) {
+      holder.removeAttribute('data-translation-placeholder');
+      holder.classList.remove('is-error');
+      holder.removeAttribute('role');
+      holder.onclick = null;
+    }
+    return holder;
+  }
+
+  function ensureTranslationPlaceholder(el) {
+    if (!el || !el.isConnected || !el.parentNode) return;
+    if (el.getAttribute('data-translation-done') === '1' ||
+        el.getAttribute('data-translating') === '1' ||
+        el.getAttribute('data-translation-skip') === '1' ||
+        el.getAttribute('data-translation-error') === '1') {
+      clearPlaceholderForEl(el);
+      return;
+    }
+    var pid = el.getAttribute('data-epub-pid') || '';
+    if (!pid) return;
+    var entry = translationPlaceholders[pid];
+    if (entry && entry.el === el && entry.holder && entry.holder.parentNode) {
+      return;
+    }
+    removeTranslationPlaceholder(pid);
+    var holder = createTranslationHolder(el, '翻译中…', false);
+    holder.setAttribute('data-translation-placeholder', '1');
+    translationPlaceholders[pid] = { el: el, holder: holder };
+  }
+
+  function pruneTranslationPlaceholders() {
+    Object.keys(translationPlaceholders).forEach(function (pid) {
+      var entry = translationPlaceholders[pid];
+      if (!entry || !entry.el || !entry.el.isConnected ||
+          !entry.holder || !entry.holder.parentNode ||
+          !isBlockInViewport(entry.el) ||
+          entry.el.getAttribute('data-translating') === '1' ||
+          entry.el.getAttribute('data-translation-done') === '1' ||
+          entry.el.getAttribute('data-translation-skip') === '1' ||
+          entry.el.getAttribute('data-translation-error') === '1') {
+        removeTranslationPlaceholder(pid);
+      }
+    });
+  }
+
   function createTranslationHolder(el, text, isError) {
     var holder = document.createElement('div');
     holder.className = 'epub-translation' + (isError ? ' is-error' : '');
@@ -901,7 +991,8 @@ const String kNovelReaderJs = r'''
 
   function attachRequestHolder(req, text, isError) {
     if (!req || !req.el) return null;
-    if (!req.holder) {
+    if (!req.holder || !req.holder.parentNode) {
+      if (req.holder) removeTranslationHolder(req.holder);
       req.holder = createTranslationHolder(req.el, text, isError);
     } else {
       req.holder.textContent = text;
@@ -960,12 +1051,13 @@ const String kNovelReaderJs = r'''
   function retryTranslatedBlock(el) {
     if (!el || !translationEnabled) return;
     clearBlockError(el);
+    clearPlaceholderForEl(el);
     el.removeAttribute('data-translation-skip');
     el.removeAttribute('data-translation-done');
     el.removeAttribute('data-translation-error');
     var pid = el.getAttribute('data-epub-pid') || '';
     if (pid) translationVisibleEls[pid] = el;
-    maybeStartBlockTranslation(el, translationGeneration);
+    maybeStartBlockTranslation(el, translationGeneration, 0);
     pumpTranslationQueue();
     updateVisibleTranslationUi();
     updateProgress();
@@ -1148,9 +1240,24 @@ const String kNovelReaderJs = r'''
     });
     translationPending = {};
     translationDirectQueue = [];
+    if (translationPumpTimer) {
+      clearTimeout(translationPumpTimer);
+      translationPumpTimer = null;
+    }
+  }
+
+  function scheduleTranslationPump() {
+    if (!translationEnabled || translationPumpTimer) return;
+    translationPumpTimer = setTimeout(function () {
+      translationPumpTimer = null;
+      if (!translationEnabled) return;
+      pumpTranslationQueue();
+      updateProgress();
+    }, 0);
   }
 
   function clearTranslationDom() {
+    clearTranslationPlaceholders();
     document.querySelectorAll('.epub-translation').forEach(function (el) {
       if (el.parentNode) el.parentNode.removeChild(el);
     });
@@ -1160,11 +1267,14 @@ const String kNovelReaderJs = r'''
       el.removeAttribute('data-translation-skip');
       el.removeAttribute('data-translation-error');
     });
+    translationPlaceholders = {};
   }
 
-  function startBlockTranslation(el, raw, generation) {
+  function startBlockTranslation(el, raw, generation, priority) {
     if (el.getAttribute('data-translation-done') === '1') return;
     if (el.getAttribute('data-translating') === '1') return;
+    if (el.getAttribute('data-translation-skip') === '1') return;
+    if (el.getAttribute('data-translation-error') === '1') return;
     translationInFlight++;
     translationSeq++;
     var id = 'tr_' + translationSeq + '_' + generation;
@@ -1173,14 +1283,20 @@ const String kNovelReaderJs = r'''
       id: id,
       el: el,
       generation: generation,
-      holder: null,
+      holder: adoptTranslationPlaceholder(el),
+      priority: priority || 0,
       timer: null,
       finished: false,
       controller: null,
       text: raw
     };
     translationPending[id] = req;
-    if (isBlockInViewport(el)) {
+    if (req.holder) {
+      req.holder.textContent = '翻译中…';
+      req.holder.classList.remove('is-error');
+      req.holder.removeAttribute('role');
+      req.holder.onclick = null;
+    } else if (isBlockInViewport(el)) {
       attachRequestHolder(req, '翻译中…', false);
     }
     req.timer = setTimeout(function () {
@@ -1230,8 +1346,9 @@ const String kNovelReaderJs = r'''
         showBlockError(el, msg);
       }
     }
-    pumpTranslationQueue();
-    updateProgress();
+    // 合并同一批返回结果的队列调度与 sticky/进度测量，避免每段译文
+    // 单独触发一次全量 DOM 测量。
+    scheduleTranslationPump();
   }
 
   window.readerReceiveTranslation = function (payload) {
@@ -1246,31 +1363,53 @@ const String kNovelReaderJs = r'''
     );
   };
 
-  function maybeStartBlockTranslation(el, generation) {
-    if (!el || !el.isConnected) return;
-    if (!translationEnabled || generation !== translationGeneration) return;
-    if (el.getAttribute('data-translation-done') === '1') return;
-    if (el.getAttribute('data-translating') === '1') return;
-    if (el.getAttribute('data-translation-skip') === '1') return;
-    if (el.getAttribute('data-translation-error') === '1') return;
+  window.readerReceiveTranslations = function (payloads) {
+    if (!Array.isArray(payloads)) return;
+    for (var i = 0; i < payloads.length; i++) {
+      window.readerReceiveTranslation(payloads[i]);
+    }
+  };
+
+  function inspectBlockTranslation(el, allowCache) {
+    if (!el || !el.isConnected) return { state: 'handled' };
+    if (el.getAttribute('data-translation-done') === '1' ||
+        el.getAttribute('data-translating') === '1' ||
+        el.getAttribute('data-translation-skip') === '1' ||
+        el.getAttribute('data-translation-error') === '1') {
+      clearPlaceholderForEl(el);
+      return { state: 'handled' };
+    }
     var raw = textWithoutAudio(el);
     if (raw.length < 2 || raw.length > 3000) {
       el.setAttribute('data-translation-skip', '1');
-      return;
+      clearPlaceholderForEl(el);
+      return { state: 'handled' };
     }
     if (!shouldTranslate(raw)) {
       el.setAttribute('data-translation-skip', '1');
-      return;
+      clearPlaceholderForEl(el);
+      return { state: 'handled' };
     }
     var cached = getCachedTranslation(raw);
     if (cached) {
+      if (!allowCache) return { state: 'cached' };
       clearBlockError(el);
       el.removeAttribute('data-translating');
-      attachRequestHolder({ el: el, holder: null }, cached, false);
+      var holder = adoptTranslationPlaceholder(el);
+      attachRequestHolder({ el: el, holder: holder }, cached, false);
       el.setAttribute('data-translation-done', '1');
-      return;
+      return { state: 'handled' };
     }
-    startBlockTranslation(el, raw, generation);
+    return { state: 'ready', raw: raw };
+  }
+
+  function maybeStartBlockTranslation(el, generation, priority) {
+    if (!el || !el.isConnected) return;
+    if (!translationEnabled || generation !== translationGeneration) return;
+    var info = inspectBlockTranslation(el, true);
+    if (info.state === 'ready') {
+      startBlockTranslation(el, info.raw, generation, priority || 0);
+    }
   }
 
   function updateTranslationContextWindow() {
@@ -1281,29 +1420,50 @@ const String kNovelReaderJs = r'''
       return;
     }
     var vh = window.innerHeight || document.documentElement.clientHeight || 800;
-    var first = -1;
-    var last = -1;
+    var prefetchBottom = vh * (1 + translationPrefetchPages);
+    var firstVisible = -1;
+    var lastVisible = -1;
+    var firstAhead = -1;
+    var lastPrefetch = -1;
     for (var i = 0; i < blocks.length; i++) {
       var el = blocks[i];
       if (!el || !el.isConnected) continue;
       var rect = el.getBoundingClientRect();
       if (rect.width <= 0 && rect.height <= 0) continue;
       if (rect.bottom > 0 && rect.top < vh) {
-        if (first < 0) first = i;
-        last = i;
-      } else if (first >= 0 && rect.top >= vh) {
+        if (firstVisible < 0) firstVisible = i;
+        lastVisible = i;
+      }
+      if (rect.bottom > 0 && rect.top < prefetchBottom) {
+        if (firstAhead < 0) firstAhead = i;
+        lastPrefetch = i;
+      } else if (firstAhead >= 0 && rect.top >= prefetchBottom) {
         break;
       }
     }
-    if (first < 0) {
-      translationContextStart = -1;
-      translationContextEnd = -1;
+    if (firstVisible < 0) {
+      // 当前屏幕暂时没有文字（如整页插图）时，仍预取即将进入屏幕的下一页。
+      if (firstAhead >= 0) {
+        translationContextStart = firstAhead;
+        translationContextEnd = Math.min(blocks.length - 1, lastPrefetch + 2);
+      } else {
+        translationContextStart = -1;
+        translationContextEnd = -1;
+      }
       return;
     }
-    // 对照 Readest 的上下文窗口：当前页前 2 段到当前页后 6 段，
-    // 点击翻译时当前页和下一页会同时排队并逐段回填。
-    translationContextStart = Math.max(0, first - 2);
-    translationContextEnd = Math.min(blocks.length - 1, last + 6);
+    // 当前页前 2 段作为回看缓冲，向后覆盖约 2 个完整视口的预翻译。
+    translationContextStart = Math.max(0, firstVisible - 2);
+    translationContextEnd = Math.min(blocks.length - 1, lastPrefetch + 2);
+  }
+
+  function countPrefetchInFlight() {
+    var count = 0;
+    Object.keys(translationPending).forEach(function (id) {
+      var req = translationPending[id];
+      if (req && req.priority >= 1) count++;
+    });
+    return count;
   }
 
   function pumpTranslationQueue() {
@@ -1331,9 +1491,12 @@ const String kNovelReaderJs = r'''
     Object.keys(candidateMap).forEach(function (key) {
       var el = candidateMap[key];
       var rect = el.getBoundingClientRect();
+      if (rect.width <= 0 && rect.height <= 0) return;
       var priority = 0;
       if (!(rect.bottom > 0 && rect.top < vh)) {
-        priority = rect.top >= vh && rect.top < vh * 2.1 ? 1 : 2;
+        if (rect.top >= vh && rect.top < vh * 2) priority = 1;
+        else if (rect.top >= vh * 2 && rect.top < vh * (1 + translationPrefetchPages)) priority = 2;
+        else priority = 3;
       }
       entries.push({ key: key, el: el, priority: priority });
     });
@@ -1341,19 +1504,49 @@ const String kNovelReaderJs = r'''
       if (a.priority !== b.priority) return a.priority - b.priority;
       return Number(a.key) - Number(b.key);
     });
+    var prefetchInFlight = countPrefetchInFlight();
     for (var j = 0; j < entries.length; j++) {
-      if (translationInFlight >= translationMaxConcurrent) break;
-      maybeStartBlockTranslation(entries[j].el, translationGeneration);
+      var entry = entries[j];
+      var priority = entry.priority;
+      if (priority === 0) {
+        // 当前视口优先：即使并发已满，也立刻检查缓存并显示占位提示，
+        // 避免快速翻页后页面空白、既没有译文也没有“翻译中…”。
+        var visibleInfo = inspectBlockTranslation(entry.el, true);
+        if (visibleInfo.state === 'ready') {
+          if (translationInFlight < translationMaxConcurrent) {
+            startBlockTranslation(entry.el, visibleInfo.raw, translationGeneration, 0);
+          } else {
+            ensureTranslationPlaceholder(entry.el);
+          }
+        }
+        continue;
+      }
+      if (priority > translationPrefetchPages) continue;
+      if (translationInFlight >= translationMaxConcurrent) continue;
+      if (prefetchInFlight >= translationPrefetchMaxConcurrent) continue;
+      var info = inspectBlockTranslation(entry.el, false);
+      if (info.state === 'ready') {
+        startBlockTranslation(entry.el, info.raw, translationGeneration, priority);
+        prefetchInFlight++;
+      }
     }
   }
 
   function updateVisibleTranslationUi() {
     if (!translationEnabled) return;
+    pruneTranslationPlaceholders();
     Object.keys(translationPending).forEach(function (id) {
       var req = translationPending[id];
-      if (!req || req.holder || !req.el || !req.el.isConnected) return;
-      if (isBlockInViewport(req.el)) {
-        attachRequestHolder(req, '翻译中…', false);
+      if (!req || !req.el || !req.el.isConnected) return;
+      if (!req.holder) {
+        if (isBlockInViewport(req.el)) {
+          attachRequestHolder(req, '翻译中…', false);
+        }
+      } else if (isBlockInViewport(req.el)) {
+        req.holder.textContent = '翻译中…';
+        req.holder.classList.remove('is-error');
+        req.holder.removeAttribute('role');
+        req.holder.onclick = null;
       }
     });
     Object.keys(translationFailed).forEach(function (pid) {
@@ -1382,7 +1575,7 @@ const String kNovelReaderJs = r'''
     if (!translationEnabled || typeof IntersectionObserver === 'undefined') return;
     var vh = window.innerHeight || document.documentElement.clientHeight || 800;
     var top = Math.max(80, Math.round(vh * 0.75));
-    var bottom = Math.max(120, Math.round(vh * 1.25));
+    var bottom = Math.max(160, Math.round(vh * (1 + translationPrefetchPages)));
     translationObserver = new IntersectionObserver(function (entries) {
       if (!translationEnabled) return;
       for (var i = 0; i < entries.length; i++) {
@@ -1396,8 +1589,7 @@ const String kNovelReaderJs = r'''
           delete translationVisibleEls[pid];
         }
       }
-      pumpTranslationQueue();
-      updateVisibleTranslationUi();
+      scheduleVisibleTranslations(0);
     }, {
       root: null,
       rootMargin: top + 'px 0px ' + bottom + 'px 0px',
@@ -1411,9 +1603,9 @@ const String kNovelReaderJs = r'''
   function pumpVisibleTranslations() {
     if (!translationEnabled) return;
     var vh = window.innerHeight || document.documentElement.clientHeight || 800;
-    // 无 IntersectionObserver 时的退路：扫描当前屏幕及上下临近区域。
-    var topLimit = -vh * 0.75;
-    var bottomLimit = vh * 1.25;
+    // 无 IntersectionObserver 时的退路：扫描当前屏幕及后两个视口。
+    var topLimit = -vh * 0.25;
+    var bottomLimit = vh * (1 + translationPrefetchPages);
     for (var i = 0; i < translationBlocks.length; i++) {
       if (translationInFlight >= translationMaxConcurrent) break;
       var el = translationBlocks[i];
@@ -1423,20 +1615,36 @@ const String kNovelReaderJs = r'''
       if (el.getAttribute('data-translation-skip') === '1') continue;
       if (el.getAttribute('data-translation-error') === '1') continue;
       if (!isTranslationCandidateVisible(el, topLimit, bottomLimit)) continue;
-      maybeStartBlockTranslation(el, translationGeneration);
+      maybeStartBlockTranslation(el, translationGeneration, 1);
     }
   }
 
   function scheduleVisibleTranslations(delay) {
     if (!translationEnabled) return;
-    if (translationScanTimer) return;
+    var wait = typeof delay === 'number' ? delay : 0;
+    var now = Date.now();
+    if (translationScanTimer) {
+      // 已有较近的扫描在等待时不重置；旧的长时间延迟（如设置变更）可被立即扫描提前。
+      if (wait > 0) return;
+      if (translationScanTimerAt > 0 && translationScanTimerAt - now <= 40) return;
+      clearTimeout(translationScanTimer);
+      translationScanTimer = null;
+    }
+    if (wait <= 0) {
+      var since = now - translationLastScanAt;
+      if (since >= 0 && since < 32) wait = 32 - since;
+    }
+    translationScanTimerAt = now + wait;
     translationScanTimer = setTimeout(function () {
       translationScanTimer = null;
+      translationScanTimerAt = 0;
+      translationLastScanAt = Date.now();
       if (!translationEnabled) return;
       updateTranslationContextWindow();
       pumpTranslationQueue();
+      if (!translationObserver) pumpVisibleTranslations();
       updateVisibleTranslationUi();
-    }, typeof delay === 'number' ? delay : 80);
+    }, wait);
   }
 
   window.readerSetTranslationConfig = function (cfg) {
@@ -1489,6 +1697,7 @@ const String kNovelReaderJs = r'''
       clearTimeout(translationScanTimer);
       translationScanTimer = null;
     }
+    translationScanTimerAt = 0;
     teardownTranslationObserver();
     clearTranslationDom();
     if (next) {
@@ -1510,10 +1719,13 @@ const String kNovelReaderJs = r'''
     if (s.lineHeight) root.style.setProperty('--reader-line-height', String(s.lineHeight));
     if (s.translationColor) root.style.setProperty('--translation-color', s.translationColor);
     if (s.translationFont) root.style.setProperty('--translation-font', s.translationFont);
+    if (typeof s.safeTop === 'number') root.style.setProperty('--reader-safe-top', s.safeTop + 'px');
+    if (typeof s.safeLeft === 'number') root.style.setProperty('--reader-safe-left', s.safeLeft + 'px');
+    if (typeof s.safeRight === 'number') root.style.setProperty('--reader-safe-right', s.safeRight + 'px');
     requestAnimationFrame(function () {
       markStickyDirty();
       updateProgress();
-      if (translationEnabled) scheduleVisibleTranslations(60);
+      if (translationEnabled) scheduleVisibleTranslations(0);
     });
   };
 
@@ -1829,6 +2041,8 @@ const String kNovelReaderJs = r'''
     var groups = stickyGroups || [];
     if (groups.length === 0) { hideSticky(); return; }
     var vh = window.innerHeight || document.documentElement.clientHeight;
+    var safeTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--reader-safe-top'));
+    if (!isFinite(safeTop) || safeTop < 0) safeTop = 0;
     var entries = [];
     for (var i = 0; i < groups.length; i++) {
       var u = groupLiveRect(groups[i]);
@@ -1837,14 +2051,14 @@ const String kNovelReaderJs = r'''
     if (entries.length === 0) { hideSticky(); return; }
     var passed = null;
     for (var j = 0; j < entries.length; j++) {
-      if (entries[j].rect.top <= 0) passed = entries[j];
+      if (entries[j].rect.top <= safeTop) passed = entries[j];
     }
     if (!passed) { hideSticky(); return; }
     var idx = entries.indexOf(passed);
     var next = idx >= 0 && idx + 1 < entries.length ? entries[idx + 1] : null;
     if (next) {
       // 下一组图片只要开始进入屏幕，上一组悬浮图就划走
-      if (next.rect.top < vh - 6 && next.rect.bottom > 0) {
+      if (next.rect.top < vh - 6 && next.rect.bottom > safeTop) {
         hideSticky();
         return;
       }
@@ -1900,7 +2114,7 @@ const String kNovelReaderJs = r'''
 
   window.addEventListener('scroll', updateProgress, { passive: true });
   window.addEventListener('scroll', function () {
-    if (translationEnabled) scheduleVisibleTranslations(120);
+    if (translationEnabled) scheduleVisibleTranslations(0);
   }, { passive: true });
   window.addEventListener('resize', function () {
     markStickyDirty();
@@ -1913,7 +2127,7 @@ const String kNovelReaderJs = r'''
       translationResizeTimer = null;
       if (translationEnabled && translationObserver) ensureTranslationObserver();
     }, 160);
-    scheduleVisibleTranslations(120);
+    scheduleVisibleTranslations(60);
   });
   window.addEventListener('load', function () {
     markStickyDirty();

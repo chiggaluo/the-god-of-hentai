@@ -42,11 +42,22 @@ void main() {
 <manifest>
 <item id="cover-img" href="Images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>
 <item id="pic" href="Images/pic.png" media-type="image/png"/>
+<item id="css" href="Styles/book.css" media-type="text/css"/>
 <item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
 <item id="c2" href="Text/ch2.xhtml" media-type="application/xhtml+xml"/>
 </manifest>
 <spine><itemref idref="c1"/><itemref idref="c2"/></spine>
 </package>''');
+    add('OEBPS/Styles/book.css', '''@import url("fonts.css");
+body { font-family: "JPEmb", serif; font-size: 12pt; line-height: 1.4; }
+p.jp-note { font-family: "JPEmb"; font-size: 1.1em; }
+div.bg { background-image: url("../Images/scene-bg.png"); }
+''');
+    add(
+      'OEBPS/Styles/fonts.css',
+      '@font-face { font-family: "JPEmb"; src: url("/OEBPS/Fonts/jp.otf") format("opentype"); }',
+    );
+    add('OEBPS/Fonts/jp.otf', 'fake-font-bytes');
     add('OEBPS/Images/cover.jpg', 'fake-cover-bytes');
     add('OEBPS/Images/pic.png', 'fake-pic-bytes');
     add('OEBPS/Images/char.png', 'fake-char-bytes');
@@ -55,9 +66,11 @@ void main() {
     add('OEBPS/audio/bgm.mp3', 'fake-mp3-bytes');
     add(
       'OEBPS/Text/ch1.xhtml',
-      '''<html xmlns="http://www.w3.org/1999/xhtml"><head><title>第一章</title></head><body>
+      '''<html xmlns="http://www.w3.org/1999/xhtml"><head><title>第一章</title>
+<style>.chapter-font { font-family: "JPEmb"; font-size: 14px; line-height: 1.2; }</style>
+</head><body>
 <h1>第一章</h1>
-<p>Hello world, this is an English line.</p>
+<p class="chapter-font">Hello world, this is an English line.</p>
 <p>这是中文翻译行。</p>
 <img src="../Images/pic.png" alt="pic"/>
 <svg xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="../Images/char.png" width="120" height="240"/></svg>
@@ -129,7 +142,26 @@ void main() {
     expect(html, isNot(contains('audioToggle')));
     expect(html, contains('new Audio'));
     expect(html, contains('readerSetAudioSpeed'));
+    // EPUB 原书 @font-face / 字体族需要进入 index.html，且字体路径改写到缓存根目录。
+    final cssStart = html.indexOf('<style id="epub-book-css">');
+    final cssEnd = html.indexOf('</style>', cssStart);
+    expect(cssStart, greaterThanOrEqualTo(0));
+    final bookCss = html.substring(cssStart, cssEnd);
+    expect(bookCss, contains('@font-face'));
+    expect(bookCss, contains('OEBPS/Fonts/jp.otf'));
+    expect(bookCss, contains('font-family: "JPEmb", serif'));
+    expect(bookCss, contains('.chapter-font'));
+    // 原书绝对字号和固定行高被剔除，交给阅读器字号/行距设置控制。
+    expect(bookCss, isNot(contains('font-size: 12pt')));
+    expect(bookCss, isNot(contains('line-height: 1.4')));
+    expect(bookCss, isNot(contains('font-size: 14px')));
+    expect(bookCss, contains('font-size: 1.1em'));
+    expect(html, contains('reader-override-css'));
+    expect(html, contains('--reader-line-height'));
     expect(html, contains('pumpVisibleTranslations'));
+    expect(html, contains('var translationPrefetchPages = 2;'));
+    expect(html, contains('function ensureTranslationPlaceholder'));
+    expect(html, contains('data-translation-placeholder'));
     expect(html, contains('--translation-color'));
     expect(html, contains('--translation-font'));
     expect(html, isNot(contains('../audio/voice.ogg')));
@@ -155,5 +187,185 @@ void main() {
     expect(cache.parent.existsSync(), isFalse);
     expect(cover.existsSync(), isFalse);
     expect(other.existsSync(), isTrue);
+  });
+
+  test('prepareBook reuses cached index.html instead of re-extracting', () async {
+    final tmp = Directory.systemTemp.createTempSync('novel_cache_test_');
+    PathProviderPlatform.instance = _FakePathProvider(tmp.path);
+    final archive = Archive();
+    void add(String name, String text) {
+      final bytes = utf8.encode(text);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+      'META-INF/container.xml',
+      '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    );
+    add(
+      'OEBPS/content.opf',
+      '''<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>缓存书</dc:title><dc:creator>作者乙</dc:creator></metadata>
+<manifest><item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/></spine></package>''',
+    );
+    add('OEBPS/Text/ch1.xhtml', '<html><body><p>Cache me.</p></body></html>');
+    final epubFile = File(p.join(tmp.path, 'cache.epub'));
+    await epubFile.writeAsBytes(ZipEncoder().encode(archive)!);
+
+    final first = await EpubService.prepareBook(
+      bookId: 'book_cache',
+      epubPath: epubFile.path,
+    );
+    final indexFile = File(first.htmlPath);
+    final marker = File(p.join(indexFile.parent.path, '.prepared.json'));
+    expect(marker.existsSync(), isTrue);
+    expect(indexFile.readAsStringSync(), contains('Cache me.'));
+
+    // 若第二次调用重新解包，会把 index.html 覆盖掉。
+    indexFile.writeAsStringSync('<!-- sentinel -->');
+    final stamp = indexFile.statSync().modified;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final second = await EpubService.prepareBook(
+      bookId: 'book_cache',
+      epubPath: epubFile.path,
+    );
+    expect(second.htmlPath, first.htmlPath);
+    expect(second.title, '缓存书');
+    expect(second.author, '作者乙');
+    expect(indexFile.readAsStringSync(), '<!-- sentinel -->');
+    expect(indexFile.statSync().modified, stamp);
+  });
+
+  test('prepareBook rebuilds stale schema-2 cache to inject book fonts', () async {
+    final tmp = Directory.systemTemp.createTempSync('novel_legacy_test_');
+    PathProviderPlatform.instance = _FakePathProvider(tmp.path);
+    final archive = Archive();
+    void add(String name, String text) {
+      final bytes = utf8.encode(text);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+      'META-INF/container.xml',
+      '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    );
+    add(
+      'OEBPS/content.opf',
+      '''<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>旧缓存书</dc:title></metadata>
+<manifest><item id="css" href="Styles/book.css" media-type="text/css"/>
+<item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/></spine></package>''',
+    );
+    add(
+      'OEBPS/Styles/book.css',
+      '@font-face { font-family: "BookFont"; src: url("../Fonts/f.otf"); } body { font-family: "BookFont"; }',
+    );
+    add('OEBPS/Fonts/f.otf', 'font-bytes');
+    add(
+      'OEBPS/Text/ch1.xhtml',
+      '<html><body><p>Rebuilt content.</p></body></html>',
+    );
+    final epubFile = File(p.join(tmp.path, 'legacy.epub'));
+    await epubFile.writeAsBytes(ZipEncoder().encode(archive)!);
+
+    final cacheDir = Directory(
+      p.join(tmp.path, 'gal_novels', 'cache', 'book_legacy'),
+    )..createSync(recursive: true);
+    final index = File(p.join(cacheDir.path, 'index.html'))
+      ..writeAsStringSync(
+        '<!DOCTYPE html><html><head><title>旧版缓存</title></head><body>old</body></html>',
+      );
+    final stat = epubFile.statSync();
+    File(p.join(cacheDir.path, '.prepared.json')).writeAsStringSync(
+      jsonEncode({
+        'schema': 2,
+        'sourceLength': stat.size,
+        'sourceModifiedMs': stat.modified.millisecondsSinceEpoch,
+        'title': '旧缓存书',
+        'author': '',
+        'coverFile': null,
+      }),
+    );
+
+    final result = await EpubService.prepareBook(
+      bookId: 'book_legacy',
+      epubPath: epubFile.path,
+    );
+    expect(result.title, '旧缓存书');
+    expect(result.htmlPath, index.path);
+    final rebuilt = index.readAsStringSync();
+    expect(rebuilt, contains('Rebuilt content.'));
+    expect(rebuilt, contains('@font-face'));
+    expect(rebuilt, contains('OEBPS/Fonts/f.otf'));
+    final marker =
+        jsonDecode(
+              File(p.join(cacheDir.path, '.prepared.json')).readAsStringSync(),
+            )
+            as Map;
+    expect(marker['schema'], 3);
+  });
+
+  test('importFromPath copies file and only reads metadata/cover', () async {
+    final tmp = Directory.systemTemp.createTempSync('novel_import_test_');
+    PathProviderPlatform.instance = _FakePathProvider(tmp.path);
+    final archive = Archive();
+    void add(String name, String text) {
+      final bytes = utf8.encode(text);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+      'META-INF/container.xml',
+      '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    );
+    add(
+      'OEBPS/content.opf',
+      '''<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>导入书</dc:title><dc:creator>作者丙</dc:creator>
+<meta name="cover" content="cover-img"/></metadata>
+<manifest><item id="cover-img" href="Images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>
+<item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/></spine></package>''',
+    );
+    add('OEBPS/Images/cover.jpg', 'cover-bytes');
+    add('OEBPS/Images/scene.png', 'huge-unused-scene');
+    add('OEBPS/Text/ch1.xhtml', '<html><body><p>Hello.</p></body></html>');
+    final source = File(p.join(tmp.path, '导入源文件.epub'));
+    await source.writeAsBytes(ZipEncoder().encode(archive)!);
+
+    final result = await EpubService.importFromPath(
+      bookId: 'novel_import_1',
+      sourcePath: source.path,
+      fallbackTitle: '导入源文件.epub',
+    );
+    expect(result.title, '导入书');
+    expect(result.author, '作者丙');
+    expect(result.coverPath, isNotNull);
+    expect(File(result.coverPath!).existsSync(), isTrue);
+
+    final copied = File(
+      p.join(tmp.path, 'gal_novels', 'books', 'novel_import_1.epub'),
+    );
+    expect(copied.existsSync(), isTrue);
+    expect(copied.lengthSync(), source.lengthSync());
+
+    // 导入阶段不建正文缓存（不解包整本书）。
+    final cacheDir = Directory(
+      p.join(tmp.path, 'gal_novels', 'cache', 'novel_import_1'),
+    );
+    expect(cacheDir.existsSync(), isFalse);
+
+    // 真正的解包发生在第一次 prepareBook。
+    final prepared = await EpubService.prepareBook(
+      bookId: 'novel_import_1',
+      epubPath: copied.path,
+    );
+    expect(File(prepared.htmlPath).existsSync(), isTrue);
+    expect(
+      File(p.join(cacheDir.path, 'OEBPS', 'Images', 'scene.png')).existsSync(),
+      isTrue,
+    );
   });
 }
