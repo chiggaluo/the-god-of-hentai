@@ -17,6 +17,7 @@ import 'src/services/audio_player_service.dart';
 import 'src/services/log_service.dart';
 import 'src/services/playback_history_service.dart';
 import 'src/services/jasmr_web_bridge.dart';
+import '../ui/shell/collapsible_left_rail.dart';
 import '../ui/theme/global_glass_theme.dart';
 import 'src/widgets/liquid_glass.dart';
 import 'src/widgets/mini_player.dart';
@@ -115,67 +116,53 @@ class _KikoAudioModuleState extends ConsumerState<KikoAudioModule> {
           : Scaffold(
               body: Stack(
                 children: [
-                  Row(
-                    children: [
-                      SafeArea(
-                        bottom: false,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 18, 10, 118),
-                          child: SizedBox(
-                            width: 82,
-                            child: KikoGlassSurface(
-                              borderRadius: BorderRadius.circular(30),
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 12,
-                                horizontal: 8,
-                              ),
-                              tintAlpha: 0.08,
-                              borderAlpha: 0.30,
-                              child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  _AudioRailItem(
-                                    icon: Icons.home_outlined,
-                                    selectedIcon: Icons.home_rounded,
-                                    label: s.navHome,
-                                    selected: _index == 0,
-                                    onTap: () => _select(0),
-                                  ),
-                                  _AudioRailItem(
-                                    icon: Icons.search_outlined,
-                                    selectedIcon: Icons.search_rounded,
-                                    label: s.navSearch,
-                                    selected: _index == 1,
-                                    onTap: () => _select(1),
-                                  ),
-                                  _AudioRailItem(
-                                    icon: Icons.favorite_border_rounded,
-                                    selectedIcon: Icons.favorite_rounded,
-                                    label: s.navMy,
-                                    selected: _index == 2,
-                                    onTap: () => _select(2),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
+                  CollapsibleLeftRail(
+                    rail: KikoGlassSurface(
+                      borderRadius: BorderRadius.circular(30),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 8,
                       ),
-                      Expanded(
-                        child: PageStorage(
-                          bucket: _bucket,
-                          child: IndexedStack(
-                            index: _index,
-                            children: [
-                              WorksScreen(onSearchTap: () => _select(1)),
-                              const SearchScreen(),
-                              const MyScreen(),
-                            ],
+                      tintAlpha: 0.08,
+                      borderAlpha: 0.30,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          _AudioRailItem(
+                            icon: Icons.home_outlined,
+                            selectedIcon: Icons.home_rounded,
+                            label: s.navHome,
+                            selected: _index == 0,
+                            onTap: () => _select(0),
                           ),
-                        ),
+                          _AudioRailItem(
+                            icon: Icons.search_outlined,
+                            selectedIcon: Icons.search_rounded,
+                            label: s.navSearch,
+                            selected: _index == 1,
+                            onTap: () => _select(1),
+                          ),
+                          _AudioRailItem(
+                            icon: Icons.favorite_border_rounded,
+                            selectedIcon: Icons.favorite_rounded,
+                            label: s.navMy,
+                            selected: _index == 2,
+                            onTap: () => _select(2),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                    child: PageStorage(
+                      bucket: _bucket,
+                      child: IndexedStack(
+                        index: _index,
+                        children: [
+                          WorksScreen(onSearchTap: () => _select(1)),
+                          const SearchScreen(),
+                          const MyScreen(),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),

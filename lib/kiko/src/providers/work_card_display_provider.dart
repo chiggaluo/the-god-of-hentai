@@ -61,6 +61,8 @@ class WorkCardDisplaySettings {
   final bool showAgeRating;
   final WorkCardSize cardSize;
   final WorkCardFontScale fontScale;
+  /// 音声主页 / 搜索 / 我的 页面的网格列数。
+  final int gridColumns;
 
   const WorkCardDisplaySettings({
     this.showRating = true,
@@ -73,6 +75,7 @@ class WorkCardDisplaySettings {
     this.showAgeRating = false,
     this.cardSize = WorkCardSize.normal,
     this.fontScale = WorkCardFontScale.normal,
+    this.gridColumns = 4,
   });
 
   WorkCardDisplaySettings copyWith({
@@ -86,6 +89,7 @@ class WorkCardDisplaySettings {
     bool? showAgeRating,
     WorkCardSize? cardSize,
     WorkCardFontScale? fontScale,
+    int? gridColumns,
   }) {
     return WorkCardDisplaySettings(
       showRating: showRating ?? this.showRating,
@@ -98,6 +102,7 @@ class WorkCardDisplaySettings {
       showAgeRating: showAgeRating ?? this.showAgeRating,
       cardSize: cardSize ?? this.cardSize,
       fontScale: fontScale ?? this.fontScale,
+      gridColumns: gridColumns ?? this.gridColumns,
     );
   }
 
@@ -129,6 +134,7 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
   static const String keyAgeRating = '${_keyPrefix}age_rating';
   static const String keyCardSize = '${_keyPrefix}card_size';
   static const String keyFontScale = '${_keyPrefix}font_scale';
+  static const String keyGridColumns = '${_keyPrefix}grid_columns';
 
   final Set<String> _dirtyKeys = {};
 
@@ -152,6 +158,7 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
         showAgeRating: prefs.getBool(keyAgeRating) ?? false,
         cardSize: WorkCardSize.fromValue(prefs.getString(keyCardSize)),
         fontScale: WorkCardFontScale.fromValue(prefs.getString(keyFontScale)),
+        gridColumns: (prefs.getInt(keyGridColumns) ?? 4).clamp(2, 6),
       );
 
       if (_dirtyKeys.isEmpty) {
@@ -174,6 +181,8 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
             _dirtyKeys.contains(keyAgeRating) ? state.showAgeRating : null,
         cardSize: _dirtyKeys.contains(keyCardSize) ? state.cardSize : null,
         fontScale: _dirtyKeys.contains(keyFontScale) ? state.fontScale : null,
+        gridColumns:
+            _dirtyKeys.contains(keyGridColumns) ? state.gridColumns : null,
       );
       _dirtyKeys.clear();
     } catch (e) {
@@ -260,6 +269,12 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
     await _saveSettings();
   }
 
+  Future<void> updateGridColumns(int columns) async {
+    final next = columns.clamp(2, 6);
+    _applyLocalChange(state.copyWith(gridColumns: next), keyGridColumns);
+    await _saveSettings();
+  }
+
   Future<void> resetToDefault() async {
     _dirtyKeys.addAll({
       _keyRating,
@@ -272,6 +287,7 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
       keyAgeRating,
       keyCardSize,
       keyFontScale,
+      keyGridColumns,
     });
     state = const WorkCardDisplaySettings();
     await _saveSettings();
@@ -290,6 +306,7 @@ class WorkCardDisplayNotifier extends StateNotifier<WorkCardDisplaySettings> {
       await prefs.setBool(keyAgeRating, state.showAgeRating);
       await prefs.setString(keyCardSize, state.cardSize.value);
       await prefs.setString(keyFontScale, state.fontScale.value);
+      await prefs.setInt(keyGridColumns, state.gridColumns);
     } catch (e) {
       // 保存失败时静默处理
     }

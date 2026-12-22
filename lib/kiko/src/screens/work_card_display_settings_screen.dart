@@ -28,6 +28,21 @@ class WorkCardDisplaySettingsScreen extends ConsumerWidget {
         children: [
           SettingsSectionList(
             children: [
+              _SegmentedSettingTile<int>(
+                icon: Icons.grid_view_rounded,
+                title: '每行卡片数',
+                subtitle:
+                    '音声主页、搜索和「我的」页面通用 · 当前 ${settings.gridColumns} 列',
+                selected: settings.gridColumns,
+                options: const {
+                  2: '2',
+                  3: '3',
+                  4: '4',
+                  5: '5',
+                  6: '6',
+                },
+                onSelected: notifier.updateGridColumns,
+              ),
               _SegmentedSettingTile<WorkCardSize>(
                 icon: Icons.photo_size_select_large,
                 title: S.of(context).cardSize,

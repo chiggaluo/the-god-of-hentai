@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/jasmr_work.dart';
+import '../providers/work_card_display_provider.dart';
 import '../services/jasmr_api_service.dart';
 import '../services/jasmr_session.dart';
 import '../screens/jasmr_verify_screen.dart';
@@ -8,7 +10,7 @@ import '../../l10n/app_localizations.dart';
 import 'jasmr_work_card.dart';
 
 /// Japanese ASMR 列表视图：下拉刷新、触底加载更多，以及加载/错误/空状态。
-class JasmrWorksListView extends StatelessWidget {
+class JasmrWorksListView extends ConsumerWidget {
   final List<JasmrWork> works;
   final bool isLoading;
   final bool isLoadingMore;
@@ -35,9 +37,12 @@ class JasmrWorksListView extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final s = S.of(context);
+    final gridColumns = ref.watch(
+      workCardDisplayProvider.select((settings) => settings.gridColumns),
+    );
 
     if (works.isEmpty) {
       return RefreshIndicator(
@@ -78,9 +83,10 @@ class JasmrWorksListView extends StatelessWidget {
             final availableWidth =
                 (constraints.maxWidth - resolvedPadding.horizontal)
                     .clamp(0.0, double.infinity);
-            final tileWidth = ((availableWidth - spacing * 3) / 4)
-                .clamp(72.0, 420.0)
-                .toDouble();
+            final tileWidth =
+                ((availableWidth - spacing * (gridColumns - 1)) / gridColumns)
+                    .clamp(72.0, 420.0)
+                    .toDouble();
             // 封面为站点原图 4:3；下方留给标题/社团/声优约 104px。
             final tileExtent = tileWidth * 3 / 4 + 104.0;
             return CustomScrollView(
@@ -91,7 +97,7 @@ class JasmrWorksListView extends StatelessWidget {
                   sliver: SliverGrid(
                     gridDelegate:
                         SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
+                          crossAxisCount: gridColumns,
                           crossAxisSpacing: spacing,
                           mainAxisSpacing: spacing,
                           mainAxisExtent: tileExtent,

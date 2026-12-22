@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../kiko/src/widgets/liquid_glass.dart';
+import '../ui/shell/collapsible_left_rail.dart';
 import 'manga_desktop.dart';
 import 'manga_detail_screen.dart';
 import 'manga_favorite_sync.dart';
@@ -373,83 +374,72 @@ class _MangaModuleState extends State<MangaModule> {
             );
           }
 
-          return Row(
-            children: [
-              SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 18, 10, 118),
-                  child: SizedBox(
-                    width: 82,
-                    child: KikoGlassSurface(
-                      borderRadius: BorderRadius.circular(30),
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                      tintAlpha: 0.08,
-                      borderAlpha: 0.30,
-                      child: SingleChildScrollView(
-                        physics: const BouncingScrollPhysics(),
-                        child: Column(
-                          children: [
-                            _MangaRailItem(
-                              icon: Icons.home_outlined,
-                              selectedIcon: Icons.home_rounded,
-                              label: '主页',
-                              selected: _index == 0,
-                              onTap: () => _select(0),
-                            ),
-                            _MangaRailItem(
-                              icon: Icons.search_rounded,
-                              selectedIcon: Icons.search_rounded,
-                              label: '搜索',
-                              selected: _index == 1,
-                              onTap: () => _select(1),
-                            ),
-                            _MangaRailItem(
-                              icon: Icons.favorite_border_rounded,
-                              selectedIcon: Icons.favorite_rounded,
-                              label: '收藏',
-                              selected: _index == 2,
-                              onTap: () => _select(2),
-                            ),
-                            _MangaRailItem(
-                              icon: Icons.visibility_outlined,
-                              selectedIcon: Icons.visibility_rounded,
-                              label: '关注',
-                              selected: _index == 3,
-                              onTap: () => _select(3),
-                            ),
-                            _MangaRailItem(
-                              icon: Icons.history_rounded,
-                              selectedIcon: Icons.history_rounded,
-                              label: '历史',
-                              selected: _index == 4,
-                              onTap: () => _select(4),
-                            ),
-                            _MangaRailItem(
-                              icon: Icons.casino_outlined,
-                              selectedIcon: Icons.casino_rounded,
-                              label: '随机抽',
-                              selected: _index == 5,
-                              onTap: () => _select(5),
-                            ),
-                            const SizedBox(height: 6),
-                            Divider(color: Colors.white.withValues(alpha: 0.14), height: 12),
-                            _MangaRailItem(
-                              icon: Icons.travel_explore_outlined,
-                              selectedIcon: Icons.travel_explore_rounded,
-                              label: '快搜',
-                              selected: false,
-                              onTap: _openQuickSearch,
-                            ),
-                          ],
-                        ),
-                      ),
+          return CollapsibleLeftRail(
+            rail: KikoGlassSurface(
+              borderRadius: BorderRadius.circular(30),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+              tintAlpha: 0.08,
+              borderAlpha: 0.30,
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                child: Column(
+                  children: [
+                    _MangaRailItem(
+                      icon: Icons.home_outlined,
+                      selectedIcon: Icons.home_rounded,
+                      label: '主页',
+                      selected: _index == 0,
+                      onTap: () => _select(0),
                     ),
-                  ),
+                    _MangaRailItem(
+                      icon: Icons.search_rounded,
+                      selectedIcon: Icons.search_rounded,
+                      label: '搜索',
+                      selected: _index == 1,
+                      onTap: () => _select(1),
+                    ),
+                    _MangaRailItem(
+                      icon: Icons.favorite_border_rounded,
+                      selectedIcon: Icons.favorite_rounded,
+                      label: '收藏',
+                      selected: _index == 2,
+                      onTap: () => _select(2),
+                    ),
+                    _MangaRailItem(
+                      icon: Icons.visibility_outlined,
+                      selectedIcon: Icons.visibility_rounded,
+                      label: '关注',
+                      selected: _index == 3,
+                      onTap: () => _select(3),
+                    ),
+                    _MangaRailItem(
+                      icon: Icons.history_rounded,
+                      selectedIcon: Icons.history_rounded,
+                      label: '历史',
+                      selected: _index == 4,
+                      onTap: () => _select(4),
+                    ),
+                    _MangaRailItem(
+                      icon: Icons.casino_outlined,
+                      selectedIcon: Icons.casino_rounded,
+                      label: '随机抽',
+                      selected: _index == 5,
+                      onTap: () => _select(5),
+                    ),
+                    const SizedBox(height: 6),
+                    Divider(color: Colors.white.withValues(alpha: 0.14), height: 12),
+                    _MangaRailItem(
+                      icon: Icons.travel_explore_outlined,
+                      selectedIcon: Icons.travel_explore_rounded,
+                      label: '快搜',
+                      selected: false,
+                      onTap: _openQuickSearch,
+                    ),
+                  ],
                 ),
               ),
-              Expanded(child: mainContent),
-            ],
+            ),
+            child: mainContent,
           );
         },
       ),

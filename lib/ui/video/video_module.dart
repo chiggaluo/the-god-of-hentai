@@ -12,6 +12,7 @@ import '../jav/jav_widgets.dart';
 import '../jav/javdb_view.dart';
 import '../jav/javlib_view.dart';
 import '../jav/missav_web_bridge.dart';
+import '../shell/collapsible_left_rail.dart';
 import '../western/dickdrainers_view.dart';
 import '../western/western_web.dart';
 
@@ -54,72 +55,59 @@ class _VideoModuleState extends State<VideoModule> {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 18, 10, 118),
-            child: SizedBox(
-              width: 82,
-              child: KikoGlassSurface(
-                borderRadius: BorderRadius.circular(30),
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 8,
-                ),
-                tintAlpha: 0.08,
-                borderAlpha: 0.30,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _VideoRailItem(
-                      icon: Icons.article_outlined,
-                      selectedIcon: Icons.article_rounded,
-                      label: '资讯',
-                      selected: _navIndex == 0,
-                      onTap: () => _selectNav(0),
-                    ),
-                    _VideoRailItem(
-                      icon: Icons.video_library_outlined,
-                      selectedIcon: Icons.video_library_rounded,
-                      label: '片源',
-                      selected: _navIndex == 1,
-                      onTap: () => _selectNav(1),
-                    ),
-                    _VideoRailItem(
-                      icon: Icons.favorite_border_rounded,
-                      selectedIcon: Icons.favorite_rounded,
-                      label: '我的喜爱',
-                      selected: _navIndex == 2,
-                      onTap: () => _selectNav(2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    return CollapsibleLeftRail(
+      rail: KikoGlassSurface(
+        borderRadius: BorderRadius.circular(30),
+        padding: const EdgeInsets.symmetric(
+          vertical: 12,
+          horizontal: 8,
         ),
-        Expanded(
-          child: PageStorage(
-            bucket: _bucket,
-            child: IndexedStack(
-              index: _navIndex == 0 ? 0 : 1,
-              children: [
-                const _VideoInfoView(),
-                if (_hanimeVisited)
-                  HanimeModule(
-                    key: const PageStorageKey('video-hanime'),
-                    sectionNotifier: _hanimeSection,
-                    showNavigation: false,
-                  )
-                else
-                  const SizedBox.shrink(),
-              ],
+        tintAlpha: 0.08,
+        borderAlpha: 0.30,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            _VideoRailItem(
+              icon: Icons.article_outlined,
+              selectedIcon: Icons.article_rounded,
+              label: '资讯',
+              selected: _navIndex == 0,
+              onTap: () => _selectNav(0),
             ),
-          ),
+            _VideoRailItem(
+              icon: Icons.video_library_outlined,
+              selectedIcon: Icons.video_library_rounded,
+              label: '片源',
+              selected: _navIndex == 1,
+              onTap: () => _selectNav(1),
+            ),
+            _VideoRailItem(
+              icon: Icons.favorite_border_rounded,
+              selectedIcon: Icons.favorite_rounded,
+              label: '我的喜爱',
+              selected: _navIndex == 2,
+              onTap: () => _selectNav(2),
+            ),
+          ],
         ),
-      ],
+      ),
+      child: PageStorage(
+        bucket: _bucket,
+        child: IndexedStack(
+          index: _navIndex == 0 ? 0 : 1,
+          children: [
+            const _VideoInfoView(),
+            if (_hanimeVisited)
+              HanimeModule(
+                key: const PageStorageKey('video-hanime'),
+                sectionNotifier: _hanimeSection,
+                showNavigation: false,
+              )
+            else
+              const SizedBox.shrink(),
+          ],
+        ),
+      ),
     );
   }
 }

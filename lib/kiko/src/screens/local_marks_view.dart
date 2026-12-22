@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../providers/asmr_online_collection_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/my_reviews_provider.dart';
+import '../providers/work_card_display_provider.dart';
 import '../utils/l10n_extensions.dart';
 import '../utils/work_cover_prefetch.dart';
 import 'work_detail_screen.dart';
@@ -113,6 +114,9 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
     final theme = Theme.of(context);
     final s = S.of(context);
     final state = ref.watch(asmrOnlineCollectionProvider);
+    final gridColumns = ref.watch(
+      workCardDisplayProvider.select((settings) => settings.gridColumns),
+    );
 
     final validPlaylistIds = state.playlists.map((p) => p.id).toSet();
     final effectivePlaylistFilter =
@@ -316,8 +320,8 @@ class _LocalMarksViewState extends ConsumerState<LocalMarksView> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
               sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: gridColumns,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                   childAspectRatio: 0.62,

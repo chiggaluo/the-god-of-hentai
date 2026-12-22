@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/work.dart';
+import '../providers/work_card_display_provider.dart';
 import '../providers/works_provider.dart';
 import '../providers/auth_provider.dart';
 import '../utils/work_cover_prefetch.dart';
@@ -83,12 +84,11 @@ class WorksGridView extends ConsumerWidget {
       final collectionPadding = padding ?? EdgeInsets.all(defaultPadding);
       final resolvedPadding =
           collectionPadding.resolve(Directionality.of(context));
-      // 浏览页固定每排 4 个卡片（与 DLsite 四列视图一致）。
-      final crossAxisCount = switch (layoutType) {
-        LayoutType.bigGrid => 4,
-        LayoutType.smallGrid => 4,
-        LayoutType.list => 1,
-      };
+      // 浏览页和搜索结果统一使用“我的 → 音声设置 → 作品卡片显示”里的每行列数。
+      final gridColumns = ref.watch(
+        workCardDisplayProvider.select((settings) => settings.gridColumns),
+      );
+      final crossAxisCount = layoutType == LayoutType.list ? 1 : gridColumns;
       final isGrid = layoutType != LayoutType.list;
       return VirtualizedSliverCollection<Work>(
         controller: scrollController,

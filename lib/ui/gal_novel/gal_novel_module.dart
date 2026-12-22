@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../kiko/src/screens/dlsite_browse_view.dart';
 import '../../kiko/src/widgets/liquid_glass.dart';
+import '../shell/collapsible_left_rail.dart';
 import 'my_likes_view.dart';
 import 'novel_library_view.dart';
 import 'novel_reader_screen.dart';
@@ -44,59 +45,46 @@ class _GalNovelModuleState extends ConsumerState<GalNovelModule> {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 18, 10, 118),
-            child: SizedBox(
-              width: 82,
-              child: KikoGlassSurface(
-                borderRadius: BorderRadius.circular(30),
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 8,
-                ),
-                tintAlpha: 0.08,
-                borderAlpha: 0.30,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    for (var i = 0; i < _items.length; i++)
-                      _GalRailItem(
-                        icon: _items[i].icon,
-                        selectedIcon: _items[i].selectedIcon,
-                        label: _items[i].label,
-                        selected: _leftIndex == i,
-                        onTap: () => _selectLeft(i),
-                      ),
-                  ],
-                ),
+    return CollapsibleLeftRail(
+      rail: KikoGlassSurface(
+        borderRadius: BorderRadius.circular(30),
+        padding: const EdgeInsets.symmetric(
+          vertical: 12,
+          horizontal: 8,
+        ),
+        tintAlpha: 0.08,
+        borderAlpha: 0.30,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (var i = 0; i < _items.length; i++)
+              _GalRailItem(
+                icon: _items[i].icon,
+                selectedIcon: _items[i].selectedIcon,
+                label: _items[i].label,
+                selected: _leftIndex == i,
+                onTap: () => _selectLeft(i),
               ),
-            ),
-          ),
+          ],
         ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: IndexedStack(
-              index: _leftIndex,
-              children: [
-                const DlsiteBrowseView(
-                  key: PageStorageKey('gal-dlsite-games'),
-                  games: true,
-                  padding: EdgeInsets.only(bottom: 120),
-                ),
-                MyLikesView(
-                  onOpenBook: (book) => openNovelReader(context, book),
-                ),
-                const NovelLibraryView(),
-              ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: IndexedStack(
+          index: _leftIndex,
+          children: [
+            const DlsiteBrowseView(
+              key: PageStorageKey('gal-dlsite-games'),
+              games: true,
+              padding: EdgeInsets.only(bottom: 120),
             ),
-          ),
+            MyLikesView(
+              onOpenBook: (book) => openNovelReader(context, book),
+            ),
+            const NovelLibraryView(),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

@@ -24,7 +24,6 @@ import '../jav/jav_settings_screen.dart';
 import '../video/video_module.dart';
 import '../western/western_settings_screen.dart';
 import '../shell/dock_glass.dart';
-import '../shell/navigation_dock.dart';
 import 'custom_background.dart';
 import 'unified_chrome.dart';
 
@@ -353,7 +352,7 @@ ThemeData _unifiedPreviewTheme(ThemeData base) {
 }
 
 // ---------------------------------------------------------------------------
-// 底部导航：5 个内容标签的主胶囊 + 独立的“我的”玻璃圆钮
+// 底部导航：音频 / 漫画 / 视频 / Gal / 我的 / 清晰·模糊 合并为同一个胶囊
 // ---------------------------------------------------------------------------
 
 class _UnifiedBottomBar extends StatelessWidget {
@@ -365,62 +364,300 @@ class _UnifiedBottomBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
-  static const _dockPrefs = DockPreferences(
-    style: DockStyle.floating,
-    floatingMaterial: DockMaterial.liquidGlass,
-    autoHide: false,
-    liquidGlassOpacity: 0.18,
-  );
-
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Padding(
-      padding: EdgeInsets.only(bottom: bottom + 10),
+      padding: EdgeInsets.fromLTRB(8, 0, 8, bottom + 10),
       child: Center(
         heightFactor: 1,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              NavigationDock(
-                preferences: _dockPrefs,
-                selectedIndex: selectedIndex < _modules.length - 1
-                    ? selectedIndex
-                    : -1,
-                onSelected: onSelected,
-                itemWidth: 66,
-                sideGap: 0,
-                bottomGap: 0,
-                destinations: [
-                  for (final item in _modules.take(_modules.length - 1))
-                    NavigationDestination(
-                      key: ValueKey('unified-nav-${item.en}'),
-                      icon: Icon(item.icon),
-                      selectedIcon: Icon(item.selectedIcon),
-                      label: item.label,
+        child: _UnifiedDockCapsule(
+          selectedIndex: selectedIndex,
+          onSelected: onSelected,
+        ),
+      ),
+    );
+  }
+}
+
+/// 6 个按键共用同一块液态玻璃胶囊，固定在屏幕底部（二级页面由
+/// [UnifiedFloatingCapsuleOverlay] 复用同一组件）。
+class _UnifiedDockCapsule extends StatelessWidget {
+  const _UnifiedDockCapsule({
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  static const _height = 64.0;
+  static const _inset = 4.0;
+  static const _count = 6;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final itemWidth = screenWidth >= 720 ? 68.0 : 58.0;
+    final totalWidth = _count * itemWidth + _inset * 2;
+    final safe = SafeModeScope.enabledOf(context);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: SizedBox(
+        width: totalWidth,
+        height: _height,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final pitch = (constraints.maxWidth - _inset * 2) / _count;
+            final hasSelection = selectedIndex >= 0 && selectedIndex < 5;
+            final selection = hasSelection
+                ? Rect.fromLTWH(
+                    _inset + selectedIndex * pitch + 2,
+                    _inset,
+                    pitch - 4,
+                    _height - _inset * 2,
+                  )
+                : const Rect.fromLTWH(-100, -100, 1, 1);
+            return DockGlass(
+              selection: selection,
+              focusOffset: Offset.zero,
+              lens: selection,
+              lift: 0,
+              touch: Offset.zero,
+              leftEdge: _inset,
+              material: DockMaterial.liquidGlass,
+              opacity: 0.18,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _inset),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < 4; i++)
+                      Expanded(
+                        child: _UnifiedDockItem(
+                          key: ValueKey('unified-nav-${_modules[i].en}'),
+                          icon: _modules[i].icon,
+                          selectedIcon: _modules[i].selectedIcon,
+                          label: i == 3 ? 'Gal' : _modules[i].label,
+                          selected: selectedIndex == i,
+                          accent: _modules[i].accent,
+                          onTap: () => onSelected(i),
+                        ),
+                      ),
+                    Expanded(
+                      child: _UnifiedDockItem(
+                        key: const ValueKey('unified-nav-MY'),
+                        icon: Icons.person_outline_rounded,
+                        selectedIcon: Icons.person_rounded,
+                        label: '我的',
+                        selected: selectedIndex == 4,
+                        accent: _modules.last.accent,
+                        showDot: true,
+                        tooltip: '我的 · 账号与本地收藏',
+                        onTap: () => onSelected(4),
+                      ),
                     ),
-                ],
-              ),
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(top: DockGlass.bleed),
-                child: _MyDockButton(
-                  selected: selectedIndex == _modules.length - 1,
-                  onTap: () => onSelected(_modules.length - 1),
+                    Expanded(
+                      child: _UnifiedSafeModeDockItem(
+                        safe: safe,
+                        onTap: SafeModeScope.toggle,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              const Padding(
-                padding: EdgeInsets.only(top: DockGlass.bleed),
-                child: _SafeModeDockButton(),
-              ),
-            ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _UnifiedDockItem extends StatefulWidget {
+  const _UnifiedDockItem({
+    super.key,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+    this.tooltip,
+    this.showDot = false,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final bool showDot;
+
+  @override
+  State<_UnifiedDockItem> createState() => _UnifiedDockItemState();
+}
+
+class _UnifiedDockItemState extends State<_UnifiedDockItem> {
+  bool _hover = false;
+  bool _focus = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final color = widget.selected
+        ? widget.accent
+        : Colors.white.withValues(alpha: 0.68);
+    final content = Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (value) => setState(() => _hover = value),
+        onShowFocusHighlight: (value) => setState(() => _focus = value),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              color: _hover && !widget.selected
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.transparent,
+              border: _focus
+                  ? Border.all(color: colors.primary, width: 2)
+                  : null,
+            ),
+            child: _DockItemVisual(
+              icon: widget.selected ? widget.selectedIcon : widget.icon,
+              label: widget.label,
+              color: color,
+              selected: widget.selected,
+              showDot: widget.showDot,
+            ),
           ),
         ),
       ),
+    );
+    final tooltip = widget.tooltip;
+    return tooltip == null ? content : Tooltip(message: tooltip, child: content);
+  }
+}
+
+class _UnifiedSafeModeDockItem extends StatelessWidget {
+  const _UnifiedSafeModeDockItem({required this.safe, required this.onTap});
+
+  final bool safe;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = safe ? const Color(0xFFFF5C5C) : const Color(0xFF6DF2B8);
+    final label = safe ? '模糊' : '清晰';
+    return Tooltip(
+      message: safe ? '当前：模糊（点击切换为清晰）' : '当前：清晰（点击切换为模糊）',
+      child: Semantics(
+        button: true,
+        toggled: safe,
+        label: safe ? '模糊模式' : '清晰模式',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: _DockItemVisual(
+              icon: safe
+                  ? Icons.visibility_off_rounded
+                  : Icons.visibility_rounded,
+              label: label,
+              color: color,
+              selected: true,
+              showDot: false,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DockItemVisual extends StatelessWidget {
+  const _DockItemVisual({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.showDot,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final bool selected;
+  final bool showDot;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconWidget = Icon(icon, size: 21, color: color);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 2,
+      children: [
+        if (showDot)
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              iconWidget,
+              Positioned(
+                right: -5,
+                top: -1,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFF6DF2B8),
+                    border: Border.all(
+                      color: const Color(0xFF111827),
+                      width: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          iconWidget,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 180),
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.1,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
+              child: Text(label, maxLines: 1),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -471,160 +708,7 @@ class UnifiedFloatingCapsuleOverlay extends StatelessWidget {
   }
 }
 
-class _SafeModeDockButton extends StatelessWidget {
-  const _SafeModeDockButton();
 
-  @override
-  Widget build(BuildContext context) {
-    final safe = SafeModeScope.enabledOf(context);
-    final color = safe ? const Color(0xFFFF5C5C) : const Color(0xFF6DF2B8);
-    final label = safe ? '模糊' : '清晰';
-    return Tooltip(
-      message: safe ? '当前：模糊（点击切换为清晰）' : '当前：清晰（点击切换为模糊）',
-      child: SizedBox(
-        width: 64,
-        height: 64,
-        child: DockGlass(
-          selection: safe
-              ? const Rect.fromLTWH(4, 4, 56, 56)
-              : const Rect.fromLTWH(-100, -100, 56, 56),
-          focusOffset: Offset.zero,
-          lens: const Rect.fromLTWH(4, 4, 56, 56),
-          lift: 0,
-          touch: Offset.zero,
-          leftEdge: 4,
-          material: DockMaterial.liquidGlass,
-          opacity: 0.18,
-          child: Semantics(
-            button: true,
-            toggled: safe,
-            label: safe ? '模糊模式' : '清晰模式',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: SafeModeScope.toggle,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 2,
-                  children: [
-                    Icon(
-                      safe
-                          ? Icons.visibility_off_rounded
-                          : Icons.visibility_rounded,
-                      size: 21,
-                      color: color,
-                    ),
-                    AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 180),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        color: color,
-                      ),
-                      child: Text(label),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MyDockButton extends StatelessWidget {
-  const _MyDockButton({required this.selected, required this.onTap});
-
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = _modules.last.accent;
-    final color = selected
-        ? accent
-        : Colors.white.withValues(alpha: 0.70);
-    return Tooltip(
-      message: '我的 · 账号与本地收藏',
-      child: SizedBox(
-        width: 64,
-        height: 64,
-        child: DockGlass(
-          selection: selected
-              ? const Rect.fromLTWH(4, 4, 56, 56)
-              : const Rect.fromLTWH(-100, -100, 56, 56),
-          focusOffset: Offset.zero,
-          lens: const Rect.fromLTWH(4, 4, 56, 56),
-          lift: 0,
-          touch: Offset.zero,
-          leftEdge: 4,
-          material: DockMaterial.liquidGlass,
-          opacity: 0.18,
-          child: Semantics(
-            button: true,
-            selected: selected,
-            label: '我的',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTap,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 2,
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Icon(
-                          selected
-                              ? Icons.person_rounded
-                              : Icons.person_outline_rounded,
-                          size: 22,
-                          color: color,
-                        ),
-                        Positioned(
-                          right: -5,
-                          top: -1,
-                          child: Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFF6DF2B8),
-                              border: Border.all(
-                                color: const Color(0xFF111827),
-                                width: 1.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 180),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.1,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                        color: color,
-                      ),
-                      child: const Text('我的'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 
 // ---------------------------------------------------------------------------
