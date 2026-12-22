@@ -5,7 +5,6 @@ import '../../l10n/app_localizations.dart';
 import '../models/user.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/confirmation_dialog.dart';
-import 'main_screen.dart';
 import 'login_screen.dart';
 
 class UserSwitchScreen extends ConsumerStatefulWidget {
@@ -42,10 +41,8 @@ class _UserSwitchScreenState extends ConsumerState<UserSwitchScreen> {
 
   Future<void> _switchUser(User user) async {
     await ref.read(authProvider.notifier).switchUser(user);
-    if (mounted) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (context) => const MainScreen()),
-      );
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(true);
     }
   }
 

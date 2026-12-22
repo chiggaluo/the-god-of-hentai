@@ -143,6 +143,21 @@ class ProxyConfig {
       // variables below.
     }
 
+    // iOS/macOS 等端由统一壳的 duanju/device 通道提供系统代理（VPN/HTTP
+    // 代理），与原生 Go 核心、TV/视频等模块共用同一份系统代理设置。
+    // 音声模块的 dart:io HttpClient 之前只读旧通道，iPhone 上会拿不到
+    // 系统代理而直接连接 DLsite，从而出现握手失败或地区限制。
+    if (_systemHttpProxy == null && _systemHttpsProxy == null) {
+      try {
+        final raw = await const MethodChannel(
+          'duanju/device',
+        ).invokeMethod<Object?>('systemProxy');
+        _parseSystemProxy(raw);
+      } catch (_) {
+        // 没有该通道的平台继续走环境变量兜底。
+      }
+    }
+
     _systemHttpProxy ??= _proxyFromEnvironment(
       Uri.parse('http://api.asmr-200.com/'),
     );

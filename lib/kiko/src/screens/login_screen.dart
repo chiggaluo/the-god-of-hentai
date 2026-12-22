@@ -15,7 +15,6 @@ import '../widgets/radio_option_group.dart';
 import '../widgets/settings_option_dialog.dart';
 import '../widgets/scrollable_appbar.dart';
 import '../widgets/confirmation_dialog.dart';
-import 'main_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   final bool isAddingAccount; // true when adding from account management
@@ -147,12 +146,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             context,
             S.of(context).accountAdded(username),
           );
-        } else {
-          // Normal login - go to main screen
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const MainScreen()),
-            (route) => false, // Remove all previous routes
-          );
+        } else if (Navigator.of(context).canPop()) {
+          // 独立路由中登录时返回上一页；作为统一壳体里的登录页时
+          // 由 authProvider 状态更新自动切回音声/漫画等模块，不再跳进旧的
+          // 四标签 MainScreen（否则手机端会变成底部导航）。
+          Navigator.of(context).pop(true);
         }
       } else if (mounted) {
         final error = ref.read(authProvider).error;
@@ -219,12 +217,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           // Adding account mode - just go back
           Navigator.pop(context, true);
           SnackBarUtil.showSuccess(context, S.of(context).guestAccountAdded);
-        } else {
-          // Normal login - go to main screen
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const MainScreen()),
-            (route) => false,
-          );
+        } else if (Navigator.of(context).canPop()) {
+          // 同上：不要跳进旧的 MainScreen，保持统一壳体的左侧导航。
+          Navigator.of(context).pop(true);
         }
       } else if (mounted) {
         final error = ref.read(authProvider).error;

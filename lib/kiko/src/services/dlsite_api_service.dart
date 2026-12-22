@@ -262,6 +262,32 @@ class DlsiteApiService {
     return _requestHtml(dio, url);
   }
 
+  static bool _isRetryableNetworkError(Object error) {
+    if (error is DioException) {
+      if (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return true;
+      }
+      final inner = error.error;
+      if (inner != null && !identical(inner, error)) {
+        return _isRetryableNetworkError(inner);
+      }
+    }
+    if (error is HandshakeException ||
+        error is SocketException ||
+        error is HttpException ||
+        error is TimeoutException) {
+      return true;
+    }
+    final text = error.toString().toLowerCase();
+    return text.contains('handshake') ||
+        text.contains('connection terminated') ||
+        text.contains('connection closed') ||
+        text.contains('timed out');
+  }
+
   Future<String> _fetchHtmlWithFallback(String url) async {
     final now = DateTime.now();
     final preferJp =
@@ -270,19 +296,32 @@ class DlsiteApiService {
     bool systemGeoRestricted = false;
 
     Future<String?> trySystem({bool rebuild = false}) async {
-      try {
-        final result = await _requestViaSystem(url, rebuild: rebuild);
-        if (_looksGeoRestricted(url, result.body, result.finalUrl)) {
-          systemGeoRestricted = true;
-          systemError = StateError('当前 VPN 出口被 DLsite 地区限制');
+      // 系统代理/VPN 刚切换节点、或复用到了旧连接池时，握手可能被中途
+      // 断开（HandshakeException）。重新读取系统代理并重建连接池再试一次，
+      // 避免偶发失败直接落到「加载失败」。
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final result = await _requestViaSystem(
+            url,
+            rebuild: rebuild || attempt > 0,
+          );
+          if (_looksGeoRestricted(url, result.body, result.finalUrl)) {
+            systemGeoRestricted = true;
+            systemError = StateError('当前 VPN 出口被 DLsite 地区限制');
+            return null;
+          }
+          _preferJpUntil = null;
+          return result.body;
+        } catch (e) {
+          systemError = e;
+          if (attempt == 0 && _isRetryableNetworkError(e)) {
+            await Future<void>.delayed(const Duration(milliseconds: 350));
+            continue;
+          }
           return null;
         }
-        _preferJpUntil = null;
-        return result.body;
-      } catch (e) {
-        systemError = e;
-        return null;
       }
+      return null;
     }
 
     // 1) 先用用户当前的系统代理 / VPN 出口；不再无条件等待独立日本线路，
