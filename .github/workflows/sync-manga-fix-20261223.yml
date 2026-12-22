@@ -1,0 +1,62 @@
+name: Sync manga fixes and trigger iOS build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-manga-fix-20261223.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    name: Apply manga fixes and start iOS build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Apply manga fixes archive
+        env:
+          SRC_URL: https://aka.doubaocdn.com/s/0XcwExevVu
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 -o /tmp/src.zip "$SRC_URL"
+          unzip -q /tmp/src.zip -d /tmp/src
+          unzip -l /tmp/src.zip
+          cp -a /tmp/src/. .
+          rm -f .github/workflows/sync-manga-fix-20261223.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有需要提交的变更"
+          else
+            git commit -m "fix: sync manga tag blocking and ExHentai-only login fixes"
+            git push origin HEAD:main
+            echo "已推送漫画修复源码"
+          fi
+
+      - name: Trigger iOS unsigned IPA workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sleep 5
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run ios-unsigned-ipa.yml --ref main; then
+              echo "已触发 iOS 构建"
+              exit 0
+            fi
+            echo "触发 iOS 构建失败，$attempt/5，5 秒后重试"
+            sleep 5
+          done
+          exit 1
