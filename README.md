@@ -1,195 +1,353 @@
 <div align="center">
 
-<img src="ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png" width="120" alt="小果影视图标">
+<img src="assets/icon/hentai_god.png" width="120" alt="亨泰之神图标">
 
-# 亨泰之神
+# 亨泰之神 · The God of Hentai
 
-Flutter 多端独立影视应用，手机、平板、电脑和电视分别适配
+**多端一体化内容聚合客户端 · 音频 / 漫画 / 视频 / GAL 与小说**
 
-[![Release](https://img.shields.io/github/v/release/Xanerix/guoapp?style=flat-square&color=3d4656)](../../releases)
+在 [guoapp（小果影视）](https://github.com/Xanerix/guoapp) 的站源与播放工具链基础上重构的统一 Flutter 客户端，将音声、漫画、视频、GAL 与 EPUB 阅读整合进液态玻璃风格的统一界面。
+
+[![Release](https://img.shields.io/github/v/release/chiggaluo/the-god-of-hentai?style=flat-square&color=3d4656)](https://github.com/chiggaluo/the-god-of-hentai/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-3d4656?style=flat-square)](LICENSE)
-![Flutter](https://img.shields.io/badge/Flutter-3.47.9-02569B?style=flat-square&logo=flutter&logoColor=white)
-![Platforms](https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS-8fa3bc?style=flat-square)
+![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=flat-square&logo=flutter&logoColor=white)
+![Platforms](https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8fa3bc?style=flat-square)
 
-[下载](#安装) · [功能](#功能) · [使用说明](#使用说明) · [隐私](#检查更新与使用统计) · [开发](#开发)
+[简体中文](#简体中文) · [English](#english) · [上游与致谢](CREDITS.md)
 
 </div>
 
+> [!WARNING]
+> 本项目包含成人向内容，仅面向 18 岁及以上用户。本项目仅供个人学习与技术研究，不托管、不上传、不分发任何内容；请遵守所在地法律法规及所在站点的服务条款。
+
 ---
 
-本项目改编自 [fish2018](https://github.com/fish2018) 的源码。安装包内置红果站源，其余站源以模块形式在 **我的 › 模块** 安装，操作见 [使用说明](#使用说明)。
+## 简体中文
 
-> [!WARNING]
-> 项目处于开发阶段，不对用户数据做担保，数据可能在版本更新时丢失。
+### 项目简介
 
-## 功能
+**亨泰之神（The God of Hentai）** 是一个基于 Flutter 的多端内容聚合客户端。它在 guoapp 的站源模块、播放器与下载引擎之上重构为统一的应用外壳，将以下五个板块整合到同一套液态玻璃界面中：
 
-### 界面与外观
+- **音频**：ASMR One、Japanese ASMR、DLsite 音声
+- **漫画**：E-Hentai / ExHentai
+- **视频**：资讯（DickDrainers / IRMLAB / JavDB / JavLib）、片源（里番与 3D）、我的喜爱
+- **GAL 与小说**：DLsite 游戏资讯与收藏、EPUB 电子书阅读与翻译
+- **我的**：各模块设置、统一数据导入导出、外观与隐私设置
 
-- **导航**：发现 / 追剧 / 我的。手机使用悬浮底栏，上滑收起、下滑恢复。电脑默认使用顶部导航，可在「设置 › 外观」切回侧栏。平板使用侧栏，电视使用顶部 Tab。
-- **界面模式**：自动识别、电视、手机、平板、窗口（只有电脑提供）；手动选定后不随窗口宽度切换。电视模式强制横屏，手机模式锁定竖屏。
-- **主题**：跟随系统取色（Android 12+ 跟随壁纸，Windows 和 macOS 跟随强调色）或 8 种预设色，直接点选即可切换；浅色 / 深色 / 跟随系统。
+> 当前默认入口为统一壳 `lib/main.dart`；原 guoapp 独立入口仍保留在源码 `lib/main_guoapp.dart`。
 
-### 浏览
+### 新增功能（亨泰之神）
 
-- **发现**：站源名旁切换站源；分类 Tab 依次为推荐 / 全部 / 各榜单 / 各题材，榜单封面标出名次。第一个 Tab 顶部大卡片显示最近看过或推荐的剧。滑到底自动加载，下拉或「刷新」重新拉取当前分类。
-- **搜索**：只搜当前站源，保留最近搜索；红果有输入联想。
-- **详情**：封面模糊作底，显示集数、完结状态、分类、播放量、标签和简介；选集每组 30 集，落在续播那一集，看过的集变浅，VIP 集有标记。打开时后台预缓冲续播集。
+#### 1. 统一外壳与全局体验
 
-### 播放
+- **五板块统一导航**：底部液态玻璃胶囊在音频、漫画、视频、GAL 与小说、我的之间切换；模块内的二级导航同样使用悬浮胶囊，切换板块时保留后台状态。
+- **沉浸规则**：全屏播放视频时自动隐藏全局与二级胶囊；音频播放页和 EPUB 阅读页进入沉浸模式时隐藏胶囊与悬浮小播放器；全局小播放器可长按/拖动调整位置，不会因下拉刷新而消失。
+- **安全模式**：每次启动默认开启，只模糊封面图片、不模糊文字与按钮；可通过底部胶囊临时解除或重新开启。
+- **外观定制**：全局自定义背景图（选图、裁剪、持久化保存并自动应用）；液态玻璃组件；亮色 / 暗色主题；页面切换动画与减弱动态效果。
+- **自定义软件名称**：可在「我的 › 软件设置」修改应用内名称、窗口标题与任务切换器显示名称；手机桌面的应用名由安装包元数据决定。
+- **跨端适配**：手机、平板与桌面布局自适应；适配 iOS 刘海屏与灵动岛安全区；鼠标左键对应点按、右键对应长按，所有交互同时支持桌面与触屏。
+- **中英双语**：软件界面与项目文档均提供简体中文和英文。
 
-| 设备 | 体验 |
-| --- | --- |
-| 电脑 | 左边视频、右边选集栏，可宽屏、全屏；悬停弹出清晰度、倍速、音量；支持空格、Enter、方向键、Page Up / Page Down、M 等快捷键 |
-| 手机 | 竖屏短剧沉浸式，上下翻页切集，左右滑快进快退，长按画面打开「播放设置」，长按左右两侧倍速播放（默认 2 倍，可在设置里改），可锁定。横屏视频竖拿时视频在上、简介 / 选集在下，转横屏自动全屏；全屏双击两侧快退 / 快进，左半屏上下滑调亮度，右半屏调音量 |
-| 平板 | 横着拿同电脑，竖着拿同手机，全屏期间锁定横屏 |
-| 电视 | 播控浮在画面上，隐藏时左右键快退 / 快进 10 秒；返回键依次关闭选项、收起播控、退出；换集回详情页选 |
+#### 2. 音频模块
 
-手机和电脑可在「设置 › 播放」中拖动默认倍速滑条，在 0.5× 到 3× 之间以 0.05× 为步长调整，松手保存。
+- **多来源聚合**：ASMR One、Japanese ASMR（JASMR）与 DLsite 音声更新；支持按关键词、社团、RJ 号、CV、标签聚合搜索，来源之间可快速切换。
+- **浏览与详情**：三站点封面保持原始比例；Japanese ASMR 复用 Cloudflare 会话并适配动态线路；DLsite 资讯页、RJ 搜索、作品详情、评分、销量、收藏数与标签简介；详情页采用左右分栏布局，顶栏显示评分与播放列表状态。
+- **播放体验**：迷你播放器与全局悬浮小播放器、播放队列与播放列表、收藏、本地标记与在线标记、播放历史、歌词显示与全屏歌词锁定模式、音频设置。播放列表依赖 asmr.one 账号时会自动跳过不可用项。
+- **我的标签页**：可自定义标签页显示与顺序；在线收藏与播放列表会纳入统一导入导出。
 
-所有设备通用：下一集提前缓冲，翻页和连播直接接上；倍速、清晰度和弹幕开关会记住。红果在线播放有弹幕，本地播放不加载。
+#### 3. 漫画模块
 
-### 追剧与记录
+- **站点与账户**：E-Hentai / ExHentai 切换、Cookie 剪贴板导入、站内网页登录、账号密码登录与登录状态管理；可优先重定向至表站。
+- **浏览与搜索**：首页与列表支持多种列表 / 瀑布流 / 平铺布局；搜索规则对齐 EHWiki；支持站点标签命名空间筛选、日文标题优先、缩略图尺寸与每行数量设置。
+- **详情页**：评分与收藏操作、按命名空间分组展示 Tag、横向评论、页数 / 大小等信息；修复收藏卡片桃心显示等交互细节。
+- **快速搜索**：本地分类保存、自定义分类名、可新建 / 重命名 / 删除分类；从详情页选中文本即可创建快速搜索并选择所属分类，支持关键词匹配高亮；快速搜索栏从右侧向左滑出，以可折叠分类展示，二级胶囊页保持一行两列卡片展示；分类与条目随统一数据导入导出迁移。
+- **阅读器**：列表 / 单页 / 双页 / 左右阅读方向、图片间距、预加载、自动翻页、点击显隐 UI、图片加载失败重试、阅读进度与历史、主页「上次看到这里」标识、收藏自动入池。
+- **规则与隐私**：本地屏蔽规则、随机池、评论与收藏夹偏好、应用锁、后台恢复验证、相册隐藏与模糊遮罩；独立数据库不读写设备上的 JHenTai 数据，兼容 JHenTai 数据导入导出。
 
-- **追剧**：只分追 / 不追。有新集的剧排在「有更新」并标出更新集数；可搜索、按站源筛选、多选取消。后台每 30 分钟检查一批未完结的追剧。
-- **观看记录**：按今天 / 昨天 / 更早分段；可搜索、按站源筛选、多选删除，「清空」只清当前列出的记录。
-- **我的**：用户卡、最近观看、下载概况和设置入口；底栏 / 侧栏图标显示正在下载的集数。
+#### 4. 视频模块
 
-### 下载
+二级导航为 **资讯 / 片源 / 我的喜爱**。
 
-- 详情页「下载选集」或播放页选集栏多选（点选、拖选、全选）。
-- 下载页分「下载中」「已下载」，可单集或全部暂停 / 继续 / 重试；已下载按剧显示，可播放、删除、补齐缺集。
-- 每集下载完自动转成普通 mp4（红果先解密，m3u8 合成一个文件），保存为 `下载目录/剧名/第 N 集.mp4`，可以直接拷出使用。
-- 旧版下载的分集保持原样，旧版合并出的文件不再列出。电视端不提供下载。
+**资讯**
 
-### 设置、用户与备份
+- **DickDrainers**：网页会话与页面快照持久化、列表与详情、播放与下载。
+- **IRMLAB**：全作品列表与详情，详情页图片支持点击放大查看，可返回原网页，列表缓存加载。
+- **JavDB**：公开列表与搜索、JavDB 只读 IDJ 片源、Cookie 登录会话、详情与磁链；磁链绿色标识，支持离线加入收藏 / 想看；列表与详情使用本地快照缓存提升加载速度。
+- **JavLib**：Cookie / 验证会话复用、三列列表布局、详情与收藏。
 
-- **设置**：外观、播放、弹幕、下载、存储、代理、用户、关于、诊断 9 组，改动立即保存；没有权限的项置灰并注明原因。
-- **用户**：多用户独立保存追剧、记录和搜索，轻点即切换；管理员可添加、编辑、删除用户，设置能访问的站源和是否允许下载。
-- **备份**：导出 / 恢复用户、追剧、观看记录和偏好设置（含主题色），已下载视频不受影响；旧版备份仍可导入。本地配置损坏时启动页可从备份恢复。
+**片源（里番与 3D）**
 
-## 安装
+- 基于 hanime1 模块与原生核心的发现、详情、播放、下载链路；复用 guoapp 的站源模块、播放器、下载与存储能力。
+- 封面自适应比例，支持右下角加减缩放；作品支持播放地址解析与直链 / 本地视频内置播放。
+- 「我的 › 片源（里番与 3D）设置」中管理站源、界面模式、历史记录、下载管理、播放、弹幕、存储、备份与网络。
 
-在 [Releases](../../releases) 下载对应平台的包，文件名以 `guoapp-` 开头。
+**我的喜爱**
 
-| 平台 | 安装包 |
-| --- | --- |
-| Android 7.0+ | arm64-v8a / armeabi-v7a / x86_64 三种 APK，按设备架构选择（大多数手机选 arm64-v8a）；同一签名可覆盖升级，旧证书版本需卸载重装 |
-| Windows 10/11 x64 | 安装包 `*-setup.exe`，默认安装到当前用户、无需管理员权限；或便携 ZIP，解压后运行 `guoapp.exe`，保留所有 DLL 与 `data` 目录；便携版的设置、记录、缓存和默认下载都存在程序旁的 `userdata` 目录，删掉该目录则改回存到系统用户目录 |
-| iOS 15.5+ | 未签名 IPA，需自行签名或用 iloader 等工具侧载；AltStore / SideStore 用户可添加下方更新源自动检测更新 |
-| macOS 12+ | 通用 dmg（Apple 芯片与 Intel），打开后拖入「应用程序」；未经公证，首次打开前需解除隔离（见下方） |
+- 本地收藏与本地播放列表（默认 2D / 3D 列表），支持搜索、详情跳转；长按 / 右键作品可加入或移出指定播放列表。
 
-> [!TIP]
-> Android 安装提示 `INSTALL_FAILED_NO_MATCHING_ABIS` 表示 APK 与设备架构不匹配，请换对应架构的安装包。
+**片源订阅与聚合播放**
 
-> [!IMPORTANT]
-> macOS 首次打开前在终端执行：
->
-> ```sh
-> xattr -dr com.apple.quarantine /Applications/小果影视.app
-> ```
+- **IDJ 片源订阅**：内置通用 IDJ 插件运行时与订阅目录（共 39 个插件，包含 JavDB 只读、Pornhub Shorties、Tik.porn、PornPics 等）；支持订阅导入、启用 / 禁用来源、按来源独立搜索以及跨来源聚合识别播放。
+- JAVDB、JavLib、DickDrainers 与 IRMLAB 的详情和播放接入已启用的片源，按来源聚合识别与解析；固定的 MissAV / Pornhub / 聚合站独立入口已统一收起到订阅片源管理中。
 
-### iOS 侧载更新源
+#### 5. GAL 与小说模块
 
-AltStore / SideStore 在「Sources」里添加以下地址后，应用内会直接提示新版本：
+**游戏资讯与我的喜欢**
 
-- 正式版：`https://github.com/Xanerix/guoapp/releases/latest/download/altstore.json`
-- 每夜测试版：`https://github.com/Xanerix/guoapp/releases/download/app-pre-release/altstore.json`
+- **DLsite 游戏资讯**：游戏作品列表、搜索与销量过滤、作品详情、评分 / 销量 / 收藏数 / 简介、跳转原页面；详情页左右分栏展示。
+- **收藏与评价**：游戏喜欢、标记、个人评分与评价编辑（长按 / 右键编辑）；支持本地标签、社团、CV 喜爱管理。
+- **我的喜欢**：游戏喜欢与标记、收藏的小说、书评，以及摘录 / 高亮 / 划线 / 笔记的分类浏览与导出。
 
-源里提供的是未签名 IPA，由 AltStore / SideStore 用你自己的签名安装。只有在同一个工具里安装的版本才能直接覆盖升级；换用其他工具或签名会提示签名不匹配，需要先卸载再安装。每夜测试版的构建号高于同版本正式版，从每夜版切回正式版前也需要先卸载。
+**EPUB 小说**
 
-## 使用说明
+- **书架与导入**：快速导入（复制原文件并读取元数据 / 封面，不在导入时解包全书）；后台按顺序预热阅读缓存；支持编辑书目信息与封面、批量导入、删除书籍但保留书评与笔记。
+- **阅读器**：分页阅读与进度记忆、字体 / 字号 / 行高 / 背景 / 文字颜色与译文颜色设置；支持高亮、划线、笔记、总结、书评与内容复制导出。
+- **内嵌音频**：解析 EPUB 3 内嵌音频并替换为自定义播放卡片，支持全局播放速度设置（播放中切换立即生效）。
+- **刘海屏与灵动岛适配**：顶部插图限制在约 1/4 屏高并整体避让刘海与灵动岛安全区，不再被裁切或遮挡；灵动岛左侧显示「当前页数 / 总页数」，右侧显示时间与电量信息（桌面端对应显示进度条与百分比）。
+- **自动翻译**：接入 Readest 免费翻译接口（Google / Azure Bing / Yandex）及失败回退链；优先翻译当前屏幕及上下临近段落，并提前预取后续约两页内容，滚动时自动续译；只翻译外文行并自动跳过中文行。
 
-### 首次打开
+#### 6. 我的与数据迁移
 
-1. 逐条勾选使用条款，15 秒后可以继续。
-2. 默认只有一个「管理员」用户，拥有全部权限，不设密码。
-3. 红果随安装包内置并自动安装，打开 **发现** 就能看；其他站源需要先安装模块。
+- **统一收藏 / 设置导入导出**：一个 zip 文件打包软件整体设置与开关、音频（在线收藏与播放列表）、漫画（随机池、阅读进度、快速搜索、屏蔽规则、设置）、视频（我的喜爱、2D / 3D 列表、历史）和 GAL（本地标签 / 社团 / CV 喜爱、游戏收藏、小说）；支持 Windows 与 iOS 之间迁移，导入时按条目合并去重，不删除本机已有内容。
+- **模块设置中心**：集中提供音声设置、漫画设置、片源（里番与 3D）设置、JAVDB / JavLib 设置与我的、Dick Drainer 设置与我的，以及软件设置。
+- **软件设置**：EPUB 音频播放速度、自定义软件名称、自定义全局背景、统一数据导入导出。
 
-### 站源模块
+### 原始功能（继承自 guoapp / 小果影视）
 
-站源是应用访问某个网站的适配代码，打包成模块（`.zip`）单独安装、更新和卸载，应用本体不再自带站源。新增或修复站源只需更新模块，不用等应用发版。
+以下能力来自上游 guoapp，相关代码与模块在统一工程中保留，并主要复用于「视频 › 片源（里番与 3D）」、播放器、下载与设置链路；原 guoapp 独立入口仍可通过 `lib/main_guoapp.dart` 进入。
 
-在 **我的 › 模块** 管理（只有管理员能看到这个入口，发现页切换站源的面板里也有「管理站源」）：
+#### 站源模块系统
 
-| 标签页 | 用途 |
-| --- | --- |
-| 已安装 | 开关、更新、卸载站源，点卡片查看站源会访问的域名；青空在卡片上登录账号 |
-| 在线仓库 | 模块商店，逐个「安装」或「安装全部站源」，标「限制级」的是成人内容 |
-| 内置 | 随安装包附带的模块（目前是红果） |
-| 手动 | 「选择本地文件」安装 `.zip` 模块，或「输入下载地址」填模块 zip 的链接 |
+- 站源以 `.zip` 模块单独安装、更新和卸载，应用本体不内置固定站源；在线仓库、内置模块与手动安装三种来源。
+- 站源模块由 Go 原生核心 + JavaScript 运行时（goja）驱动，支持模块权限域名提示、模块变量与站源切换。
+- 卸载站源保留追剧、观看记录与下载，重新安装后恢复显示。
+- 多用户与权限：管理员可设置用户可访问的站源、是否允许下载、启动登录与应用锁。
 
-- 只能安装模块，不能直接填网站网址；没有对应模块的网站无法添加。想要新站源可以开 Issue 建议，或按 [CONTRIBUTING.md](CONTRIBUTING.md) 自己编写社区模块。
-- 模块文件由应用自己保存在数据目录的 `modules` 文件夹（Windows 为 `%APPDATA%\<包名>\modules`，便携版为程序旁的 `userdata\modules`），不需要手动放文件。
-- 卸载站源会保留它的追剧、观看记录和下载，重新安装后恢复显示。
-- 手动安装的模块未经仓库收录，只装可信来源的。
+#### 多端播放器
 
-### 浏览与搜索
+- **界面模式**：自动识别、电视、手机、平板、窗口模式；手机锁定竖屏、电视强制横屏。
+- **电脑**：左侧视频、右侧选集栏；宽屏 / 全屏；悬停控制条；支持空格、Enter、方向键、Page Up / Page Down、M 等快捷键。
+- **手机**：竖屏沉浸式播放，上下翻页切集、左右滑动快进 / 快退、长按画面打开播放设置、长按两侧倍速播放、可锁定；双击两侧快退 / 快进，左半屏上下滑调亮度、右半屏调音量。
+- **平板与电视**：横竖屏不同布局；电视遥控器播控浮层与按键操作。
+- **通用能力**：下一集预缓冲与续播；倍速 0.5×–3×（0.05× 步进）；画质与倍速记忆；解码方式切换（硬解 / 软解 / 兼容渲染）；画中画与后台播放；离开应用自动小窗；投屏（iOS 不提供投屏）；弹幕发送、样式、显示区域、屏蔽词、合并与播放调试日记。
 
-- 点发现页顶部的站源名切换站源，切换后分类和搜索都针对当前站源。
-- 分类较多时点分类栏右侧的「全部分类」按钮选择；各分类的内容和排序由站点决定。
-- 不想让别人看到封面：**设置 › 外观** 打开主页的模糊封面按钮，可设为开屏自动模糊限制级或全部封面。
+#### 追剧、历史与下载
 
-### 播放与下载
+- 追剧 / 不追分组，有新集时提示更新集数；后台每 30 分钟检查一批未完结追剧；支持搜索、按站源筛选、批量取消。
+- 观看记录按今天 / 昨天 / 更早分组，支持搜索、筛选与多选删除。
+- 下载页分「下载中」「已下载」，支持选集批量下载、暂停 / 继续 / 重试；下载完成后自动合并为普通 MP4（m3u8 合成、相应源解密），保存为 `下载目录/剧名/第 N 集.mp4`；支持补齐缺集与导出到系统 Movies 目录。
+- WebDAV 同步与备份、本地完整备份 / 恢复、局域网 WebDAV 与模块服务、数据目录迁移；旧版备份与旧版下载保持兼容。
+- 代理设置支持自动 / 直连 / 手动代理（HTTP、HTTPS、SOCKS5）。
 
-- 各设备的手势和快捷键见上方 [播放](#播放)；手机长按画面打开「播放设置」，里面有弹幕样式、小窗播放和投屏（iOS 不提供投屏）。
-- iPhone 和 iPad 可点播放器的「画中画」按钮打开系统小窗，也可在 **设置 › 播放** 开启「离开应用时自动小窗」。
-- 倍速、清晰度、解码方式、手势开关在 **设置 › 播放**，弹幕字号、显示区域、屏蔽词在 **设置 › 弹幕**。
-- 下载目录在 **设置 › 存储** 修改和迁移；Android 可在已下载的剧里「导出」到 `Movies`，或在 **设置 › 下载** 打开下载完成后自动导出。
+#### 设置与隐私
 
-### 多用户与权限
+- 原 guoapp 的九组设置：外观、播放、弹幕、下载、存储、代理、用户、关于、诊断。
+- 主题取色（跟随系统或预设色）、浅色 / 深色 / 跟随系统；悬浮底栏、顶部导航或侧栏切换；主页模糊封面与限制级内容遮罩。
+- 匿名使用统计与更新检查均可在设置中关闭；播放调试日记与诊断日志。
 
-1. **设置 › 用户** 先给管理员设置密码，才能「添加用户」。
-2. 编辑用户可设置密码、允许访问的站源和是否允许下载；普通用户看不到模块入口，没有权限的设置项置灰。
-3. 管理员打开「启动时需要登录」后，每次打开应用先选择用户并输入密码；有密码的用户可用「锁定当前用户」回到登录页。
+### 安装与获取
 
-### 备份与迁移
+- **iOS**：在 [Releases](https://github.com/chiggaluo/the-god-of-hentai/releases) 下载未签名 IPA（如 `hengtai-ios-latest` 发布资产），使用自备签名或侧载工具安装。当前仓库的 Release 以 iOS 未签名 IPA 为主，最新版本以 Releases 页面为准。
+- **Windows / 其他平台**：使用 Flutter 3.x 与 Go 工具链按 [DEVELOPMENT.md](DEVELOPMENT.md) 自行构建。Windows 构建产物生成在 `build/windows/x64/runner/Release/`，`scripts/deploy_windows_desktop.py` 可将新版本覆盖同步到固定部署目录并保留 `userdata` 用户数据。
+- 部分站点需要登录 Cookie、账号或本地网络代理，请按各模块设置自行配置。
 
-**设置 › 诊断** 导出 / 恢复备份，备份包含用户、追剧、观看记录、偏好设置和已安装站源列表，恢复后会询问是否重新安装这些站源；已下载的视频不在备份里，需要单独拷贝下载目录。
+### 使用说明
 
-### 常见问题
+1. 首次启动默认开启安全模式（封面模糊），可通过底部胶囊按钮临时解除。
+2. **漫画**：进入「我的 › 漫画设置 › 账户」登录 E-Hentai / ExHentai 账户，再在「快速搜索」中管理分类与常用搜索。
+3. **视频**：在「资讯」切换 DickDrainers / IRMLAB / JavDB / JavLib；在「片源」管理里番与 3D 站源；在「我的」中打开对应视频设置。
+4. **GAL 与小说**：在「小说」中导入 EPUB，点击「自动翻译」按设定语言与接口翻译外文段落；在「我的喜欢」查看游戏收藏与书籍笔记。
+5. **数据迁移**：在「我的 › 数据导入导出」导出统一 zip，在另一台设备导入并按条目合并。
 
-- **发现页提示「还没有安装站源」**：到 **我的 › 模块 › 在线仓库** 安装；普通用户请让管理员安装并开放站源。
-- **某个站源加载失败或很慢**：先下拉刷新或在 **设置 › 代理** 换连接方式（自动 / 直连 / 手动代理，支持 HTTP、HTTPS、SOCKS5），再到 **我的 › 模块** 看有没有更新。
-- **有声音没画面、卡顿**：**设置 › 播放 › 解码方式** 换成兼容方式；Android 仍无画面再打开同组的「兼容渲染模式」。
-- **反馈问题**：开 Issue 时写明应用版本（**设置 › 关于**）、平台、站源和操作步骤；播放问题附上 **设置 › 诊断 › 播放调试日记** 里复制的日志。
+### 隐私、使用条款与免责声明
 
-## 检查更新与使用统计
+- **本地保存**：收藏、阅读进度、播放历史、搜索记录、设置与自定义背景均保存在本机；导入导出的 zip 文件由用户自行保管。
+- **不托管内容**：本应用不存储、不上传、不分发任何音视频、漫画、小说或游戏文件；所有内容均来自第三方站点，版权归原权利人所有。
+- **非官方关联**：本项目与 E-Hentai、DLsite、ASMR.one、JavDB、JavLib、DickDrainers、IRMLAB、Hanime1、Pornhub 等站点及其运营方无任何关联，相关名称与商标归各自权利人所有。
+- **第三方模块与插件**：站源模块、IDJ 插件与翻译接口由第三方提供或托管，请只安装可信来源；因使用第三方模块产生的问题由使用者自行承担。
+- **18 岁以上**：本项目包含成人向内容，请确认你已达到法定成年年龄，并遵守所在地法律法规及站点服务条款，不得用于违法或商业用途。
+- **按现状提供**：本项目不对可用性、稳定性或适用性作任何保证，作者不承担由此产生的直接或间接损失。如不同意上述条款，请立即停止使用并卸载本应用。
+- **侵权处理**：如认为本项目侵犯了你的合法权益，请通过 Issue 联系，核实后会及时处理。
 
-| 请求 | 发送内容 |
-| --- | --- |
-| 检查更新 | 不发送任何数据，只读取最新版本号。启动时检查一次，有新版时每次启动都会提示，可选择忽略此版本或不再提醒 |
-| 匿名使用统计 | 只发送：首次统计时生成的随机编号（与设备、账号无关）、应用版本号、平台（Android / iOS / Windows / macOS）、构建标识（固定为 `guoapp`） |
+### 上游项目与致谢
 
-不发送观看记录、追剧、搜索、站源设置或其他任何个人数据，接收端代码见 [`worker/`](worker)。两项都可以在 **设置 › 关于** 分别关闭，关闭后应用不会再发出对应的请求。
+详细的上游仓库、许可证与修改说明见 [CREDITS.md](CREDITS.md)。主要上游项目：
 
-## 免责声明
+- [guoapp](https://github.com/Xanerix/guoapp)（GPL-3.0）及原始作者 [fish2018](https://github.com/fish2018)：原始工程基础、站源模块、播放器、下载、追剧、多用户与备份等能力。
+- [KikoFlu](https://github.com/Meteor-Sage/KikoFlu)（GPL-3.0，另见 fork [pa-jesusf/KikoFlu](https://github.com/pa-jesusf/KikoFlu)）：音频模块、播放器与相关设置的移植来源。
+- [JHenTai](https://github.com/jiangtian616/JHenTai)（Apache-2.0）：漫画模块数据组织、E-Hentai / ExHentai 解析规则与阅读设置参考。
+- [Readest](https://github.com/readest/readest)（AGPL-3.0）：EPUB 导入 / 阅读 / 批注与免费翻译接口行为参考。
+- [Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)（AGPL-3.0）：部分内置 IDJ 插件描述注明的来源项目。
+- 感谢原 guoapp 赞助者 [mnyyds](https://github.com/mnyyds)，以及 Flutter、media_kit / libmpv、FFmpeg、goja、audio_service、just_audio 等所有第三方开源依赖。
 
-应用首次打开时会显示以下使用条款，同意后才能使用。
+本项目以 [GNU GPL v3.0](LICENSE) 发布。上游项目与第三方组件保留其各自许可证；再分发时请保留 [LICENSE](LICENSE)、[CREDITS.md](CREDITS.md) 及上游许可证声明。
 
-- 本项目是开源软件，框架与模块商店中的站源模块代码公开，仅供个人学习与技术研究，**不收费，不提供任何付费服务**。
-- 本项目与红果短剧及其他各站源的运营方**无任何关联**，未获得其授权或认可；文中提到的名称和商标归各自权利人所有。
-- 应用本身**不存储、不上传、不分发任何影视内容**，所有内容均来自第三方站点，版权归原权利人所有；应用不解除源站 VIP 或其他授权限制。
-- 除内置的红果外，站源以模块形式由使用者自行安装，模块会访问安装时列出的第三方站点；**从文件或地址安装的模块未经模块商店收录，请只安装可信来源的模块，由此产生的后果由使用者自行承担**。
-- 通过本应用观看或下载的内容仅供试看和个人学习交流，**请于下载后 24 小时内删除**；如喜欢相关作品，请支持正版。
-- **不得在任何公开平台（如社交媒体、短视频平台、论坛、公开群组等）宣传、分享本应用及其安装包、下载链接或通过本应用获取的内容**。
-- 站源内容（包括其中的广告、链接、二维码、联系方式等）均由第三方提供，**请自行鉴别真伪，切勿轻信其中的充值、投资、博彩、兼职等信息；由此造成的任何财产损失，作者不承担任何责任**。
-- 观看记录、追剧和下载等数据只保存在本设备，联网发送的内容见 [检查更新与使用统计](#检查更新与使用统计)。
-- 使用者应遵守所在地法律法规及各站点的服务条款，**不得将本应用用于违法或商业用途；因使用本项目产生的一切后果由使用者自行承担**。
-- 本项目按「现状」提供，不对可用性、稳定性或适用性作任何保证，**作者不承担由此造成的任何直接或间接损失**。
-- 如不同意以上条款，**请立即停止使用并卸载本应用**。
-- 如认为本项目侵犯了你的合法权益，请通过 Issue 联系，核实后会及时处理。
+### 开发
 
-## 致谢
+构建、测试、架构与发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)，参与开发与编写社区站源见 [CONTRIBUTING.md](CONTRIBUTING.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-感谢以下赞助者对本项目的支持：
+---
 
-- [mnyyds](https://github.com/mnyyds)
+## English
 
-## 许可
+### Overview
 
-本项目以 [GNU GPL v3.0](https://www.gnu.org/licenses/gpl-3.0.html) 发布，全文见 [LICENSE](LICENSE)。第三方依赖遵循各自的许可证。
+**The God of Hentai** is a cross-platform Flutter content aggregation client rebuilt on top of the source-module, player, and download toolchain of [guoapp](https://github.com/Xanerix/guoapp). It brings five sections into a single liquid-glass interface:
 
-## 开发
+- **Audio**: ASMR One, Japanese ASMR, and DLsite audio
+- **Manga**: E-Hentai / ExHentai
+- **Video**: Info (DickDrainers / IRMLAB / JavDB / JavLib), Sources (hentai & 3D), and My Favorites
+- **GAL & Novels**: DLsite game information and favorites, plus an EPUB reader with translation
+- **Mine**: module settings, unified data import/export, appearance, and privacy settings
 
-构建、测试、架构和发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)，参与开发和编写社区站源见 [CONTRIBUTING.md](CONTRIBUTING.md)，版本更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+> The unified entry point is `lib/main.dart`; the original standalone guoapp entry remains available in `lib/main_guoapp.dart`.
+
+### New Features (The God of Hentai)
+
+#### 1. Unified Shell & Global Experience
+
+- **Five-section navigation**: a floating liquid-glass dock switches between Audio, Manga, Video, GAL & Novels, and Mine. Each module also uses a floating secondary capsule bar, and background state is preserved while switching.
+- **Immersive behavior**: entering full-screen video playback hides both global and secondary navigation capsules; immersive audio playback and EPUB reading hide the capsules and floating mini-player. The global mini-player can be dragged with a long press and does not disappear on pull-to-refresh.
+- **Safe mode**: enabled by default on every launch. It blurs cover images only, leaving text and buttons readable, and can be toggled from the bottom dock.
+- **Appearance**: global custom background image with picking, cropping, persistence, and automatic application; liquid-glass widgets; light / dark themes; page-transition animations and reduced-motion support.
+- **Custom app name**: change the in-app name, window title, and task-switcher label under Mine › Software Settings. The home-screen name is determined by the package metadata.
+- **Cross-device input**: layouts adapt to phones, tablets, and desktops; safe areas cover iPhone notches and Dynamic Islands. Left-click maps to tap and right-click maps to long-press, so every interaction works on both desktop and touch devices.
+- **Bilingual**: both the UI and documentation are available in Simplified Chinese and English.
+
+#### 2. Audio
+
+- **Aggregated sources**: ASMR One, Japanese ASMR (JASMR), and DLsite audio updates. Search by keyword, circle, RJ code, CV, or tag, and switch sources quickly.
+- **Browsing & details**: original cover aspect ratios across all three sites; Japanese ASMR reuses Cloudflare sessions and adapts to dynamic routes; DLsite informational feeds, RJ search, work details, ratings, sales, favorite counts, tags, and descriptions; split left/right detail layout with rating and playlist status in the top bar.
+- **Playback**: mini-player and global floating mini-player, queues and playlists, favorites, local and online marks, playback history, lyrics with a full-screen lyric lock mode, and audio settings. Playlist features that depend on an asmr.one account are skipped automatically when unavailable.
+- **Mine tabs**: tab visibility and order are configurable; online favorites and playlists are included in unified export/import.
+
+#### 3. Manga
+
+- **Sites & account**: E-Hentai / ExHentai switching, cookie import from the clipboard, in-app web login, username/password login, and login-state management; optionally redirect to the non-exhentai site.
+- **Browsing & search**: list, waterfall, and grid layouts; search syntax aligned with EHWiki; namespace-aware tag filters, Japanese-title preference, thumbnail size, and per-row count settings.
+- **Detail page**: rating and favorite actions, tags grouped by namespace, horizontal comments, page count/size, and other metadata; favorite-heart display fixes.
+- **Quick Search**: locally stored categories with custom names and create/rename/delete actions. Selecting text on a detail page creates a quick search with a chosen category and keyword highlighting. The quick-search drawer slides in from the right and presents collapsible categories; the secondary capsule page keeps a two-column card layout. Categories and entries travel with unified data export/import.
+- **Reader**: list, single-page, double-page, left-to-right and right-to-left reading modes; image spacing, preloading, auto page turning, tap-to-toggle UI, failed-image retry, reading progress and history, “last read here” marker on the home page, and optional auto-add to the random pool after favoriting.
+- **Rules & privacy**: local block rules, random pool, comment and favorite-folder preferences, app lock, background-resume verification, album hiding, and blur masks. A dedicated database does not read or write JHenTai data on the device, and JHenTai-compatible import/export is supported.
+
+#### 4. Video
+
+Secondary navigation: **Info / Sources / My Favorites**.
+
+**Info**
+
+- **DickDrainers**: persisted web session and page snapshots, lists and details, playback and downloads.
+- **IRMLAB**: full catalog and details; detail images can be tapped to zoom, with a link back to the original page and cached list loading.
+- **JavDB**: public lists and search, a read-only JavDB IDJ source, cookie login sessions, detail pages, and magnet links with green indicators and offline favorite / want-to-watch support; list and detail snapshots are cached locally for faster loading.
+- **JavLib**: cookie / verification session reuse, three-column list layout, details, and favorites.
+
+**Sources (Hentai & 3D)**
+
+- Discovery, detail, playback, and download pipelines based on the hanime1 module and native core; reuses guoapp source modules, player, download, and storage capabilities.
+- Adaptive cover aspect ratios with bottom-right zoom controls; work playback URL parsing and built-in playback for direct links and local video.
+- Manage sources, UI modes, history, downloads, playback, danmaku, storage, backup, and network under Mine › Sources (Hentai & 3D) Settings.
+
+**My Favorites**
+
+- Local favorites and local playlists (default 2D / 3D lists), with search and detail navigation; long-press or right-click a work to add it to or remove it from a playlist.
+
+**Source Subscriptions & Aggregated Playback**
+
+- **IDJ source subscriptions**: built-in generic IDJ plugin runtime and subscription catalog (39 plugins, including read-only JavDB, Pornhub Shorties, Tik.porn, PornPics, and more). Supports subscription import, enabling/disabling sources, per-source search, and cross-source aggregated playback resolution.
+- JavDB, JavLib, DickDrainers, and IRMLAB details and playback use enabled subscription sources with per-source detection and resolution. Fixed standalone MissAV / Pornhub / aggregator entries have been consolidated into subscription-source management.
+
+#### 5. GAL & Novels
+
+**Game Info & My Favorites**
+
+- **DLsite game info**: catalog lists, search and sales filtering, work details, ratings / sales / favorite counts / descriptions, and opening the original page; split left/right detail layout.
+- **Favorites & reviews**: game likes, marks, personal ratings, and review editing (long-press / right-click to edit); local tag, circle, and CV preference management.
+- **My Favorites**: game likes and marks, saved novels, book reviews, and category-based browsing/export of excerpts, highlights, underlines, and notes.
+
+**EPUB Novels**
+
+- **Bookshelf & import**: quick import that copies the original file and reads metadata/cover without fully unpacking the book on import; background reading-cache prewarming; book metadata/cover editing, batch import, and deletion that keeps reviews and notes.
+- **Reader**: paged reading with progress memory; font, font size, line height, background, text color, and translation color settings; highlighting, underlining, notes, summaries, book reviews, and copy/export.
+- **Embedded audio**: parses EPUB 3 embedded audio into custom playback cards, with a global playback-speed setting that takes effect immediately during playback.
+- **Notch & Dynamic Island adaptation**: top illustrations are capped at about one quarter of the viewport height and moved below the notch/Dynamic Island safe area so they are neither clipped nor covered. Current page / total pages appears on the left of the Dynamic Island, while time and battery appear on the right (desktop shows a progress bar and percentage instead).
+- **Auto translation**: integrates Readest's free translation endpoints (Google / Azure Bing / Yandex) with automatic fallback. Translates the visible screen and adjacent paragraphs first, prefetches about two pages ahead, and continues automatically while scrolling. Only non-Chinese lines are translated; Chinese lines are skipped.
+
+#### 6. Mine & Data Transfer
+
+- **Unified favorites/settings export & import**: a single zip bundles global settings and toggles, audio (online favorites and playlists), manga (random pool, reading progress, quick searches, block rules, settings), video (My Favorites, 2D / 3D lists, history), and GAL (local tag / circle / CV favorites, game favorites, novels). It supports migration between Windows and iOS and merges/deduplicates entries on import without deleting existing local data.
+- **Module settings hub**: audio settings, manga settings, Sources (Hentai & 3D) settings, JavDB / JavLib settings & Mine, Dick Drainer settings & Mine, and software settings.
+- **Software settings**: EPUB audio playback speed, custom app name, custom global background, and unified data export/import.
+
+### Inherited Features (from guoapp)
+
+The following capabilities come from upstream guoapp and remain in the unified project, primarily powering Video › Sources (Hentai & 3D), the player, downloads, and settings. The original standalone entry is still available via `lib/main_guoapp.dart`.
+
+#### Source Module System
+
+- Sources are installed, updated, and removed as standalone `.zip` modules; the app itself does not hard-code a fixed set of sources. Modules can come from the online repository, built-in bundles, or manual installation.
+- Modules run on a Go native core with a JavaScript runtime (goja), with module permission-domain prompts, module variables, and source switching.
+- Removing a source keeps tracking, watch history, and downloads; reinstalling restores visibility.
+- Multi-user and permissions: administrators can choose accessible sources per user, allow or deny downloads, require login at startup, and enable app lock.
+
+#### Multi-Device Player
+
+- **UI modes**: automatic, TV, phone, tablet, and window modes; phones lock to portrait and TV forces landscape.
+- **Desktop**: video on the left and episode list on the right, wide/full-screen modes, hover controls, and shortcuts including Space, Enter, arrow keys, Page Up / Page Down, and M.
+- **Phone**: portrait immersive playback, vertical swipe to change episodes, horizontal swipe to seek, long-press the video for playback settings, long-press both sides for speed playback, and lock mode; double-tap sides to seek, left-half vertical swipe for brightness, and right-half vertical swipe for volume.
+- **Tablet & TV**: separate portrait/landscape layouts and a TV remote control overlay.
+- **Shared capabilities**: next-episode prebuffering and resume; 0.5×–3× speed in 0.05× steps; remembered quality and speed; decoder switching (hardware / software / compatible rendering); picture-in-picture and background playback; automatic mini-window when leaving the app; casting (not available on iOS); danmaku sending, styles, display area, keyword blocking, merging, and a playback debug log.
+
+#### Tracking, History & Downloads
+
+- Following / not-following groups with new-episode counts; background check of unfinished followed shows every 30 minutes; search, source filtering, and batch removal.
+- Watch history grouped into Today / Yesterday / Earlier, with search, filtering, and multi-select deletion.
+- Downloads split into In Progress and Downloaded; batch episode selection, pause/resume/retry; automatic merging into standard MP4 files after download (m3u8 merging and source decryption), saved as `download directory/show name/episode N.mp4`; missing-episode repair and export to the system Movies folder.
+- WebDAV sync and backup, full local backup/restore, LAN WebDAV and module services, data-directory migration, and compatibility with older backups and downloads.
+- Proxy settings: automatic / direct / manual (HTTP, HTTPS, SOCKS5).
+
+#### Settings & Privacy
+
+- The original nine guoapp settings groups: Appearance, Playback, Danmaku, Download, Storage, Proxy, Users, About, and Diagnostics.
+- System or preset accent colors; light / dark / system themes; floating bottom bar, top navigation, or sidebar; blurred home covers and adult-content masking.
+- Anonymous usage statistics and update checks can both be disabled in settings; playback debug log and diagnostic logs are available.
+
+### Installation
+
+- **iOS**: download an unsigned IPA from [Releases](https://github.com/chiggaluo/the-god-of-hentai/releases) (for example the `hengtai-ios-latest` release asset) and install it with your own signing or sideloading tool. Repository releases currently focus on unsigned iOS IPAs; check Releases for the latest version.
+- **Windows / other platforms**: build with Flutter 3.x and the Go toolchain by following [DEVELOPMENT.md](DEVELOPMENT.md). Windows output is generated under `build/windows/x64/runner/Release/`; `scripts/deploy_windows_desktop.py` can overwrite-sync a new build to the fixed deployment directory while preserving `userdata`.
+- Some sites require login cookies, accounts, or a local network proxy; configure them in the corresponding module settings.
+
+### Usage Notes
+
+1. Safe mode (blurred covers) is enabled by default on first launch and can be toggled from the bottom dock.
+2. **Manga**: sign in to E-Hentai / ExHentai under Mine › Manga Settings › Account, then manage categories and common searches in Quick Search.
+3. **Video**: switch between DickDrainers / IRMLAB / JavDB / JavLib under Info; manage hentai and 3D sources under Sources; open module-specific video settings from Mine.
+4. **GAL & Novels**: import EPUB files under Novels and tap Auto Translate to translate foreign-language paragraphs with the selected endpoints; view game favorites and book notes under My Favorites.
+5. **Migration**: export a unified zip from Mine › Data Import/Export and import it on another device to merge entries.
+
+### Privacy, Terms & Disclaimer
+
+- **Local storage**: favorites, reading progress, playback history, search history, settings, and custom backgrounds stay on the device; exported/imported zip files are kept by the user.
+- **No content hosting**: this app does not store, upload, or distribute any audio, video, manga, novel, or game files. All content comes from third-party sites and remains the property of its respective rights holders.
+- **No affiliation**: this project is not affiliated with E-Hentai, DLsite, ASMR.one, JavDB, JavLib, DickDrainers, IRMLAB, Hanime1, Pornhub, or their operators. Names and trademarks belong to their respective owners.
+- **Third-party modules and plugins**: source modules, IDJ plugins, and translation endpoints are provided or hosted by third parties. Install only trusted sources; users are responsible for issues caused by third-party modules.
+- **Adults only**: this project contains adult content. Confirm that you are of legal adult age and comply with local laws and site terms; do not use it for illegal or commercial purposes.
+- **Provided as-is**: no warranty is made regarding availability, stability, or fitness for a particular purpose, and the author is not liable for direct or indirect damages. If you disagree with these terms, stop using and uninstall the app immediately.
+- **Takedown requests**: if you believe this project infringes your rights, open an Issue and it will be handled after verification.
+
+### Credits & License
+
+See [CREDITS.md](CREDITS.md) for upstream repositories, licenses, and modification notes. Main upstream projects:
+
+- [guoapp](https://github.com/Xanerix/guoapp) (GPL-3.0) and original author [fish2018](https://github.com/fish2018): original project foundation, source modules, player, downloads, tracking, multi-user support, and backup features.
+- [KikoFlu](https://github.com/Meteor-Sage/KikoFlu) (GPL-3.0; also fork [pa-jesusf/KikoFlu](https://github.com/pa-jesusf/KikoFlu)): source of the ported audio module, player, and related settings.
+- [JHenTai](https://github.com/jiangtian616/JHenTai) (Apache-2.0): reference for manga data organization, E-Hentai / ExHentai parsing rules, and reading settings.
+- [Readest](https://github.com/readest/readest) (AGPL-3.0): reference for EPUB import, reading, annotation, and free translation endpoint behavior.
+- [Hentai-Park](https://github.com/twobirdsfly/Hentai-Park) (AGPL-3.0): source noted by some bundled IDJ plugin descriptions.
+- Thanks to the original guoapp sponsor [mnyyds](https://github.com/mnyyds), and to Flutter, media_kit / libmpv, FFmpeg, goja, audio_service, just_audio, and all other open-source dependencies.
+
+This project is released under [GNU GPL v3.0](LICENSE). Upstream projects and third-party components retain their own licenses; redistributions should preserve [LICENSE](LICENSE), [CREDITS.md](CREDITS.md), and upstream license notices.
+
+### Development
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for build, test, architecture, and release instructions, [CONTRIBUTING.md](CONTRIBUTING.md) for contributing and writing community source modules, and [CHANGELOG.md](CHANGELOG.md) for version history.
