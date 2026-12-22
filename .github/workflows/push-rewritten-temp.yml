@@ -1,0 +1,35 @@
+name: Push rewritten history (temp)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cleanup_bundle_url.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Force push rewritten bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          url=$(tr -d '\r\n' < cleanup_bundle_url.txt)
+          echo "Fetching bundle: $url"
+          curl -fL --retry 5 --retry-delay 5 -o /tmp/rewritten.bundle "$url"
+          rm -rf /tmp/rewritten.git && mkdir -p /tmp/rewritten.git
+          git init --bare /tmp/rewritten.git >/dev/null
+          git -C /tmp/rewritten.git fetch /tmp/rewritten.bundle 'refs/heads/main:refs/heads/main' 'refs/tags/*:refs/tags/*'
+          echo "new main: $(git -C /tmp/rewritten.git rev-parse refs/heads/main)"
+          git -C /tmp/rewritten.git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C /tmp/rewritten.git push --force origin refs/heads/main:refs/heads/main
+          git -C /tmp/rewritten.git push --force origin 'refs/tags/*:refs/tags/*'
