@@ -22,7 +22,7 @@ import '../ui/theme/global_glass_theme.dart';
 import 'src/widgets/liquid_glass.dart';
 import 'src/widgets/mini_player.dart';
 import '../ui/unified/custom_background.dart';
-
+import '../ui/unified/unified_chrome.dart';
 
 /// 音频模块的全局运行时启动：恢复登录态，并初始化播放器（否则播放会抛
 /// LateInitializationError）。
@@ -48,11 +48,8 @@ class _KikoRuntimeBootstrapState extends ConsumerState<KikoRuntimeBootstrap> {
             .read(audioPlayerControllerProvider.notifier)
             .initialize()
             .catchError((Object e, StackTrace st) {
-          LogService.instance.error(
-            '初始化音频播放器失败: $e\n$st',
-            tag: 'Audio',
-          );
-        }),
+              LogService.instance.error('初始化音频播放器失败: $e\n$st', tag: 'Audio');
+            }),
       );
       try {
         final history = PlaybackHistoryService.instance;
@@ -76,10 +73,8 @@ class _KikoRuntimeBootstrapState extends ConsumerState<KikoRuntimeBootstrap> {
 /// 与模糊透出来，按钮、卡片、工具栏都呈现液态玻璃质感。
 ThemeData buildKikoGlassTheme() => buildGlobalGlassTheme();
 
-Widget _kikoTheme(Widget child) => Theme(
-      data: buildKikoGlassTheme(),
-      child: child,
-    );
+Widget _kikoTheme(Widget child) =>
+    Theme(data: buildKikoGlassTheme(), child: child);
 
 /// 音频板块：复刻原版 KikoFlu 的横屏布局——左侧是主页/搜索/我喜欢导航栏，
 /// 右侧是当前页面；原来的「设置」已挪到统一软件的「我的 → 音声设置」。
@@ -243,8 +238,7 @@ class _AudioRailItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected
                           ? Colors.white
                           : Colors.white.withValues(alpha: 0.62),
@@ -261,59 +255,74 @@ class _AudioRailItem extends StatelessWidget {
 }
 
 /// 全局悬浮迷你播放器：挂在 MaterialApp.builder 最外层，因此切换 6 个内容
-/// 板块、进入“我的”、打开设置/搜索/详情等任何路由时都保持显示。
+/// 板块、进入“我的”、打开设置/搜索/详情等路由时都保持显示；
+/// 进入音频播放详情页（全屏播放页）时隐藏，返回后恢复，避免小窗叠在详情页上。
 class KikoGlobalMiniPlayerOverlay extends ConsumerWidget {
   const KikoGlobalMiniPlayerOverlay({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final track = ref.watch(currentTrackProvider);
-    final hasTrack = track.valueOrNull != null;
-    final screenSize = MediaQuery.sizeOf(context);
-    final stored = ref.watch(miniPlayerPositionProvider);
-    final playerWidth = (screenSize.width - 132).clamp(
-      220.0,
-      (screenSize.width - 16).clamp(220.0, double.infinity),
-    );
-    final defaultPos = MiniPlayerPositionNotifier.defaultPositionFor(
-      screenSize,
-      height: 100,
-    );
-    final raw = stored ?? defaultPos;
-    final left = raw.dx.clamp(
-      MiniPlayerPositionNotifier.edgeMargin,
-      (screenSize.width - playerWidth - MiniPlayerPositionNotifier.edgeMargin)
-          .clamp(MiniPlayerPositionNotifier.edgeMargin, double.infinity),
-    );
-    final top = raw.dy.clamp(
-      MiniPlayerPositionNotifier.edgeMargin,
-      (screenSize.height - 104 - MiniPlayerPositionNotifier.edgeMargin).clamp(
-        MiniPlayerPositionNotifier.edgeMargin,
-        double.infinity,
-      ),
-    );
-    return Positioned(
-      left: left,
-      top: top,
-      width: playerWidth,
-      child: hasTrack
-          ? _kikoTheme(
-              const Material(
-                type: MaterialType.transparency,
-                child: MiniPlayer(),
-              ),
-            )
-          : const SizedBox.shrink(),
+    return ValueListenableBuilder<bool>(
+      valueListenable: unifiedCapsuleRouteObserver.hideFloatingMiniPlayer,
+      builder: (context, hideMiniPlayer, _) {
+        if (hideMiniPlayer) return const SizedBox.shrink();
+
+        final track = ref.watch(currentTrackProvider);
+        final hasTrack = track.valueOrNull != null;
+        final screenSize = MediaQuery.sizeOf(context);
+        final stored = ref.watch(miniPlayerPositionProvider);
+        final playerWidth = (screenSize.width - 132).clamp(
+          220.0,
+          (screenSize.width - 16).clamp(220.0, double.infinity),
+        );
+        final safeBottom = MediaQuery.paddingOf(context).bottom;
+        final bottomClearance = MiniPlayerPositionNotifier.bottomClearanceFor(
+          safeBottom,
+        );
+        final defaultPos = MiniPlayerPositionNotifier.defaultPositionFor(
+          screenSize,
+          height: MiniPlayerPositionNotifier.defaultPlayerHeight,
+          bottomClearance: bottomClearance,
+        );
+        final raw = stored ?? defaultPos;
+        final left = raw.dx.clamp(
+          MiniPlayerPositionNotifier.edgeMargin,
+          (screenSize.width -
+                  playerWidth -
+                  MiniPlayerPositionNotifier.edgeMargin)
+              .clamp(MiniPlayerPositionNotifier.edgeMargin, double.infinity),
+        );
+        final top = raw.dy.clamp(
+          MiniPlayerPositionNotifier.edgeMargin,
+          (screenSize.height -
+                  bottomClearance -
+                  MiniPlayerPositionNotifier.defaultPlayerHeight)
+              .clamp(MiniPlayerPositionNotifier.edgeMargin, double.infinity),
+        );
+        return Positioned(
+          left: left,
+          top: top,
+          width: playerWidth,
+          child: hasTrack
+              ? _kikoTheme(
+                  const Material(
+                    type: MaterialType.transparency,
+                    child: MiniPlayer(),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        );
+      },
     );
   }
 }
+
 /// 打开 KikoFlu 原版设置页（统一软件「我的 → 音声设置」）。
 Future<void> openKikoAudioSettings(BuildContext context) {
   return Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
-      builder: (_) => _kikoTheme(
-        const KikoGlassBackdrop(child: SettingsScreen()),
-      ),
+      builder: (_) =>
+          _kikoTheme(const KikoGlassBackdrop(child: SettingsScreen())),
     ),
   );
 }
@@ -322,9 +331,8 @@ Future<void> openKikoAudioSettings(BuildContext context) {
 Future<void> openKikoAudioSearch(BuildContext context) {
   return Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
-      builder: (_) => _kikoTheme(
-        const KikoGlassBackdrop(child: SearchScreen()),
-      ),
+      builder: (_) =>
+          _kikoTheme(const KikoGlassBackdrop(child: SearchScreen())),
     ),
   );
 }

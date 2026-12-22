@@ -14,6 +14,7 @@ import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
 import '../../wide_window.dart';
 import '../app_scope.dart';
+import '../unified/unified_chrome.dart';
 import 'audio_player_page.dart';
 import 'landscape_player_page.dart';
 import 'mini_player.dart';
@@ -72,6 +73,8 @@ class _PlaybackPageState extends State<PlaybackPage> {
     _pip.onDiagnostic = _recordPiPDiagnostic;
     if (Platform.isIOS) _pip.onSeek = _seekInPictureInPicture;
     _bind();
+    // 进入视频播放页时立刻隐藏全局音频小播放器；纯音频内容不占用该状态。
+    setUnifiedVideoPlaybackOwner(this, !_audio);
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
   }
 
@@ -131,6 +134,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
     } else {
       widget.handle.dispose();
     }
+    // 后台 dock 会先把自己注册为视频播放占用方；这里再注销当前页面，
+    // 保证视频在后台继续播放时状态不断档，音频小播放器不会闪回。
+    setUnifiedVideoPlaybackOwner(this, false);
     super.dispose();
   }
 
@@ -139,6 +145,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
     _sync();
     final wide = _measure();
     final audio = _session.audio;
+    if (audio != _audio) {
+      setUnifiedVideoPlaybackOwner(this, !audio);
+    }
     if (wide != _wideVideo || audio != _audio) {
       setState(() {
         _wideVideo = wide;

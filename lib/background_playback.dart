@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 
 import 'playback_session.dart';
 import 'ui/player/playback_handle.dart';
+import 'ui/unified/unified_chrome.dart';
 
 class BackgroundPlaybackController extends ChangeNotifier {
   PlaybackHandle? _handle;
@@ -21,6 +22,20 @@ class BackgroundPlaybackController extends ChangeNotifier {
         current.detail.episodes.length == episodeCount;
   }
 
+  /// 后台正在播放的如果是有画面的视频，也按「视频播放中」隐藏音频小播放器；
+  /// 暂停、出错、回收或纯音频内容都不占用该状态。
+  void _syncUnifiedVideoPresence() {
+    final session = _handle?.session;
+    setUnifiedVideoPlaybackOwner(
+      this,
+      session != null &&
+          session.usable &&
+          !session.audio &&
+          !session.paused &&
+          session.error == null,
+    );
+  }
+
   void dock(PlaybackHandle handle, {bool deferNotify = false}) {
     if (_disposed || identical(_handle, handle)) return;
     final previous = _handle;
@@ -32,6 +47,7 @@ class BackgroundPlaybackController extends ChangeNotifier {
     handle.session.setDocked(true);
     handle.session.addListener(_sessionChanged);
     handle.session.setForeground(_appVisible);
+    _syncUnifiedVideoPresence();
     if (deferNotify) {
       _scheduleNotify();
     } else {
@@ -54,6 +70,7 @@ class BackgroundPlaybackController extends ChangeNotifier {
     _handle = null;
     current.session.removeListener(_sessionChanged);
     current.session.setDocked(false);
+    setUnifiedVideoPlaybackOwner(this, false);
     notifyListeners();
     return current;
   }
@@ -87,6 +104,7 @@ class BackgroundPlaybackController extends ChangeNotifier {
     current.session.removeListener(_sessionChanged);
     current.session.setDocked(false);
     current.dispose();
+    setUnifiedVideoPlaybackOwner(this, false);
     notifyListeners();
   }
 
@@ -116,11 +134,15 @@ class BackgroundPlaybackController extends ChangeNotifier {
 
   void _sessionChanged() {
     final current = _handle;
-    if (current == null) return;
+    if (current == null) {
+      setUnifiedVideoPlaybackOwner(this, false);
+      return;
+    }
     if (!current.session.usable) {
       stop();
       return;
     }
+    _syncUnifiedVideoPresence();
     notifyListeners();
   }
 
@@ -129,6 +151,7 @@ class BackgroundPlaybackController extends ChangeNotifier {
     _disposed = true;
     final current = _handle;
     _handle = null;
+    setUnifiedVideoPlaybackOwner(this, false);
     if (current != null) {
       current.session.removeListener(_sessionChanged);
       current.session.setDocked(false);

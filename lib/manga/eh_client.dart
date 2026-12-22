@@ -333,6 +333,107 @@ class EhClient {
     }
   }
 
+  static final RegExp _cookieNamePattern = RegExp(r'^[A-Za-z0-9_\-\.]+$');
+  static const Set<String> _cookieAttributeNames = {
+    'path',
+    'domain',
+    'expires',
+    'max-age',
+    'samesite',
+    'secure',
+    'httponly',
+    'priority',
+    'partitioned',
+    'version',
+    'comment',
+  };
+
+  bool _isCookieName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.isEmpty || _cookieAttributeNames.contains(lower)) return false;
+    return _cookieNamePattern.hasMatch(name);
+  }
+
+  /// 解析剪贴板 / WebView 拿到的 Cookie。
+  /// 支持 `a=b; c=d`、带 `Cookie:` 前缀的多行文本，以及 Cookie-Editor
+  /// 导出的 JSON 数组/对象。只保留实际 Cookie，忽略 Path、Expires 等属性。
+  Map<String, String> parseCookieMap(String raw) {
+    final out = <String, String>{};
+    final text = raw.trim();
+    if (text.isEmpty) return out;
+
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is String) {
+        return parseCookieMap(decoded);
+      }
+      if (decoded is List) {
+        for (final item in decoded) {
+          if (item is Map) {
+            final name = (item['name'] ?? '').toString().trim();
+            final value = (item['value'] ?? '').toString().trim();
+            if (_isCookieName(name) && value.isNotEmpty) out[name] = value;
+          }
+        }
+        if (out.isNotEmpty) return out;
+      } else if (decoded is Map) {
+        for (final entry in decoded.entries) {
+          final name = entry.key.toString().trim();
+          final value = entry.value?.toString().trim() ?? '';
+          if (_isCookieName(name) && value.isNotEmpty) out[name] = value;
+        }
+        if (out.isNotEmpty) return out;
+      }
+    } catch (_) {}
+
+    for (final rawLine in text.replaceAll('\r', '\n').split('\n')) {
+      var line = rawLine.trim();
+      if (line.isEmpty) continue;
+      if (line.toLowerCase().startsWith('cookie:')) {
+        line = line.substring('cookie:'.length).trim();
+      }
+      for (final part in line.split(';')) {
+        final s = part.trim();
+        final eq = s.indexOf('=');
+        if (eq <= 0) continue;
+        final name = s.substring(0, eq).trim();
+        var value = s.substring(eq + 1).trim();
+        if (value.length >= 2 &&
+            ((value.startsWith('"') && value.endsWith('"')) ||
+                (value.startsWith("'") && value.endsWith("'")))) {
+          value = value.substring(1, value.length - 1).trim();
+        }
+        if (!_isCookieName(name) || value.isEmpty) continue;
+        out[name] = value;
+      }
+    }
+    return out;
+  }
+
+  /// 用浏览器 / 内置网页登录得到的 Cookie 保存登录态。
+  /// 不需要再次向论坛提交账号密码，适合手机端账号密码登录被拦截的情况。
+  Future<String> loginWithCookies(String rawCookie, {String? userName}) async {
+    final cookies = parseCookieMap(rawCookie);
+    final memberId = (cookies['ipb_member_id'] ?? '').trim();
+    final passHash = (cookies['ipb_pass_hash'] ?? '').trim();
+    if (memberId.isEmpty || passHash.isEmpty) {
+      throw MangaException(
+        'Cookie 不完整：需要同时包含 ipb_member_id 和 ipb_pass_hash。'
+        '请先在浏览器登录 e-hentai.org，再复制完整 Cookie 后重试。',
+      );
+    }
+    final header = cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+    final trimmedName = (userName ?? '').trim();
+    final displayName = trimmedName.isEmpty ? 'E-Hentai 账户' : trimmedName;
+    await JhentaiStore.instance.saveAccountCookies(
+      header,
+      userName: displayName,
+      memberId: memberId,
+    );
+    await refreshSettings();
+    return '已登录：$displayName（UID $memberId）';
+  }
+
   Future<MangaPageResult> _parseGalleryPageOffThread(
     String body,
     String base,

@@ -49,6 +49,8 @@ void main() {
 </package>''');
     add('OEBPS/Images/cover.jpg', 'fake-cover-bytes');
     add('OEBPS/Images/pic.png', 'fake-pic-bytes');
+    add('OEBPS/Images/char.png', 'fake-char-bytes');
+    add('OEBPS/Images/scene-bg.png', 'fake-scene-bg-bytes');
     add('OEBPS/audio/voice.ogg', 'fake-audio-bytes');
     add('OEBPS/audio/bgm.mp3', 'fake-mp3-bytes');
     add(
@@ -58,6 +60,8 @@ void main() {
 <p>Hello world, this is an English line.</p>
 <p>这是中文翻译行。</p>
 <img src="../Images/pic.png" alt="pic"/>
+<svg xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="../Images/char.png" width="120" height="240"/></svg>
+<div style="background-image: url('../Images/scene-bg.png'); width: 200px; height: 120px;"></div>
 <p>日本語のテストです。</p>
 <audio controls="controls" autoplay="autoplay" src="../audio/voice.ogg"></audio>
 <p><audio controls="controls"><source src="../audio/bgm.mp3" type="audio/mpeg"/></audio></p>
@@ -85,7 +89,17 @@ void main() {
     expect(html, contains('Hello world, this is an English line.'));
     expect(html, contains('这是中文翻译行。'));
     expect(html, contains('OEBPS/Images/pic.png'));
+    expect(html, contains('OEBPS/Images/char.png'));
+    expect(html, contains('OEBPS/Images/scene-bg.png'));
+    expect(html, isNot(contains('../Images/scene-bg.png')));
+    expect(html, isNot(contains('../Images/char.png')));
     expect(html, isNot(contains('../Images/pic.png')));
+    expect(html, contains('height: 25vh'));
+    expect(
+      html,
+      contains("querySelectorAll('img, image, use, object, embed, [style]')"),
+    );
+    expect(html, contains('sticky-prev-stack'));
     expect(html, contains('data-chapter-index="2"'));
     expect(html, contains('sticky-prev'));
     expect(html, contains('shouldTranslate'));

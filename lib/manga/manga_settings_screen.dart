@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'eh_client.dart';
+import 'eh_web_login_screen.dart';
 import 'manga_block_rules.dart';
 import 'manga_highlight.dart';
 import 'manga_image_loader.dart';
@@ -809,8 +810,10 @@ class _AccountView extends StatefulWidget {
 class _AccountViewState extends State<_AccountView> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
-  bool _busy = false;
+  bool _passwordBusy = false;
+  bool _quickBusy = false;
   String? _msg;
+  String? _quickMsg;
 
   @override
   void dispose() {
@@ -820,6 +823,7 @@ class _AccountViewState extends State<_AccountView> {
   }
 
   Future<void> _login() async {
+    if (_passwordBusy) return;
     final u = _user.text.trim();
     final p = _pass.text;
     if (u.isEmpty || p.isEmpty) {
@@ -827,7 +831,7 @@ class _AccountViewState extends State<_AccountView> {
       return;
     }
     setState(() {
-      _busy = true;
+      _passwordBusy = true;
       _msg = null;
     });
     try {
@@ -836,19 +840,79 @@ class _AccountViewState extends State<_AccountView> {
       await widget.reload();
       if (!mounted) return;
       setState(() {
-        _busy = false;
+        _passwordBusy = false;
         _msg = r;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _busy = false;
+        _passwordBusy = false;
         _msg = e.toString();
       });
     }
   }
 
+  Future<void> _loginFromClipboard() async {
+    if (_quickBusy) return;
+    setState(() {
+      _quickBusy = true;
+      _quickMsg = null;
+    });
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (text.isEmpty) {
+        throw MangaException('剪贴板为空：请先复制浏览器里的 E-Hentai Cookie。');
+      }
+      final r = await EhClient.instance.loginWithCookies(text);
+      await widget.reload();
+      if (!mounted) return;
+      setState(() {
+        _quickBusy = false;
+        _quickMsg = r;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _quickBusy = false;
+        _quickMsg = e.toString();
+      });
+    }
+  }
+
+  Future<void> _loginViaWeb() async {
+    if (_quickBusy) return;
+    setState(() => _quickMsg = null);
+    final cookie = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const EhWebLoginScreen()));
+    if (!mounted) return;
+    if (cookie == null || cookie.trim().isEmpty) {
+      return;
+    }
+    setState(() {
+      _quickBusy = true;
+      _quickMsg = '已获取网页登录 Cookie，正在保存…';
+    });
+    try {
+      final r = await EhClient.instance.loginWithCookies(cookie);
+      await widget.reload();
+      if (!mounted) return;
+      setState(() {
+        _quickBusy = false;
+        _quickMsg = r;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _quickBusy = false;
+        _quickMsg = e.toString();
+      });
+    }
+  }
+
   Future<void> _logout() async {
+    if (_quickBusy) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -868,21 +932,48 @@ class _AccountViewState extends State<_AccountView> {
       ),
     );
     if (ok != true) return;
-    setState(() => _busy = true);
+    setState(() => _quickBusy = true);
     await JhentaiStore.instance.logout();
     await EhClient.instance.refreshSettings();
     await widget.reload();
     if (!mounted) return;
     setState(() {
-      _busy = false;
-      _msg = '已退出登录。';
+      _quickBusy = false;
+      _msg = null;
+      _quickMsg = '已退出登录。';
     });
+  }
+
+  bool _isSuccessMessage(String? msg) {
+    if (msg == null) return false;
+    return msg.startsWith('已登录') ||
+        msg.contains('已退出') ||
+        msg.contains('已复制') ||
+        msg.contains('已获取') ||
+        msg.contains('已保存');
+  }
+
+  Widget _messageText(String? msg) {
+    if (msg == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: SelectableText(
+        msg,
+        style: TextStyle(
+          fontSize: 12.5,
+          height: 1.5,
+          color: _isSuccessMessage(msg)
+              ? const Color(0xFF7CE3B0)
+              : const Color(0xFFFFB4AB),
+        ),
+      ),
+    );
   }
 
   Future<void> _showCookie() async {
     final cookie = widget.snap.cookiesHeader;
     if (cookie.isEmpty) {
-      setState(() => _msg = '当前没有保存的 Cookie。');
+      setState(() => _quickMsg = '当前没有保存的 Cookie。');
       return;
     }
     var obscure = true;
@@ -952,7 +1043,7 @@ class _AccountViewState extends State<_AccountView> {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: cookie));
                 if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) setState(() => _msg = 'Cookie 已复制到剪贴板。');
+                if (mounted) setState(() => _quickMsg = 'Cookie 已复制到剪贴板。');
               },
               icon: const Icon(Icons.copy_rounded, size: 17),
               label: const Text('复制 Cookie'),
@@ -999,7 +1090,7 @@ class _AccountViewState extends State<_AccountView> {
                 ),
                 if (snap.isLoggedIn)
                   OutlinedButton.icon(
-                    onPressed: _busy ? null : _logout,
+                    onPressed: _quickBusy ? null : _logout,
                     icon: const Icon(Icons.logout_rounded, size: 18),
                     label: const Text('退出登录'),
                   ),
@@ -1008,10 +1099,57 @@ class _AccountViewState extends State<_AccountView> {
           ],
         ),
         _SectionCard(
-          title: '登录 E-Hentai',
+          title: '快捷登录（手机端推荐）',
           children: [
             const Text(
-              '使用 E-Hentai 论坛账号登录；登录成功后 Cookie 只保存在本软件自己的数据库。',
+              '账号密码登录在手机网络下可能被 Cloudflare 或握手问题拦截，可以直接用下面两种方式：',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: Colors.white60,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _quickBusy ? null : _loginFromClipboard,
+                  icon: _quickBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.content_paste_rounded, size: 18),
+                  label: const Text('从剪贴板导入 Cookie'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _quickBusy ? null : _loginViaWeb,
+                  icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                  label: const Text('打开网页登录'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              '网页登录：在软件内打开 E-Hentai 原站，登录成功后会自动提取 Cookie（包括 ExHentai 访问凭证）并返回。\n'
+              '剪贴板登录：先在浏览器登录 e-hentai.org，再复制完整 Cookie 请求头；也支持 Cookie-Editor 导出的 JSON。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.55,
+                color: Colors.white54,
+              ),
+            ),
+            _messageText(_quickMsg),
+          ],
+        ),
+        _SectionCard(
+          title: '账号密码登录（备用）',
+          children: [
+            const Text(
+              '直接使用 E-Hentai 论坛账号密码登录；如果失败，请优先使用上面的快捷登录。Cookie 只保存在本软件自己的数据库。',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
@@ -1040,32 +1178,17 @@ class _AccountViewState extends State<_AccountView> {
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: _busy ? null : _login,
-              icon: _busy
+              onPressed: _passwordBusy ? null : _login,
+              icon: _passwordBusy
                   ? const SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.login_rounded, size: 18),
-              label: Text(_busy ? '正在登录…' : '登录'),
+              label: Text(_passwordBusy ? '正在登录…' : '登录'),
             ),
-            if (_msg != null) ...[
-              const SizedBox(height: 10),
-              SelectableText(
-                _msg!,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.5,
-                  color:
-                      _msg!.startsWith('已登录') ||
-                          _msg!.contains('已退出') ||
-                          _msg!.contains('已复制')
-                      ? const Color(0xFF7CE3B0)
-                      : const Color(0xFFFFB4AB),
-                ),
-              ),
-            ],
+            _messageText(_msg),
           ],
         ),
       ],

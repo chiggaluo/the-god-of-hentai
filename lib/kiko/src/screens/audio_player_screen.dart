@@ -311,30 +311,38 @@ class _AudioPlayerScreenState extends ConsumerState<AudioPlayerScreen> {
 
     // 全屏锁定模式：隐藏所有UI，只显示歌词
     if (_isLyricLocked) {
-      return Scaffold(body: _buildPortraitLyricView());
+      return Scaffold(
+        body: SafeArea(top: false, child: _buildPortraitLyricView()),
+      );
     }
 
     return Scaffold(
       appBar: _buildAppBar(context, systemOverlayStyle, currentTrack),
-      body: isLandscape
-          ? _buildLandscapeLayout(
-              context,
-              currentTrack,
-              isPlaying,
-              position,
-              duration,
-              audioState,
-              isTrackLoading,
-            )
-          : _buildPortraitLayout(
-              context,
-              currentTrack,
-              isPlaying,
-              position,
-              duration,
-              audioState,
-              isTrackLoading,
-            ),
+      // 播放详情页是沉浸式页面，全局胶囊导航与小播放器都已隐藏；
+      // 这里只保留系统安全区（底部 Home Indicator / 横屏刘海），
+      // 避免控制按钮贴边或被系统手势条挡住。
+      body: SafeArea(
+        top: false,
+        child: isLandscape
+            ? _buildLandscapeLayout(
+                context,
+                currentTrack,
+                isPlaying,
+                position,
+                duration,
+                audioState,
+                isTrackLoading,
+              )
+            : _buildPortraitLayout(
+                context,
+                currentTrack,
+                isPlaying,
+                position,
+                duration,
+                audioState,
+                isTrackLoading,
+              ),
+      ),
     );
   }
 
@@ -627,7 +635,12 @@ class _AudioPlayerScreenState extends ConsumerState<AudioPlayerScreen> {
               // 屏幕偏下方出现黄色条纹，且按钮被溢出层挡住点不了。
               // 改成 Expanded 让封面吃掉剩余空间，永远不会溢出。
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                // 横屏高度本来就紧凑，且外层 SafeArea 还会让出底部手势条；
+                // 这里用更小的上下留白，保证封面/标题/控制区不会溢出。
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 child: Column(
                   children: [
                     Expanded(

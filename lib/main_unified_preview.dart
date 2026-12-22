@@ -35,7 +35,10 @@ Future<void> main() async {
     );
   };
   SystemChrome.setApplicationSwitcherDescription(
-    const ApplicationSwitcherDescription(label: '亨泰之神', primaryColor: 0xFF070B14),
+    const ApplicationSwitcherDescription(
+      label: '亨泰之神',
+      primaryColor: 0xFF070B14,
+    ),
   );
 
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
@@ -84,7 +87,8 @@ Future<void> main() async {
                 if (child != null) Positioned.fill(child: child),
                 // 迷你播放器放在独立的 Overlay 中（有 Overlay 祖先，Tooltip /
                 // 菜单不会再报 "No overlay widget found"），同时位于 Navigator
-                // 之上，所有板块和子页面都能以小窗形式看到它。
+                // 之上，所有板块和子页面都能以小窗形式看到它；进入音频播放
+                // 详情页时由 unifiedCapsuleRouteObserver 隐藏，返回后恢复。
                 Positioned.fill(
                   child: Overlay(
                     initialEntries: [

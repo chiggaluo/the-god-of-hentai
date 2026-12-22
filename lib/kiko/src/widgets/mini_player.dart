@@ -179,11 +179,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                         ? _cancelDrag
                         : null,
                     onVerticalDragUpdate: isDesktopPlatform
-                        ? (details) => _movePlayer(
-                              details.delta,
-                              screenSize,
-                              boxWidth,
-                            )
+                        ? (details) =>
+                              _movePlayer(details.delta, screenSize, boxWidth)
                         : null,
                     // 移动端：长按小播放器后，左右拖动调进度，上下拖动移动位置。
                     onLongPressStart: !isDesktopPlatform
@@ -191,319 +188,335 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                         : null,
                     onLongPressMoveUpdate: !isDesktopPlatform
                         ? (details) => _handleLongPressMove(
-                              details,
-                              boxWidth,
-                              screenSize,
-                            )
+                            details,
+                            boxWidth,
+                            screenSize,
+                          )
                         : null,
                     onLongPressEnd: !isDesktopPlatform
                         ? (_) => _finishDrag()
                         : null,
                     onLongPressCancel: !isDesktopPlatform ? _cancelDrag : null,
                     child: Column(
-                  children: [
-                    // Lyric display / drag time preview
-                    Column(
                       children: [
-                        if (_isDragging)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 2,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              '${_formatDuration(Duration(milliseconds: (displayProgress.clamp(0.0, 1.0) * totalMs).round()))} / ${_formatDuration(totalDuration ?? Duration.zero)}',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context).colorScheme.primary,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                            ),
-                          )
-                        else
-                          // Lyric display (only show when playing and has lyrics)
-                          Consumer(
-                            builder: (context, ref, child) {
-                              final currentLyric = ref.watch(
-                                currentLyricTextProvider,
-                              );
-                              final lyricState = ref.watch(
-                                lyricControllerProvider,
-                              );
-                              final lyricSettings = ref.watch(
-                                playerLyricSettingsProvider,
-                              );
-                              final hasLyrics = lyricState.lyrics.isNotEmpty;
-
-                              // Only show when playing and has lyrics
-                              if (!isPlaying ||
-                                  !hasLyrics ||
-                                  currentLyric == null) {
-                                return const SizedBox.shrink();
-                              }
-
-                              return Container(
+                        // Lyric display / drag time preview
+                        Column(
+                          children: [
+                            if (_isDragging)
+                              Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 2,
                                 ),
+                                alignment: Alignment.center,
                                 child: Text(
-                                  currentLyric,
+                                  '${_formatDuration(Duration(milliseconds: (displayProgress.clamp(0.0, 1.0) * totalMs).round()))} / ${_formatDuration(totalDuration ?? Duration.zero)}',
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         color: Theme.of(
                                           context,
                                         ).colorScheme.primary,
-                                        fontSize: lyricSettings.miniFontSize,
-                                        height: lyricSettings.miniLineHeight,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w600,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                       ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
                                 ),
-                              );
-                            },
-                          ),
-                        // Progress bar（拖动任意位置调节，不再依赖细进度条命中）
-                        SizedBox(
-                          height: 4,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              ColoredBox(
-                                color: Theme.of(context).colorScheme.outline
-                                    .withValues(alpha: 0.2),
+                              )
+                            else
+                              // Lyric display (only show when playing and has lyrics)
+                              Consumer(
+                                builder: (context, ref, child) {
+                                  final currentLyric = ref.watch(
+                                    currentLyricTextProvider,
+                                  );
+                                  final lyricState = ref.watch(
+                                    lyricControllerProvider,
+                                  );
+                                  final lyricSettings = ref.watch(
+                                    playerLyricSettingsProvider,
+                                  );
+                                  final hasLyrics =
+                                      lyricState.lyrics.isNotEmpty;
+
+                                  // Only show when playing and has lyrics
+                                  if (!isPlaying ||
+                                      !hasLyrics ||
+                                      currentLyric == null) {
+                                    return const SizedBox.shrink();
+                                  }
+
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 2,
+                                    ),
+                                    child: Text(
+                                      currentLyric,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
+                                            fontSize:
+                                                lyricSettings.miniFontSize,
+                                            height:
+                                                lyricSettings.miniLineHeight,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  );
+                                },
                               ),
-                              FractionallySizedBox(
-                                alignment: Alignment.centerLeft,
-                                widthFactor: displayProgress.clamp(0.0, 1.0),
-                                child: ColoredBox(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.primary,
+                            // Progress bar（拖动任意位置调节，不再依赖细进度条命中）
+                            SizedBox(
+                              height: 4,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  ColoredBox(
+                                    color: Theme.of(context).colorScheme.outline
+                                        .withValues(alpha: 0.2),
+                                  ),
+                                  FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: displayProgress.clamp(
+                                      0.0,
+                                      1.0,
+                                    ),
+                                    child: ColoredBox(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        // Player controls
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                // Left tap area: artwork + info opens full player
+                                Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      final navigator =
+                                          rootNavigatorKey.currentState ??
+                                          Navigator.of(context);
+                                      navigator.push(
+                                        _PlayerPageRoute(
+                                          builder: (context) =>
+                                              const AudioPlayerScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Row(
+                                      children: [
+                                        // Album art (use work cover) with optional Hero animation
+                                        _buildArtwork(
+                                          context,
+                                          track,
+                                          workCoverUrl: workCoverUrl,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        // Track info
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                track.title,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              if (track.artist != null) ...[
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  track.artist!,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ],
+                                // Controls (do not trigger navigation)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      onPressed: () => _seekRelative(
+                                        const Duration(seconds: -10),
+                                      ),
+                                      icon: const Icon(Icons.replay_10_rounded),
+                                      iconSize: 26,
+                                    ),
+                                    if (isTrackLoading)
+                                      const SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: Padding(
+                                          padding: EdgeInsets.all(2),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.5,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      IconButton(
+                                        onPressed: () {
+                                          if (isPlaying) {
+                                            ref
+                                                .read(
+                                                  audioPlayerControllerProvider
+                                                      .notifier,
+                                                )
+                                                .pause();
+                                          } else {
+                                            ref
+                                                .read(
+                                                  audioPlayerControllerProvider
+                                                      .notifier,
+                                                )
+                                                .play();
+                                          }
+                                        },
+                                        icon: Icon(
+                                          isPlaying
+                                              ? Icons.pause
+                                              : Icons.play_arrow,
+                                        ),
+                                        iconSize: 28,
+                                      ),
+                                    IconButton(
+                                      onPressed: () => _seekRelative(
+                                        const Duration(seconds: 10),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.forward_10_rounded,
+                                      ),
+                                      iconSize: 26,
+                                    ),
+                                    // Volume control (desktop platforms only)
+                                    Consumer(
+                                      builder: (context, ref, child) {
+                                        final audioState = ref.watch(
+                                          audioPlayerControllerProvider,
+                                        );
+                                        // 使用临时音量值避免拖动时重建
+                                        final displayVolume = _isAdjustingVolume
+                                            ? _tempVolume
+                                            : audioState.volume;
+                                        return VolumeControl(
+                                          volume: displayVolume,
+                                          onVolumeChanged: (value) {
+                                            setState(() {
+                                              _isAdjustingVolume = true;
+                                              _tempVolume = value;
+                                            });
+                                            ref
+                                                .read(
+                                                  audioPlayerControllerProvider
+                                                      .notifier,
+                                                )
+                                                .setVolume(value);
+                                          },
+                                          onVolumeChangeEnd: () {
+                                            setState(() {
+                                              _isAdjustingVolume = false;
+                                            });
+                                          },
+                                          iconSize: 24,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    // Player controls
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            // Left tap area: artwork + info opens full player
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  final navigator =
-                                      rootNavigatorKey.currentState ??
-                                      Navigator.of(context);
-                                  navigator.push(
-                                    _PlayerPageRoute(
-                                      builder: (context) =>
-                                          const AudioPlayerScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Row(
-                                  children: [
-                                    // Album art (use work cover) with optional Hero animation
-                                    _buildArtwork(
-                                      context,
-                                      track,
-                                      workCoverUrl: workCoverUrl,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    // Track info
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            track.title,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodyMedium
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          if (track.artist != null) ...[
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              track.artist!,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodySmall
-                                                  ?.copyWith(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            // Controls (do not trigger navigation)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  onPressed: () =>
-                                      _seekRelative(const Duration(seconds: -10)),
-                                  icon: const Icon(Icons.replay_10_rounded),
-                                  iconSize: 26,
-                                ),
-                                if (isTrackLoading)
-                                  const SizedBox(
-                                    width: 28,
-                                    height: 28,
-                                    child: Padding(
-                                      padding: EdgeInsets.all(2),
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  IconButton(
-                                    onPressed: () {
-                                      if (isPlaying) {
-                                        ref
-                                            .read(
-                                              audioPlayerControllerProvider
-                                                  .notifier,
-                                            )
-                                            .pause();
-                                      } else {
-                                        ref
-                                            .read(
-                                              audioPlayerControllerProvider
-                                                  .notifier,
-                                            )
-                                            .play();
-                                      }
-                                    },
-                                    icon: Icon(
-                                      isPlaying
-                                          ? Icons.pause
-                                          : Icons.play_arrow,
-                                    ),
-                                    iconSize: 28,
-                                  ),
-                                IconButton(
-                                  onPressed: () =>
-                                      _seekRelative(const Duration(seconds: 10)),
-                                  icon: const Icon(Icons.forward_10_rounded),
-                                  iconSize: 26,
-                                ),
-                                // Volume control (desktop platforms only)
-                                Consumer(
-                                  builder: (context, ref, child) {
-                                    final audioState = ref.watch(
-                                      audioPlayerControllerProvider,
-                                    );
-                                    // 使用临时音量值避免拖动时重建
-                                    final displayVolume = _isAdjustingVolume
-                                        ? _tempVolume
-                                        : audioState.volume;
-                                    return VolumeControl(
-                                      volume: displayVolume,
-                                      onVolumeChanged: (value) {
-                                        setState(() {
-                                          _isAdjustingVolume = true;
-                                          _tempVolume = value;
-                                        });
-                                        ref
-                                            .read(
-                                              audioPlayerControllerProvider
-                                                  .notifier,
-                                            )
-                                            .setVolume(value);
-                                      },
-                                      onVolumeChangeEnd: () {
-                                        setState(() {
-                                          _isAdjustingVolume = false;
-                                        });
-                                      },
-                                      iconSize: 24,
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
+                  );
                 },
               ),
             );
 
-              if (!useLiquidGlass) return playerContent;
-              if (widget.suppressLiquidGlassSurface) {
-                return SizedBox(
-                  height: playerHeight + LiquidGlassLayout.verticalPadding * 2,
-                );
-              }
+            if (!useLiquidGlass) return playerContent;
+            if (widget.suppressLiquidGlassSurface) {
+              return SizedBox(
+                height: playerHeight + LiquidGlassLayout.verticalPadding * 2,
+              );
+            }
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: LiquidGlassLayout.horizontalPadding,
-                  vertical: LiquidGlassLayout.verticalPadding,
-                ),
-                child: AnimatedSize(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.bottomCenter,
-                  child: LiquidGlassContainer(
-                    shape: const LiquidGlassShape.roundedRectangle(
+            return Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: LiquidGlassLayout.horizontalPadding,
+                vertical: LiquidGlassLayout.verticalPadding,
+              ),
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.bottomCenter,
+                child: LiquidGlassContainer(
+                  shape: const LiquidGlassShape.roundedRectangle(
+                    LiquidGlassLayout.cornerRadius,
+                  ),
+                  style: LiquidGlassStyle.regular,
+                  fallbackIntensity: fallbackGlassTransparency,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(
                       LiquidGlassLayout.cornerRadius,
                     ),
-                    style: LiquidGlassStyle.regular,
-                    fallbackIntensity: fallbackGlassTransparency,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                        LiquidGlassLayout.cornerRadius,
-                      ),
-                      child: playerContent,
-                    ),
+                    child: playerContent,
                   ),
                 ),
-              );
-            },
-          );
+              ),
+            );
+          },
+        );
       },
       loading: () => const SizedBox.shrink(),
       error: (error, stack) => const SizedBox.shrink(),
@@ -577,12 +590,16 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
   void _movePlayer(Offset delta, Size screenSize, double boxWidth) {
     if (delta == Offset.zero) return;
     final outerWidth = boxWidth + LiquidGlassLayout.horizontalPadding * 2;
+    final bottomClearance = MiniPlayerPositionNotifier.bottomClearanceFor(
+      MediaQuery.paddingOf(context).bottom,
+    );
     ref
         .read(miniPlayerPositionProvider.notifier)
         .moveBy(
           delta,
           screen: screenSize,
           width: outerWidth.clamp(220.0, screenSize.width),
+          bottomClearance: bottomClearance,
         );
   }
 
@@ -648,7 +665,9 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                             JasmrApiService.needsMediaHeaders(
                               workCoverUrl ?? track.artworkUrl,
                             )
-                            ? JasmrApiService.headersForUrl(workCoverUrl ?? track.artworkUrl)
+                            ? JasmrApiService.headersForUrl(
+                                workCoverUrl ?? track.artworkUrl,
+                              )
                             : null,
                         cacheKey: track.workId != null
                             ? 'work_cover_${track.workId}'

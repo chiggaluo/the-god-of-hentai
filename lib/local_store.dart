@@ -705,6 +705,10 @@ class LocalStore extends ChangeNotifier {
     );
   }
 
+  /// 导出用：包含暂时禁用站源在内的全部本地「我的喜爱」。
+  List<Drama> get allFavoritesForTransfer =>
+      List.unmodifiable(_favorites.values.toList());
+
   WatchEntry? watched(String id) {
     final entry = _history[id];
     return entry != null && allowsSource(entry.drama.source) ? entry : null;
@@ -747,6 +751,7 @@ class LocalStore extends ChangeNotifier {
       PageAnimation.defaultMode;
   bool get playerWide => preferences.getBool('playerWide') ?? false;
   double get playerVolume => preferences.getDouble('playerVolume') ?? 100;
+
   /// 全局封面缩放系数（1.0 为默认；越大封面越大、列数越少）。
   double get coverScale {
     final raw = preferences.getDouble(_globalCoverScaleKey);
@@ -755,6 +760,7 @@ class LocalStore extends ChangeNotifier {
     }
     return raw.clamp(globalCoverScaleMin, globalCoverScaleMax);
   }
+
   ({double left, double top, double extent})? get miniWindow {
     final values = preferences
         .getString('miniWindow')
@@ -1273,6 +1279,32 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
+  /// 统一收藏迁移：把导入的「我的喜爱」合并进当前用户，保留已有追剧进度。
+  Future<void> importFavorites(List<Drama> dramas) {
+    final epoch = _epoch;
+    return _queue(() async {
+      if (epoch != _epoch) return;
+      final entries = Map.of(_favorites);
+      final states = Map.of(_followStates);
+      var touched = false;
+      for (final drama in dramas) {
+        if (drama.id.isEmpty) continue;
+        touched = true;
+        if (!entries.containsKey(drama.id)) {
+          states[drama.id] = FollowState.initial(drama);
+        }
+        entries[drama.id] = drama;
+      }
+      if (!touched) return;
+      if (entries.length > 20000) {
+        throw StateError(tr('追剧数量已达上限，请先整理追剧'));
+      }
+      await _saveFavorites(entries, states);
+      _notify();
+      _notifySync();
+    });
+  }
+
   Future<Set<String>> profilesFollowing(String dramaId) async {
     await _writes.catchError((Object _) {});
     _requireAdmin();
@@ -1620,8 +1652,7 @@ class LocalStore extends ChangeNotifier {
           if (!_sameDrama(merged, favorite)) {
             (favorites ??= Map.of(_favorites))[drama.id] = merged;
           }
-          final previousState =
-              states?[drama.id] ?? _followStates[drama.id]!;
+          final previousState = states?[drama.id] ?? _followStates[drama.id]!;
           final nextState = previousState.observe(merged);
           if (!_sameFollowState(nextState, previousState)) {
             (states ??= Map.of(_followStates))[drama.id] = nextState;

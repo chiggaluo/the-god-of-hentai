@@ -93,36 +93,58 @@ body {
   border-bottom: 2px solid #2e7d32;
 }
 
-/* 上一张图片固定在屏幕上半部分 */
+/* 上一张图片固定在屏幕上方 1/4 区域 */
 #sticky-prev {
   position: fixed;
   left: 0;
   right: 0;
   top: 0;
-  height: 50vh;
+  height: 25vh;
   z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 14px;
+  padding: 6px 14px;
   background: var(--reader-bg);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
   transform: translateY(-102%);
   opacity: 0;
-  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.18s ease;
   pointer-events: none;
 }
 #sticky-prev.visible {
   transform: translateY(0);
   opacity: 1;
 }
-#sticky-prev img {
+#sticky-prev #sticky-prev-img {
+  display: block;
   max-width: 100%;
-  max-height: 48vh;
+  max-height: calc(25vh - 12px);
   width: auto;
   height: auto;
   object-fit: contain;
   border-radius: 4px;
+}
+/* 同一场景由背景 + 立绘 / SVG 多图层组成时，在悬浮区按原位置叠放 */
+#sticky-prev #sticky-prev-stack {
+  display: none;
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 4px;
+}
+#sticky-prev.is-stack #sticky-prev-img { display: none; }
+#sticky-prev.is-stack #sticky-prev-stack { display: block; }
+#sticky-prev #sticky-prev-stack img {
+  position: absolute;
+  display: block;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
+  border-radius: 0;
 }
 
 /* EPUB 内嵌音频：手动播放卡片（适配手机点按） */
@@ -315,7 +337,11 @@ const String kNovelReaderJs = r'''
   var readySent = false;
   var stickyEl = document.getElementById('sticky-prev');
   var stickyImg = document.getElementById('sticky-prev-img');
-  var pinnedImg = null;
+  var stickyStack = document.getElementById('sticky-prev-stack');
+  var pinnedGroup = null;
+  var stickyGroups = null;
+  var stickyDirty = true;
+  var stickyRefreshTimer = null;
   var translationEnabled = false;
   var translationGeneration = 0;
   var translationInFlight = 0;
@@ -1477,52 +1503,346 @@ const String kNovelReaderJs = r'''
     if (s.translationColor) root.style.setProperty('--translation-color', s.translationColor);
     if (s.translationFont) root.style.setProperty('--translation-font', s.translationFont);
     requestAnimationFrame(function () {
+      markStickyDirty();
       updateProgress();
       if (translationEnabled) scheduleVisibleTranslations(60);
     });
   };
 
-  function showSticky(img) {
-    if (!stickyEl || !stickyImg || !img) return;
-    var src = img.currentSrc || img.src;
-    if (!src) return;
-    if (stickyImg.getAttribute('src') !== src) stickyImg.src = src;
+  function trimUrl(value) {
+    return String(value || '').trim();
+  }
+
+  function extractCssUrls(value) {
+    var out = [];
+    if (!value || value === 'none') return out;
+    var re = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
+    var m;
+    while ((m = re.exec(value))) {
+      var url = trimUrl(m[2]);
+      if (url) out.push(url);
+    }
+    return out;
+  }
+
+  function urlFromImageEl(el, tag) {
+    if (!el) return '';
+    if (tag === 'img') {
+      return trimUrl(el.currentSrc || el.src || el.getAttribute('src'));
+    }
+    if (tag === 'image') {
+      return trimUrl(
+        el.getAttribute('href') ||
+        el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
+        el.getAttribute('xlink:href') ||
+        (el.href && el.href.baseVal)
+      );
+    }
+    if (tag === 'use') {
+      var href = trimUrl(
+        el.getAttribute('href') ||
+        el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
+        el.getAttribute('xlink:href')
+      );
+      return href && href.charAt(0) !== '#' ? href : '';
+    }
+    if (tag === 'object') return trimUrl(el.getAttribute('data'));
+    if (tag === 'embed') return trimUrl(el.getAttribute('src'));
+    return '';
+  }
+
+  function imageObjectFit(el, fallback) {
+    try {
+      var fit = window.getComputedStyle(el).objectFit;
+      if (fit && fit !== 'none') return fit;
+    } catch (e) {}
+    return fallback;
+  }
+
+  function imageObjectPosition(el) {
+    try {
+      return window.getComputedStyle(el).objectPosition || 'center';
+    } catch (e) {
+      return 'center';
+    }
+  }
+
+  function collectBackgroundItems(el, textLen, addItem) {
+    var bg = '';
+    try {
+      bg = window.getComputedStyle(el).backgroundImage || '';
+    } catch (e) {}
+    if (!bg || bg === 'none') {
+      bg = (el.style && (el.style.backgroundImage || el.style.background)) || '';
+    }
+    var urls = extractCssUrls(bg);
+    if (!urls.length) return;
+    // 排除整章/整页的花纹背景与大段文字容器的背景，只把场景型背景图当作图片。
+    if (textLen > 240) return;
+    var rect = el.getBoundingClientRect();
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    if (!rect || rect.width <= 2 || rect.height <= 2) return;
+    if (rect.height > vh * 5) return;
+    var fit = 'fill';
+    try {
+      var size = window.getComputedStyle(el).backgroundSize || '';
+      if (!size || size === 'auto') size = (el.style && el.style.backgroundSize) || '';
+      size = String(size).toLowerCase();
+      if (size.indexOf('cover') >= 0) fit = 'cover';
+      else if (size.indexOf('contain') >= 0) fit = 'contain';
+    } catch (e) {}
+    // CSS 多背景里第一层在最上面，倒序压入后再按 DOM 顺序叠放。
+    for (var i = urls.length - 1; i >= 0; i--) {
+      addItem({ el: el, url: urls[i], kind: 'bg', fit: fit, pos: 'center', svg: null });
+    }
+  }
+
+  function rectSnapshot(rect) {
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height
+    };
+  }
+
+  function rectsOverlapEnough(a, b) {
+    var x1 = Math.max(a.left, b.left);
+    var y1 = Math.max(a.top, b.top);
+    var x2 = Math.min(a.right, b.right);
+    var y2 = Math.min(a.bottom, b.bottom);
+    if (x2 <= x1 || y2 <= y1) return false;
+    var inter = (x2 - x1) * (y2 - y1);
+    var minArea = Math.min(a.width * a.height, b.width * b.height);
+    return minArea > 0 && inter / minArea >= 0.55;
+  }
+
+  function rectsNearlySame(a, b) {
+    var eps = 4;
+    return Math.abs(a.left - b.left) <= eps &&
+      Math.abs(a.top - b.top) <= eps &&
+      Math.abs(a.width - b.width) <= eps &&
+      Math.abs(a.height - b.height) <= eps;
+  }
+
+  function collectStickyGroups() {
+    stickyDirty = false;
+    var root = document.getElementById('epub-root');
+    if (!root) return [];
+    var nodes = root.querySelectorAll('img, image, use, object, embed, [style]');
+    var groups = [];
+
+    function addItem(item) {
+      var rect = item.el.getBoundingClientRect();
+      if (!rect || rect.width <= 2 || rect.height <= 2) return;
+      item.rect = rectSnapshot(rect);
+      var matched = null;
+      for (var gi = 0; gi < groups.length; gi++) {
+        var group = groups[gi];
+        for (var ii = 0; ii < group.items.length; ii++) {
+          var existing = group.items[ii];
+          if (existing.url === item.url && rectsNearlySame(existing.rect, item.rect)) {
+            return; // 同一背景图同时由父元素背景与子 img 提供时只保留一份
+          }
+          if (rectsOverlapEnough(existing.rect, item.rect)) {
+            matched = group;
+            break;
+          }
+        }
+        if (matched) break;
+      }
+      if (!matched) {
+        matched = { items: [], svg: item.svg || null };
+        groups.push(matched);
+      }
+      matched.items.push(item);
+    }
+
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.closest && (
+        el.closest('#sticky-prev') ||
+        el.closest('.epub-audio-card') ||
+        el.closest('.epub-translation')
+      )) continue;
+      var tag = (el.localName || el.tagName || '').toLowerCase();
+      var rect = el.getBoundingClientRect();
+      if (!rect || rect.width <= 2 || rect.height <= 2) continue;
+      var svg = el.closest ? el.closest('svg') : null;
+      if (tag === 'img' || tag === 'image' || tag === 'use' || tag === 'object' || tag === 'embed') {
+        var url = urlFromImageEl(el, tag);
+        if (url) {
+          var fallbackFit = (tag === 'img' || tag === 'object' || tag === 'embed') ? 'fill' : 'contain';
+          if (tag === 'image') {
+            var par = el.getAttribute('preserveAspectRatio') || '';
+            fallbackFit = par === 'none' ? 'fill' : 'contain';
+          }
+          addItem({
+            el: el,
+            url: url,
+            kind: tag,
+            fit: imageObjectFit(el, fallbackFit),
+            pos: imageObjectPosition(el),
+            svg: svg
+          });
+        }
+      }
+      if (el.hasAttribute('style')) {
+        collectBackgroundItems(el, (el.textContent || '').trim().length, addItem);
+      }
+    }
+    return groups;
+  }
+
+  function markStickyDirty() {
+    stickyDirty = true;
+    if (stickyRefreshTimer) return;
+    stickyRefreshTimer = setTimeout(function () {
+      stickyRefreshTimer = null;
+      if (stickyDirty) updateSticky();
+    }, 90);
+  }
+
+  function liveRectForItem(item) {
+    if (!item || !item.el) return null;
+    var r = item.el.getBoundingClientRect();
+    if (!r || r.width <= 2 || r.height <= 2) return null;
+    return r;
+  }
+
+  function groupLiveRect(group) {
+    var left = Infinity;
+    var top = Infinity;
+    var right = -Infinity;
+    var bottom = -Infinity;
+    var count = 0;
+    if (!group || !group.items || !group.items.length) return null;
+    for (var i = 0; i < group.items.length; i++) {
+      var r = liveRectForItem(group.items[i]);
+      if (!r) continue;
+      left = Math.min(left, r.left);
+      top = Math.min(top, r.top);
+      right = Math.max(right, r.right);
+      bottom = Math.max(bottom, r.bottom);
+      count++;
+    }
+    if (!count || right <= left || bottom <= top) return null;
+    return {
+      left: left,
+      top: top,
+      right: right,
+      bottom: bottom,
+      width: right - left,
+      height: bottom - top
+    };
+  }
+
+  function renderStickyStack(group, union) {
+    if (!stickyStack) return false;
+    var panelW = stickyEl.clientWidth || (window.innerWidth || 360);
+    var panelH = stickyEl.clientHeight || ((window.innerHeight || 600) * 0.25);
+    var maxW = Math.max(40, panelW - 28);
+    var maxH = Math.max(30, panelH - 12);
+    var scale = Math.min(maxW / union.width, maxH / union.height);
+    if (!isFinite(scale) || scale <= 0) return false;
+    stickyStack.innerHTML = '';
+    stickyStack.style.width = Math.max(1, Math.round(union.width * scale)) + 'px';
+    stickyStack.style.height = Math.max(1, Math.round(union.height * scale)) + 'px';
+    for (var i = 0; i < group.items.length; i++) {
+      var item = group.items[i];
+      var r = liveRectForItem(item);
+      if (!r) continue;
+      var img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.src = item.url;
+      img.style.left = ((r.left - union.left) * scale).toFixed(2) + 'px';
+      img.style.top = ((r.top - union.top) * scale).toFixed(2) + 'px';
+      img.style.width = Math.max(1, r.width * scale).toFixed(2) + 'px';
+      img.style.height = Math.max(1, r.height * scale).toFixed(2) + 'px';
+      img.style.objectFit = item.fit || 'fill';
+      img.style.objectPosition = item.pos || 'center';
+      stickyStack.appendChild(img);
+    }
+    return stickyStack.childNodes.length > 0;
+  }
+
+  function showStickyGroup(group) {
+    if (!stickyEl || !stickyImg || !group || !group.items || !group.items.length) return;
+    if (group.items.length === 1) {
+      var src = group.items[0].url;
+      if (!src) return;
+      if (stickyImg.getAttribute('src') !== src) stickyImg.src = src;
+      stickyImg.style.objectFit = 'contain';
+      stickyImg.style.objectPosition = 'center';
+      stickyEl.classList.remove('is-stack');
+      if (stickyStack) stickyStack.innerHTML = '';
+    } else {
+      var union = groupLiveRect(group);
+      if (!union || !renderStickyStack(group, union)) {
+        // 多图层组渲染失败时退回显示面积最大的单张图，至少不让悬浮区空白。
+        var best = null;
+        var bestArea = 0;
+        for (var i = 0; i < group.items.length; i++) {
+          var r = liveRectForItem(group.items[i]);
+          var area = r ? r.width * r.height : 0;
+          if (area > bestArea) {
+            bestArea = area;
+            best = group.items[i];
+          }
+        }
+        if (!best) return;
+        if (stickyImg.getAttribute('src') !== best.url) stickyImg.src = best.url;
+        stickyImg.style.objectFit = 'contain';
+        stickyImg.style.objectPosition = 'center';
+        stickyEl.classList.remove('is-stack');
+        stickyEl.classList.add('visible');
+        pinnedGroup = group;
+        return;
+      }
+      stickyEl.classList.add('is-stack');
+    }
     stickyEl.classList.add('visible');
-    pinnedImg = img;
+    pinnedGroup = group;
   }
 
   function hideSticky() {
     if (!stickyEl) return;
     stickyEl.classList.remove('visible');
-    pinnedImg = null;
+    pinnedGroup = null;
   }
 
   function updateSticky() {
     var root = document.getElementById('epub-root');
-    if (!root) return;
-    var imgs = Array.prototype.slice.call(root.querySelectorAll('img')).filter(function (img) {
-      return (img.currentSrc || img.src) && img.getBoundingClientRect().height > 2;
-    });
-    if (imgs.length === 0) { hideSticky(); return; }
+    if (!root || !stickyEl) return;
+    if (stickyDirty || !stickyGroups) stickyGroups = collectStickyGroups();
+    var groups = stickyGroups || [];
+    if (groups.length === 0) { hideSticky(); return; }
     var vh = window.innerHeight || document.documentElement.clientHeight;
+    var entries = [];
+    for (var i = 0; i < groups.length; i++) {
+      var u = groupLiveRect(groups[i]);
+      if (u) entries.push({ group: groups[i], rect: u });
+    }
+    if (entries.length === 0) { hideSticky(); return; }
     var passed = null;
-    for (var i = 0; i < imgs.length; i++) {
-      var r = imgs[i].getBoundingClientRect();
-      if (r.top <= 0) passed = imgs[i];
+    for (var j = 0; j < entries.length; j++) {
+      if (entries[j].rect.top <= 0) passed = entries[j];
     }
     if (!passed) { hideSticky(); return; }
-    var idx = imgs.indexOf(passed);
-    var next = idx >= 0 ? imgs[idx + 1] : null;
+    var idx = entries.indexOf(passed);
+    var next = idx >= 0 && idx + 1 < entries.length ? entries[idx + 1] : null;
     if (next) {
-      var nr = next.getBoundingClientRect();
-      // 第二张图片只要开始进入屏幕，上一张悬浮图就划走
-      if (nr.top < vh - 6 && nr.bottom > 0) {
+      // 下一组图片只要开始进入屏幕，上一组悬浮图就划走
+      if (next.rect.top < vh - 6 && next.rect.bottom > 0) {
         hideSticky();
         return;
       }
     }
-    if (pinnedImg === passed && stickyEl && stickyEl.classList.contains('visible')) return;
-    showSticky(passed);
+    if (pinnedGroup === passed.group && stickyEl.classList.contains('visible')) return;
+    showStickyGroup(passed.group);
   }
 
   function sendProgress() {
@@ -1564,6 +1884,7 @@ const String kNovelReaderJs = r'''
   };
 
   window.readerRefresh = function () {
+    markStickyDirty();
     updateProgress();
     sendProgress();
     if (translationEnabled) scheduleVisibleTranslations(0);
@@ -1573,7 +1894,10 @@ const String kNovelReaderJs = r'''
   window.addEventListener('scroll', function () {
     if (translationEnabled) scheduleVisibleTranslations(120);
   }, { passive: true });
-  window.addEventListener('resize', updateProgress);
+  window.addEventListener('resize', function () {
+    markStickyDirty();
+    updateProgress();
+  });
   window.addEventListener('resize', function () {
     if (!translationEnabled) return;
     if (translationResizeTimer) clearTimeout(translationResizeTimer);
@@ -1584,15 +1908,32 @@ const String kNovelReaderJs = r'''
     scheduleVisibleTranslations(120);
   });
   window.addEventListener('load', function () {
+    markStickyDirty();
     updateProgress();
     if (!readySent) {
       readySent = true;
       call('readerReady', null);
     }
   });
-  document.querySelectorAll('#epub-root img').forEach(function (img) {
-    img.addEventListener('load', updateProgress);
-  });
+  (function () {
+    var root = document.getElementById('epub-root');
+    if (!root) return;
+    // 图片（含 SVG image、CSS 背景）加载完成后尺寸才稳定，需要重新收集并刷新悬浮图。
+    function handleMediaChange() {
+      markStickyDirty();
+      updateProgress();
+    }
+    root.addEventListener('load', handleMediaChange, true);
+    root.addEventListener('error', handleMediaChange, true);
+    root.querySelectorAll('img, image').forEach(function (media) {
+      media.addEventListener('load', handleMediaChange);
+      media.addEventListener('error', handleMediaChange);
+    });
+  })();
+  setTimeout(function () {
+    markStickyDirty();
+    updateProgress();
+  }, 360);
 
   // DOM 就绪后立即编号；若 js 注入发生在 load 之后，也能工作。
   if (document.readyState === 'loading') {

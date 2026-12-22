@@ -279,6 +279,67 @@ class HanimeLibraryStore extends ChangeNotifier {
         }
         notifyListeners();
       });
+
+  /// 统一收藏迁移：导出全部播放列表（含 2D / 3D 默认列表）。
+  List<Map<String, dynamic>> exportPlaylistsForTransfer() => [
+    for (final playlist in _playlists) playlist.toJson(),
+  ];
+
+  /// 统一收藏迁移：按 id 或同名合并导入播放列表，保留本机已有条目。
+  Future<int> importPlaylistsForTransfer(List<dynamic> rows) =>
+      _serial(() async {
+        final next = [..._playlists];
+        var changed = false;
+        var addedPlaylists = 0;
+        for (final raw in rows) {
+          if (raw is! Map) continue;
+          final incoming = HanimePlaylist.fromJson(
+            Map<String, dynamic>.from(raw),
+          );
+          if (incoming.id.isEmpty) continue;
+          HanimePlaylist? target;
+          for (final playlist in next) {
+            if (playlist.id == incoming.id) {
+              target = playlist;
+              break;
+            }
+          }
+          target ??= next
+              .where(
+                (playlist) =>
+                    playlist.name.trim().toLowerCase() ==
+                    incoming.name.trim().toLowerCase(),
+              )
+              .firstOrNull;
+          if (target == null) {
+            next.add(incoming);
+            addedPlaylists++;
+            changed = true;
+            continue;
+          }
+          for (final entry in incoming.items.entries) {
+            if (!target.items.containsKey(entry.key)) {
+              target.items[entry.key] = entry.value;
+              changed = true;
+            }
+          }
+          if (incoming.updatedAt > target.updatedAt) {
+            target.updatedAt = incoming.updatedAt;
+          }
+        }
+        if (changed) {
+          final previous = _playlists;
+          _playlists = next;
+          try {
+            await _write();
+          } catch (_) {
+            _playlists = previous;
+            rethrow;
+          }
+          notifyListeners();
+        }
+        return addedPlaylists;
+      });
 }
 
 /// 仅包在里番3d 模块内部，详情页/播放页据此切换为「我的喜爱」并显示播放列表入口，

@@ -9,10 +9,16 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as ui_image;
-import 'package:path_provider/path_provider.dart';
 
 import '../../hanime/hanime_module.dart';
 import '../../kiko/kiko_audio_pages.dart';
+import '../../kiko/src/providers/asmr_online_collection_provider.dart';
+import '../../kiko/src/providers/content_favorites_provider.dart';
+import '../../kiko/src/providers/dlsite_game_favorites_provider.dart';
+import '../../kiko/src/providers/dlsite_game_reviews_provider.dart';
+import '../../kiko/src/providers/dlsite_liked_provider.dart';
+import '../../kiko/src/providers/dlsite_saved_provider.dart';
+import '../../kiko/src/providers/local_marks_provider.dart';
 import '../../kiko/src/utils/app_navigator.dart';
 import '../../manga/manga_module.dart';
 import '../../manga/manga_settings_screen.dart';
@@ -20,9 +26,13 @@ import '../../safe_mode.dart';
 import '../../dock_preferences.dart';
 import '../gal_novel/epub_audio_settings.dart';
 import '../gal_novel/gal_novel_module.dart';
+import '../gal_novel/novel_store.dart';
 import '../jav/jav_settings_screen.dart';
+import '../jav/jav_store.dart';
+import '../settings/favorites_transfer_service.dart';
 import '../video/video_module.dart';
 import '../western/western_settings_screen.dart';
+import '../western/western_store.dart';
 import '../shell/dock_glass.dart';
 import 'custom_background.dart';
 import 'unified_chrome.dart';
@@ -123,7 +133,6 @@ const _modules = <_ModuleSpec>[
 class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
   late int _index;
   late final Set<int> _visitedModules = {_index};
-  Uint8List? _customIconBytes;
   static const _lastModuleIndex = 4;
 
   @override
@@ -134,7 +143,6 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
             .clamp(0, _lastModuleIndex);
     unifiedSelectedModuleIndex.value = _index;
     unifiedSelectedModuleIndex.addListener(_onSelectedModuleChanged);
-    _loadCustomIcon();
   }
 
   @override
@@ -150,81 +158,6 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
       _index = next;
       _visitedModules.add(next);
     });
-  }
-
-  Future<File> _customIconFile() async {
-    final dir = await getApplicationSupportDirectory();
-    return File('${dir.path}${Platform.pathSeparator}custom_app_icon.png');
-  }
-
-  File? _legacyCustomIconFile() {
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null || appData.isEmpty) return null;
-    return File(
-      '$appData${Platform.pathSeparator}com.guoapp.app${Platform.pathSeparator}custom_app_icon.png',
-    );
-  }
-
-  Future<void> _loadCustomIcon() async {
-    try {
-      var file = await _customIconFile();
-      if (!await file.exists()) {
-        final legacy = _legacyCustomIconFile();
-        if (legacy != null && await legacy.exists()) {
-          file = legacy;
-        }
-      }
-      if (!await file.exists()) return;
-      final bytes = await file.readAsBytes();
-      if (!mounted) return;
-      setState(() => _customIconBytes = bytes);
-    } catch (_) {
-      // 读取失败时回退到内置图标。
-    }
-  }
-
-  Future<void> _pickAndCropIcon() async {
-    final picked = await FilePicker.pickFile(
-      type: FileType.image,
-      dialogTitle: '选择图标图片',
-    );
-    if (picked == null) return;
-    final Uint8List bytes;
-    try {
-      bytes = await picked.readAsBytes();
-    } catch (_) {
-      return;
-    }
-    if (bytes.isEmpty || !mounted) return;
-    final cropped = await showDialog<Uint8List>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (_) => _IconCropDialog(imageBytes: bytes),
-    );
-    if (cropped == null || !mounted) return;
-    try {
-      final dir = await getApplicationSupportDirectory();
-      final file = File(
-        '${dir.path}${Platform.pathSeparator}custom_app_icon.png',
-      );
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(cropped, flush: true);
-    } catch (_) {
-      // 写入失败时本次会话仍保留新图标。
-    }
-    if (!mounted) return;
-    setState(() => _customIconBytes = cropped);
-  }
-
-  Future<void> _resetCustomIcon() async {
-    try {
-      final file = await _customIconFile();
-      if (await file.exists()) await file.delete();
-      final legacy = _legacyCustomIconFile();
-      if (legacy != null && await legacy.exists()) await legacy.delete();
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() => _customIconBytes = null);
   }
 
   void _select(int index) {
@@ -247,9 +180,7 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
               child: Consumer(
                 builder: (context, ref, _) {
                   final customBg = ref.watch(customBackgroundProvider);
-                  return _BackgroundLayer(
-                    customBackgroundBytes: customBg,
-                  );
+                  return _BackgroundLayer(customBackgroundBytes: customBg);
                 },
               ),
             ),
@@ -260,13 +191,10 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
                   index: _index,
                   visited: _visitedModules,
                   modules: _modules,
-                  customIconBytes: _customIconBytes,
-                  onPickIcon: _pickAndCropIcon,
-                  onResetIcon: _resetCustomIcon,
                 ),
               ),
             ),
-            ],
+          ],
         ),
         bottomNavigationBar: _UnifiedBottomBar(
           selectedIndex: _index,
@@ -284,17 +212,11 @@ class _PersistentModuleStack extends StatelessWidget {
     required this.index,
     required this.visited,
     required this.modules,
-    this.customIconBytes,
-    this.onPickIcon,
-    this.onResetIcon,
   });
 
   final int index;
   final Set<int> visited;
   final List<_ModuleSpec> modules;
-  final Uint8List? customIconBytes;
-  final VoidCallback? onPickIcon;
-  final VoidCallback? onResetIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -309,15 +231,7 @@ class _PersistentModuleStack extends StatelessWidget {
             key: ValueKey('unified-module-$i'),
             child: TickerMode(
               enabled: i == index,
-              child: _ModuleBody(
-                index: i,
-                spec: modules[i],
-                customIconBytes: i == modules.length - 1
-                    ? customIconBytes
-                    : null,
-                onPickIcon: i == modules.length - 1 ? onPickIcon : null,
-                onResetIcon: i == modules.length - 1 ? onResetIcon : null,
-              ),
+              child: _ModuleBody(index: i, spec: modules[i]),
             ),
           ),
       ],
@@ -553,7 +467,9 @@ class _UnifiedDockItemState extends State<_UnifiedDockItem> {
       ),
     );
     final tooltip = widget.tooltip;
-    return tooltip == null ? content : Tooltip(message: tooltip, child: content);
+    return tooltip == null
+        ? content
+        : Tooltip(message: tooltip, child: content);
   }
 }
 
@@ -663,6 +579,7 @@ class _DockItemVisual extends StatelessWidget {
 }
 
 /// 根 Navigator 进入二级/子页面时显示在所有路由之上的底部胶囊导航。
+/// 音频播放详情页为沉浸式全屏页，此时隐藏，返回后由路由观察器恢复。
 /// 点击任意一级板块会先回到统一外壳根路由，再切换到对应板块。
 class UnifiedFloatingCapsuleOverlay extends StatelessWidget {
   const UnifiedFloatingCapsuleOverlay({super.key});
@@ -708,22 +625,14 @@ class UnifiedFloatingCapsuleOverlay extends StatelessWidget {
   }
 }
 
-
-
-
 // ---------------------------------------------------------------------------
 // 顶部玻璃栏
 // ---------------------------------------------------------------------------
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.spec,
-    this.customIconBytes,
-    this.onSearch,
-  });
+  const _TopBar({required this.spec, this.onSearch});
 
   final _ModuleSpec spec;
-  final Uint8List? customIconBytes;
   final VoidCallback? onSearch;
 
   @override
@@ -760,18 +669,11 @@ class _TopBar extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12.5),
-                child: customIconBytes != null
-                    ? Image.memory(
-                        customIconBytes!,
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.high,
-                        gaplessPlayback: true,
-                      )
-                    : Image.asset(
-                        'assets/icon/hentai_god.png',
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.high,
-                      ),
+                child: Image.asset(
+                  'assets/icon/hentai_god.png',
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.high,
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -917,20 +819,22 @@ class _HeaderSearch extends StatelessWidget {
                   ),
                 ),
               ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-            ),
-            child: Text(
-              'Ctrl K',
-              style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w600,
-                color: Colors.white.withValues(alpha: 0.42),
-              ),
-            ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: Text(
+                  'Ctrl K',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withValues(alpha: 0.42),
+                  ),
+                ),
               ),
             ],
           ),
@@ -1014,19 +918,10 @@ class _Avatar extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _ModuleBody extends StatelessWidget {
-  const _ModuleBody({
-    required this.index,
-    required this.spec,
-    this.customIconBytes,
-    this.onPickIcon,
-    this.onResetIcon,
-  });
+  const _ModuleBody({required this.index, required this.spec});
 
   final int index;
   final _ModuleSpec spec;
-  final Uint8List? customIconBytes;
-  final VoidCallback? onPickIcon;
-  final VoidCallback? onResetIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -1035,13 +930,7 @@ class _ModuleBody extends StatelessWidget {
     if (index == 1) return const MangaModule();
     if (index == 2) return const VideoModule();
     if (index == 3) return const GalNovelModule();
-    if (index == 4) {
-      return _GlobalMineHub(
-        customIconBytes: customIconBytes,
-        onPickIcon: onPickIcon,
-        onResetIcon: onResetIcon,
-      );
-    }
+    if (index == 4) return const _GlobalMineHub();
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth;
@@ -1252,11 +1141,7 @@ class _AudioPage extends StatelessWidget {
         const SizedBox(height: 20),
         const _SourceStrip(),
         const SizedBox(height: 22),
-        const _SectionLabel(
-          title: '最近在听',
-          trailing: '查看全部',
-          accent: _accent,
-        ),
+        const _SectionLabel(title: '最近在听', trailing: '查看全部', accent: _accent),
         const SizedBox(height: 14),
         const _AudioRecentRow(),
         const SizedBox(height: 26),
@@ -1276,7 +1161,11 @@ class _AudioPage extends StatelessWidget {
               storage: '本地',
               glyph: '遊',
               accent: _accent,
-              palette: [Color(0xFF123E4A), Color(0xFF3BC1B4), Color(0xFF172848)],
+              palette: [
+                Color(0xFF123E4A),
+                Color(0xFF3BC1B4),
+                Color(0xFF172848),
+              ],
             ),
             _MetaCardData(
               code: 'RJ01804480',
@@ -1286,7 +1175,11 @@ class _AudioPage extends StatelessWidget {
               storage: '本地',
               glyph: '声',
               accent: _accent,
-              palette: [Color(0xFF253E68), Color(0xFF7FD6FF), Color(0xFF191B38)],
+              palette: [
+                Color(0xFF253E68),
+                Color(0xFF7FD6FF),
+                Color(0xFF191B38),
+              ],
               collected: true,
             ),
             _MetaCardData(
@@ -1297,7 +1190,11 @@ class _AudioPage extends StatelessWidget {
               storage: '本地',
               glyph: '夜',
               accent: _accent,
-              palette: [Color(0xFF3D255E), Color(0xFFC59CFF), Color(0xFF1C162E)],
+              palette: [
+                Color(0xFF3D255E),
+                Color(0xFFC59CFF),
+                Color(0xFF1C162E),
+              ],
             ),
           ],
         ),
@@ -1375,9 +1272,7 @@ class _AudioHero extends StatelessWidget {
                     value: 0.67,
                     minHeight: 4,
                     backgroundColor: Colors.white.withValues(alpha: 0.10),
-                    valueColor: const AlwaysStoppedAnimation(
-                      Color(0xFF6DF2D2),
-                    ),
+                    valueColor: const AlwaysStoppedAnimation(Color(0xFF6DF2D2)),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1453,7 +1348,8 @@ class _AudioQueue extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) Divider(color: Colors.white.withValues(alpha: 0.07), height: 22),
+            if (i > 0)
+              Divider(color: Colors.white.withValues(alpha: 0.07), height: 22),
             Row(
               children: [
                 Container(
@@ -1490,7 +1386,9 @@ class _AudioQueue extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white.withValues(alpha: i == 0 ? 0.95 : 0.76),
+                          color: Colors.white.withValues(
+                            alpha: i == 0 ? 0.95 : 0.76,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -1530,14 +1428,36 @@ class _AudioRecentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const data = [
-      ('海边的白噪音', 'Japanese ASMR', '已听 62%', [Color(0xFF15466D), Color(0xFF66D4E8)], Icons.waves_rounded),
-      ('深夜杂谈 #128', 'ASMR.one', '已听 24%', [Color(0xFF42256B), Color(0xFFCB9BFF)], Icons.podcasts_rounded),
-      ('咖啡店靠窗座位', 'DLsite 音声', '已听 88%', [Color(0xFF6D3B23), Color(0xFFFFBC7A)], Icons.local_cafe_rounded),
+      (
+        '海边的白噪音',
+        'Japanese ASMR',
+        '已听 62%',
+        [Color(0xFF15466D), Color(0xFF66D4E8)],
+        Icons.waves_rounded,
+      ),
+      (
+        '深夜杂谈 #128',
+        'ASMR.one',
+        '已听 24%',
+        [Color(0xFF42256B), Color(0xFFCB9BFF)],
+        Icons.podcasts_rounded,
+      ),
+      (
+        '咖啡店靠窗座位',
+        'DLsite 音声',
+        '已听 88%',
+        [Color(0xFF6D3B23), Color(0xFFFFBC7A)],
+        Icons.local_cafe_rounded,
+      ),
     ];
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth;
-        final columns = width >= 900 ? 3 : width >= 560 ? 2 : 1;
+        final columns = width >= 900
+            ? 3
+            : width >= 560
+            ? 2
+            : 1;
         final gap = 14.0;
         final cardWidth = (width - gap * (columns - 1)) / columns;
         return Wrap(
@@ -1563,7 +1483,11 @@ class _AudioRecentRow extends StatelessWidget {
                             colors: item.$4,
                           ),
                         ),
-                        child: Icon(item.$5, size: 24, color: Colors.white.withValues(alpha: 0.86)),
+                        child: Icon(
+                          item.$5,
+                          size: 24,
+                          color: Colors.white.withValues(alpha: 0.86),
+                        ),
                       ),
                       const SizedBox(width: 13),
                       Expanded(
@@ -1693,11 +1617,7 @@ class _NijigenPage extends StatelessWidget {
           const _NijigenSideList(),
         ],
         const SizedBox(height: 22),
-        const _SectionLabel(
-          title: '最近收录',
-          trailing: '全部企划',
-          accent: _accent,
-        ),
+        const _SectionLabel(title: '最近收录', trailing: '全部企划', accent: _accent),
         const SizedBox(height: 14),
         const _NijigenPosterRow(),
       ],
@@ -1825,7 +1745,9 @@ class _NijigenHero extends StatelessWidget {
                           child: LinearProgressIndicator(
                             value: 0.33,
                             minHeight: 4,
-                            backgroundColor: Colors.white.withValues(alpha: 0.22),
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.22,
+                            ),
                             valueColor: const AlwaysStoppedAnimation(
                               Color(0xFFFF8FB8),
                             ),
@@ -1909,10 +1831,7 @@ class _NijigenSideList extends StatelessWidget {
           const SizedBox(height: 15),
           for (var i = 0; i < shows.length; i++) ...[
             if (i > 0)
-              Divider(
-                height: 24,
-                color: Colors.white.withValues(alpha: 0.07),
-              ),
+              Divider(height: 24, color: Colors.white.withValues(alpha: 0.07)),
             Row(
               children: [
                 Container(
@@ -1983,15 +1902,39 @@ class _NijigenPosterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = [
-      ('星轨物语', '动画 · 在线', [Color(0xFF8A355F), Color(0xFFFFA8C7)], Icons.auto_awesome_rounded),
-      ('机械心脏', '游戏 · 仅收录', [Color(0xFF4C2B73), Color(0xFFC28DFF)], Icons.sports_esports_rounded),
-      ('春分之前', '剧场版 · 预告', [Color(0xFF245A68), Color(0xFF8CE6E0)], Icons.theaters_rounded),
-      ('云端放映室', '同人企划 · 收录', [Color(0xFF7A4A20), Color(0xFFFFC078)], Icons.auto_awesome_motion_rounded),
+      (
+        '星轨物语',
+        '动画 · 在线',
+        [Color(0xFF8A355F), Color(0xFFFFA8C7)],
+        Icons.auto_awesome_rounded,
+      ),
+      (
+        '机械心脏',
+        '游戏 · 仅收录',
+        [Color(0xFF4C2B73), Color(0xFFC28DFF)],
+        Icons.sports_esports_rounded,
+      ),
+      (
+        '春分之前',
+        '剧场版 · 预告',
+        [Color(0xFF245A68), Color(0xFF8CE6E0)],
+        Icons.theaters_rounded,
+      ),
+      (
+        '云端放映室',
+        '同人企划 · 收录',
+        [Color(0xFF7A4A20), Color(0xFFFFC078)],
+        Icons.auto_awesome_motion_rounded,
+      ),
     ];
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth;
-        final columns = width >= 880 ? 4 : width >= 560 ? 2 : 1;
+        final columns = width >= 880
+            ? 4
+            : width >= 560
+            ? 2
+            : 1;
         final gap = 14.0;
         final itemWidth = (width - gap * (columns - 1)) / columns;
         return Wrap(
@@ -2073,11 +2016,7 @@ class _MangaPage extends StatelessWidget {
       children: [
         const _MangaSpotlight(),
         const SizedBox(height: 22),
-        const _SectionLabel(
-          title: '书库新收录',
-          trailing: '浏览全部',
-          accent: _accent,
-        ),
+        const _SectionLabel(title: '书库新收录', trailing: '浏览全部', accent: _accent),
         const SizedBox(height: 14),
         _MangaShelfGrid(columns: wide ? 4 : 2, dense: true),
       ],
@@ -2100,7 +2039,11 @@ class _MangaSpotlight extends StatelessWidget {
               const _CoverArt(
                 width: 142,
                 height: 198,
-                palette: [Color(0xFF2E1A50), Color(0xFF9A68E8), Color(0xFFF0C8FF)],
+                palette: [
+                  Color(0xFF2E1A50),
+                  Color(0xFF9A68E8),
+                  Color(0xFFF0C8FF),
+                ],
                 glyph: '夜',
                 label: 'JHenTai',
                 tall: true,
@@ -2241,13 +2184,48 @@ class _MangaShelfGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const books = [
-      ('星屑邮差', '短篇 · 全 1 卷', [Color(0xFF233F6E), Color(0xFF86BFFF)], Icons.mark_email_unread_rounded),
-      ('风从旧站来', '日常 · 连载', [Color(0xFF4E3D2F), Color(0xFFE9BE8B)], Icons.train_rounded),
-      ('月面便利店', '治愈 · 连载', [Color(0xFF2D2756), Color(0xFFB39BFF)], Icons.storefront_rounded),
-      ('玻璃海岸线', '青春 · 短篇', [Color(0xFF1C5660), Color(0xFF8BE5DB)], Icons.sailing_rounded),
-      ('云端放映室', '奇幻 · 连载', [Color(0xFF5A2949), Color(0xFFF199C4)], Icons.theaters_rounded),
-      ('第七码头', '悬疑 · 连载', [Color(0xFF263A52), Color(0xFF7FACCF)], Icons.anchor_rounded),
-      ('春分之前', '校园 · 完结', [Color(0xFF3C594B), Color(0xFFC5E7A8)], Icons.local_florist_rounded),
+      (
+        '星屑邮差',
+        '短篇 · 全 1 卷',
+        [Color(0xFF233F6E), Color(0xFF86BFFF)],
+        Icons.mark_email_unread_rounded,
+      ),
+      (
+        '风从旧站来',
+        '日常 · 连载',
+        [Color(0xFF4E3D2F), Color(0xFFE9BE8B)],
+        Icons.train_rounded,
+      ),
+      (
+        '月面便利店',
+        '治愈 · 连载',
+        [Color(0xFF2D2756), Color(0xFFB39BFF)],
+        Icons.storefront_rounded,
+      ),
+      (
+        '玻璃海岸线',
+        '青春 · 短篇',
+        [Color(0xFF1C5660), Color(0xFF8BE5DB)],
+        Icons.sailing_rounded,
+      ),
+      (
+        '云端放映室',
+        '奇幻 · 连载',
+        [Color(0xFF5A2949), Color(0xFFF199C4)],
+        Icons.theaters_rounded,
+      ),
+      (
+        '第七码头',
+        '悬疑 · 连载',
+        [Color(0xFF263A52), Color(0xFF7FACCF)],
+        Icons.anchor_rounded,
+      ),
+      (
+        '春分之前',
+        '校园 · 完结',
+        [Color(0xFF3C594B), Color(0xFFC5E7A8)],
+        Icons.local_florist_rounded,
+      ),
     ];
     return LayoutBuilder(
       builder: (context, box) {
@@ -2280,7 +2258,9 @@ class _MangaShelfGrid extends StatelessWidget {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              CustomPaint(painter: _PosterPainter(seed: book.$1.hashCode)),
+                              CustomPaint(
+                                painter: _PosterPainter(seed: book.$1.hashCode),
+                              ),
                               Center(
                                 child: Icon(
                                   book.$4,
@@ -2363,7 +2343,11 @@ class _GalGamePage extends StatelessWidget {
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF5B3B16), Color(0xFFD9963C), Color(0xFFFFD79A)],
+                    colors: [
+                      Color(0xFF5B3B16),
+                      Color(0xFFD9963C),
+                      Color(0xFFFFD79A),
+                    ],
                   ),
                 ),
                 child: const Icon(
@@ -2416,7 +2400,11 @@ class _GalGamePage extends StatelessWidget {
               storage: '本地',
               glyph: '白',
               accent: _accent,
-              palette: [Color(0xFF4A3218), Color(0xFFD89A45), Color(0xFF1E1710)],
+              palette: [
+                Color(0xFF4A3218),
+                Color(0xFFD89A45),
+                Color(0xFF1E1710),
+              ],
               collected: true,
             ),
             _MetaCardData(
@@ -2427,7 +2415,11 @@ class _GalGamePage extends StatelessWidget {
               storage: '本地',
               glyph: '星',
               accent: _accent,
-              palette: [Color(0xFF3F2A57), Color(0xFFC394E6), Color(0xFF171126)],
+              palette: [
+                Color(0xFF3F2A57),
+                Color(0xFFC394E6),
+                Color(0xFF171126),
+              ],
             ),
             _MetaCardData(
               code: 'GAL-027',
@@ -2437,7 +2429,11 @@ class _GalGamePage extends StatelessWidget {
               storage: '本地',
               glyph: '夏',
               accent: _accent,
-              palette: [Color(0xFF1F4655), Color(0xFF77C8D8), Color(0xFF11202B)],
+              palette: [
+                Color(0xFF1F4655),
+                Color(0xFF77C8D8),
+                Color(0xFF11202B),
+              ],
               collected: true,
             ),
           ],
@@ -2446,6 +2442,7 @@ class _GalGamePage extends StatelessWidget {
     );
   }
 }
+
 class _JavPage extends StatelessWidget {
   const _JavPage();
 
@@ -2474,7 +2471,11 @@ class _JavPage extends StatelessWidget {
               storage: '账号',
               glyph: '夜',
               accent: _accent,
-              palette: [Color(0xFF4A1E2A), Color(0xFFB6485D), Color(0xFF1F1626)],
+              palette: [
+                Color(0xFF4A1E2A),
+                Color(0xFFB6485D),
+                Color(0xFF1F1626),
+              ],
               collected: true,
             ),
             _MetaCardData(
@@ -2485,7 +2486,11 @@ class _JavPage extends StatelessWidget {
               storage: '本地',
               glyph: '行',
               accent: _accent,
-              palette: [Color(0xFF352041), Color(0xFF8A578F), Color(0xFF181322)],
+              palette: [
+                Color(0xFF352041),
+                Color(0xFF8A578F),
+                Color(0xFF181322),
+              ],
             ),
             _MetaCardData(
               code: 'JAVDB-0931',
@@ -2495,7 +2500,11 @@ class _JavPage extends StatelessWidget {
               storage: '账号',
               glyph: '霓',
               accent: _accent,
-              palette: [Color(0xFF3E1D35), Color(0xFFD05A7B), Color(0xFF1C1425)],
+              palette: [
+                Color(0xFF3E1D35),
+                Color(0xFFD05A7B),
+                Color(0xFF1C1425),
+              ],
             ),
           ],
         ),
@@ -2535,34 +2544,34 @@ class _CollectionBanners extends StatelessWidget {
           return const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _CollectionCard(
-                icon: Icons.link_rounded,
-                title: 'JavDB 账号收藏',
-                subtitle: '登录后同步账号清单；缺少在线源的条目自动进入「待上线」。',
-                value: '3 个清单  ·  84 部',
-                status: '已连接',
-                statusColor: Color(0xFF6DF2B8),
-                color: Color(0xFFFFB067),
-              )),
+              Expanded(
+                child: _CollectionCard(
+                  icon: Icons.link_rounded,
+                  title: 'JavDB 账号收藏',
+                  subtitle: '登录后同步账号清单；缺少在线源的条目自动进入「待上线」。',
+                  value: '3 个清单  ·  84 部',
+                  status: '已连接',
+                  statusColor: Color(0xFF6DF2B8),
+                  color: Color(0xFFFFB067),
+                ),
+              ),
               SizedBox(width: 18),
-              Expanded(child: _CollectionCard(
-                icon: Icons.smartphone_rounded,
-                title: 'JavLib 本地收藏',
-                subtitle: '不绑定 JavDB 账号，只写入本地数据库，可离线浏览与预收藏。',
-                value: '18 条独立收藏',
-                status: '仅保存在本机',
-                statusColor: Color(0xFFFFD37A),
-                color: Color(0xFF8AB9FF),
-              )),
+              Expanded(
+                child: _CollectionCard(
+                  icon: Icons.smartphone_rounded,
+                  title: 'JavLib 本地收藏',
+                  subtitle: '不绑定 JavDB 账号，只写入本地数据库，可离线浏览与预收藏。',
+                  value: '18 条独立收藏',
+                  status: '仅保存在本机',
+                  statusColor: Color(0xFFFFD37A),
+                  color: Color(0xFF8AB9FF),
+                ),
+              ),
             ],
           );
         }
         return Column(
-          children: [
-            cards[0],
-            const SizedBox(height: 14),
-            cards[1],
-          ],
+          children: [cards[0], const SizedBox(height: 14), cards[1]],
         );
       },
     );
@@ -2723,7 +2732,11 @@ class _WesternPage extends StatelessWidget {
               mode: '可在线',
               glyph: 'M',
               accent: _accent,
-              palette: [Color(0xFF17345F), Color(0xFF5AA7EC), Color(0xFF111B35)],
+              palette: [
+                Color(0xFF17345F),
+                Color(0xFF5AA7EC),
+                Color(0xFF111B35),
+              ],
             ),
             _MetaCardData(
               code: 'WEST-014',
@@ -2733,7 +2746,11 @@ class _WesternPage extends StatelessWidget {
               storage: '本地',
               glyph: 'V',
               accent: _accent,
-              palette: [Color(0xFF3A255B), Color(0xFFB38CF2), Color(0xFF171328)],
+              palette: [
+                Color(0xFF3A255B),
+                Color(0xFFB38CF2),
+                Color(0xFF171328),
+              ],
               collected: true,
             ),
             _MetaCardData(
@@ -2744,7 +2761,11 @@ class _WesternPage extends StatelessWidget {
               storage: '本地',
               glyph: 'C',
               accent: _accent,
-              palette: [Color(0xFF1E4A58), Color(0xFF78D6D2), Color(0xFF12202A)],
+              palette: [
+                Color(0xFF1E4A58),
+                Color(0xFF78D6D2),
+                Color(0xFF12202A),
+              ],
             ),
           ],
         ),
@@ -2808,7 +2829,9 @@ class _WesternHero extends StatelessWidget {
                         fontSize: 27,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
-                        shadows: [Shadow(color: Colors.black45, blurRadius: 18)],
+                        shadows: [
+                          Shadow(color: Colors.black45, blurRadius: 18),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 7),
@@ -2835,7 +2858,10 @@ class _WesternHero extends StatelessWidget {
                       color: _WesternPage._accent,
                     ),
                     const SizedBox(width: 10),
-                    _RoundControl(icon: Icons.bookmark_border_rounded, tooltip: '收藏'),
+                    _RoundControl(
+                      icon: Icons.bookmark_border_rounded,
+                      tooltip: '收藏',
+                    ),
                   ],
                 ),
               ),
@@ -2887,7 +2913,11 @@ class _MetaGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth;
-        final columns = width >= 900 ? 3 : width >= 580 ? 2 : 1;
+        final columns = width >= 900
+            ? 3
+            : width >= 580
+            ? 2
+            : 1;
         const gap = 14.0;
         final itemWidth = (width - gap * (columns - 1)) / columns;
         return Wrap(
@@ -2917,9 +2947,7 @@ class _MetaCard extends StatelessWidget {
     return _GlassPanel(
       padding: const EdgeInsets.all(11),
       radius: 20,
-      borderColor: data.collected
-          ? data.accent.withValues(alpha: 0.72)
-          : null,
+      borderColor: data.collected ? data.accent.withValues(alpha: 0.72) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2940,7 +2968,9 @@ class _MetaCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  CustomPaint(painter: _PosterPainter(seed: data.code.hashCode)),
+                  CustomPaint(
+                    painter: _PosterPainter(seed: data.code.hashCode),
+                  ),
                   Center(
                     child: Text(
                       data.glyph,
@@ -3093,7 +3123,9 @@ class _MetaModeChip extends StatelessWidget {
         color: filled
             ? color.withValues(alpha: 0.20)
             : const Color(0xFF0D1420).withValues(alpha: 0.62),
-        border: Border.all(color: color.withValues(alpha: filled ? 0.52 : 0.34)),
+        border: Border.all(
+          color: color.withValues(alpha: filled ? 0.52 : 0.34),
+        ),
       ),
       child: Text(
         text,
@@ -3108,11 +3140,7 @@ class _MetaModeChip extends StatelessWidget {
 }
 
 class _InfoTag extends StatelessWidget {
-  const _InfoTag({
-    required this.icon,
-    required this.text,
-    required this.color,
-  });
+  const _InfoTag({required this.icon, required this.text, required this.color});
 
   final IconData icon;
   final String text;
@@ -3155,15 +3183,7 @@ class _InfoTag extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _MinePage extends StatelessWidget {
-  const _MinePage({
-    this.customIconBytes,
-    this.onPickIcon,
-    this.onResetIcon,
-  });
-
-  final Uint8List? customIconBytes;
-  final VoidCallback? onPickIcon;
-  final VoidCallback? onResetIcon;
+  const _MinePage();
 
   @override
   Widget build(BuildContext context) {
@@ -3203,12 +3223,6 @@ class _MinePage extends StatelessWidget {
           accent: Color(0xFFD8DEEA),
         ),
         const SizedBox(height: 12),
-        _IconSettingCard(
-          customIconBytes: customIconBytes,
-          onPickIcon: onPickIcon,
-          onResetIcon: onResetIcon,
-        ),
-        const SizedBox(height: 14),
         const _BackgroundSettingCard(),
       ],
     );
@@ -3216,15 +3230,7 @@ class _MinePage extends StatelessWidget {
 }
 
 class _GlobalMineHub extends StatelessWidget {
-  const _GlobalMineHub({
-    this.customIconBytes,
-    this.onPickIcon,
-    this.onResetIcon,
-  });
-
-  final Uint8List? customIconBytes;
-  final VoidCallback? onPickIcon;
-  final VoidCallback? onResetIcon;
+  const _GlobalMineHub();
 
   @override
   Widget build(BuildContext context) {
@@ -3272,7 +3278,8 @@ class _GlobalMineHub extends StatelessWidget {
                 icon: Icons.auto_stories_rounded,
                 accent: const Color(0xFFD1A2FF),
                 title: '漫画设置',
-                subtitle: '独立数据库与完整原版设置：账户 / EH / 样式 / 阅读 / 网络代理与缓存 / 偏好与屏蔽 / 导入导出（兼容 JHenTai）',
+                subtitle:
+                    '独立数据库与完整原版设置：账户 / EH / 样式 / 阅读 / 网络代理与缓存 / 偏好与屏蔽 / 导入导出（兼容 JHenTai）',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const MangaSettingsScreen(),
@@ -3296,9 +3303,7 @@ class _GlobalMineHub extends StatelessWidget {
                 title: 'JAVDB / JAVLib 设置与我的',
                 subtitle: 'JavDB 登录与 Cookie 会话 / JavLib 验证 / 本地收藏与播放历史 / 诊断',
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const JavMineScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const JavMineScreen()),
                 ),
               ),
               const SizedBox(height: 10),
@@ -3308,23 +3313,20 @@ class _GlobalMineHub extends StatelessWidget {
                 title: 'Dick Drainer 设置与我的',
                 subtitle: '默认清晰度、封面模糊 / 我的喜欢、标记与历史',
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const WesternMineScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const WesternMineScreen()),
                 ),
               ),
               const SizedBox(height: 26),
-              const _MineSectionLabel(label: 'gal和小说模块', accent: Color(0xFFFFC46B)),
+              const _MineSectionLabel(
+                label: 'gal和小说模块',
+                accent: Color(0xFFFFC46B),
+              ),
               const SizedBox(height: 10),
               const _EpubAudioSpeedSettingCard(),
               const SizedBox(height: 26),
               const _MineSectionLabel(label: '软件设置', accent: Color(0xFF8B7CFF)),
               const SizedBox(height: 10),
-              _IconSettingCard(
-                customIconBytes: customIconBytes,
-                onPickIcon: onPickIcon,
-                onResetIcon: onResetIcon,
-              ),
+              const _FavoritesTransferCard(),
               const SizedBox(height: 14),
               const _BackgroundSettingCard(),
               const SizedBox(height: 14),
@@ -3597,9 +3599,8 @@ class _EpubAudioSpeedSettingCardState
                     ChoiceChip(
                       label: Text(EpubAudioSettings.label(speed)),
                       selected: (speed - current).abs() < 0.001,
-                      onSelected: (_) => unawaited(
-                        EpubAudioSettings.setSpeed(speed),
-                      ),
+                      onSelected: (_) =>
+                          unawaited(EpubAudioSettings.setSpeed(speed)),
                       showCheckmark: false,
                       labelStyle: TextStyle(
                         fontSize: 12.5,
@@ -3631,110 +3632,245 @@ class _EpubAudioSpeedSettingCardState
   }
 }
 
-class _IconSettingCard extends StatelessWidget {
-  const _IconSettingCard({
-    this.customIconBytes,
-    this.onPickIcon,
-    this.onResetIcon,
-  });
-
-  final Uint8List? customIconBytes;
-  final VoidCallback? onPickIcon;
-  final VoidCallback? onResetIcon;
+class _FavoritesTransferCard extends ConsumerStatefulWidget {
+  const _FavoritesTransferCard();
 
   @override
-  Widget build(BuildContext context) {
-    final custom = customIconBytes != null;
-    return _GlassPanel(
-      padding: const EdgeInsets.all(18),
-      radius: 22,
-      child: Row(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(17),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.24),
-                width: 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF8B7CFF).withValues(alpha: 0.22),
-                  blurRadius: 18,
-                  spreadRadius: 1,
+  ConsumerState<_FavoritesTransferCard> createState() =>
+      _FavoritesTransferCardState();
+}
+
+class _FavoritesTransferCardState
+    extends ConsumerState<_FavoritesTransferCard> {
+  bool _busy = false;
+  String _status = '';
+
+  Future<void> _exportFavorites() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = '正在整理收藏并生成文件…';
+    });
+    try {
+      final result = await FavoritesTransferService.exportAll();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = '';
+      });
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('导出完成'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(FavoritesTransferService.describeStats(result.stats)),
+                const SizedBox(height: 12),
+                Text(
+                  result.shared
+                      ? '已生成文件并打开系统分享面板，可保存到「文件」、iCloud 或发送到其他设备。'
+                      : '文件已保存到：\n${result.file.path}',
                 ),
               ],
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15.5),
-              child: custom
-                  ? Image.memory(
-                      customIconBytes!,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.high,
-                    )
-                  : Image.asset(
-                      'assets/icon/hentai_god.png',
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.high,
-                    ),
-            ),
           ),
-          const SizedBox(width: 15),
-          Expanded(
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = '';
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('导出失败：$error')));
+    }
+  }
+
+  void _refreshProviders() {
+    ref.invalidate(localMarksProvider);
+    ref.invalidate(asmrOnlineCollectionProvider);
+    ref.invalidate(contentFavoritesProvider);
+    ref.invalidate(dlsiteLikedWorksProvider);
+    ref.invalidate(dlsiteSavedWorksProvider);
+    ref.invalidate(dlsiteGameLikedWorksProvider);
+    ref.invalidate(dlsiteGameSavedWorksProvider);
+    ref.invalidate(dlsiteGameReviewsProvider);
+    ref.invalidate(javFavoritesProvider);
+    ref.invalidate(javMarksProvider);
+    ref.invalidate(javLocalWantProvider);
+    ref.invalidate(westernFavoritesProvider);
+    ref.invalidate(westernMarksProvider);
+    ref.invalidate(novelBooksProvider);
+    ref.invalidate(novelAnnotationsProvider);
+    ref.invalidate(novelReviewsProvider);
+  }
+
+  Future<void> _importFavorites() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = '正在读取并合并导入文件…';
+    });
+    try {
+      final result = await FavoritesTransferService.pickAndImport();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = '';
+      });
+      if (result.cancelled) return;
+      _refreshProviders();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('导入完成'),
+          content: SingleChildScrollView(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Text(FavoritesTransferService.describeStats(result.stats)),
+                if (result.warnings.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    result.warnings.join('\n'),
+                    style: const TextStyle(color: Color(0xFFFFB454)),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text('已按条目合并去重，本机原有收藏不会被删除。若个别板块未立即刷新，切回该板块或重启应用即可。'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = '';
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('导入失败：$error')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _GlassPanel(
+      padding: const EdgeInsets.all(18),
+      radius: 22,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: const Color(0xFF8B7CFF).withValues(alpha: 0.16),
+                ),
+                child: const Icon(
+                  Icons.swap_horiz_rounded,
+                  color: Color(0xFF8B7CFF),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '自定义图标',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
+                    Row(
+                      children: [
+                        const Text(
+                          '收藏导入导出',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _MiniTag(text: '统一文件', color: const Color(0xFF6DF2B8)),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    _MiniTag(
-                      text: custom ? '已自定义' : '默认图标',
-                      color: custom
-                          ? const Color(0xFF6DF2B8)
-                          : const Color(0xFFB7C3D4),
+                    const SizedBox(height: 4),
+                    Text(
+                      '把音频、漫画随机池、视频、Gal 的本地收藏打包成一个 zip 文件，在电脑和手机之间互相迁移；导入按条目合并去重，不删除本机已有内容。',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.5,
+                        color: Colors.white.withValues(alpha: 0.5),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '选择一张图库里的图片，按 1:1 正方形裁剪；更换后立即应用并保存在本机。',
-                  style: TextStyle(
-                    fontSize: 11.2,
-                    height: 1.5,
-                    color: Colors.white.withValues(alpha: 0.46),
+              ),
+            ],
+          ),
+          if (_busy) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Color(0xFF8B7CFF),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _status,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white.withValues(alpha: 0.64),
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 12),
-          if (custom) ...[
-            _SmallActionButton(
-              label: '恢复默认',
-              icon: Icons.restart_alt_rounded,
-              color: const Color(0xFFD8DEEA),
-              subtle: true,
-              onTap: onResetIcon,
-            ),
-            const SizedBox(width: 8),
           ],
-          _SmallActionButton(
-            label: '选择图片',
-            icon: Icons.image_outlined,
-            color: const Color(0xFFD8DEEA),
-            onTap: onPickIcon,
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _SmallActionButton(
+                label: _busy ? '处理中…' : '导出文件',
+                icon: Icons.upload_file_rounded,
+                color: const Color(0xFF8B7CFF),
+                onTap: _busy ? null : _exportFavorites,
+              ),
+              _SmallActionButton(
+                label: '导入文件',
+                icon: Icons.file_download_outlined,
+                color: const Color(0xFFD8DEEA),
+                subtle: true,
+                onTap: _busy ? null : _importFavorites,
+              ),
+            ],
           ),
         ],
       ),
@@ -3853,9 +3989,7 @@ class _BackgroundSettingCardState
                     ),
                     const SizedBox(width: 8),
                     _MiniTag(
-                      text: _picking
-                          ? '处理中'
-                          : (hasCustom ? '已自定义' : '默认背景'),
+                      text: _picking ? '处理中' : (hasCustom ? '已自定义' : '默认背景'),
                       color: hasCustom
                           ? const Color(0xFF6DF2B8)
                           : const Color(0xFFB7C3D4),
@@ -3981,10 +4115,7 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
   double get _baseCover {
     final img = _image;
     if (img == null) return 1;
-    return math.max(
-      _viewport.width / img.width,
-      _viewport.height / img.height,
-    );
+    return math.max(_viewport.width / img.width, _viewport.height / img.height);
   }
 
   Offset _clampPan(Offset pan, double zoom) {
@@ -4322,356 +4453,6 @@ class _BackgroundCropDialogState extends State<_BackgroundCropDialog> {
   }
 }
 
-class _IconCropDialog extends StatefulWidget {
-  const _IconCropDialog({required this.imageBytes});
-
-  final Uint8List imageBytes;
-
-  @override
-  State<_IconCropDialog> createState() => _IconCropDialogState();
-}
-
-class _IconCropDialogState extends State<_IconCropDialog> {
-  static const double _viewSize = 330.0;
-
-  ui.Image? _image;
-  Object? _error;
-  double _zoom = 1.0;
-  Offset _pan = Offset.zero;
-  double _startZoom = 1.0;
-  Offset _startPan = Offset.zero;
-  Offset _startFocal = Offset.zero;
-  bool _exporting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _decode();
-  }
-
-  Future<void> _decode() async {
-    try {
-      final codec = await ui.instantiateImageCodec(widget.imageBytes);
-      final frame = await codec.getNextFrame();
-      if (!mounted) {
-        frame.image.dispose();
-        return;
-      }
-      setState(() => _image = frame.image);
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    }
-  }
-
-  @override
-  void dispose() {
-    _image?.dispose();
-    super.dispose();
-  }
-
-  double get _baseCover {
-    final img = _image;
-    if (img == null) return 1;
-    return math.max(_viewSize / img.width, _viewSize / img.height);
-  }
-
-  Offset _clampPan(Offset pan, double zoom) {
-    final img = _image;
-    if (img == null) return Offset.zero;
-    final drawW = img.width * _baseCover * zoom;
-    final drawH = img.height * _baseCover * zoom;
-    final maxX = math.max(0.0, (drawW - _viewSize) / 2);
-    final maxY = math.max(0.0, (drawH - _viewSize) / 2);
-    return Offset(
-      pan.dx.clamp(-maxX, maxX).toDouble(),
-      pan.dy.clamp(-maxY, maxY).toDouble(),
-    );
-  }
-
-  void _onScaleStart(ScaleStartDetails details) {
-    _startZoom = _zoom;
-    _startPan = _pan;
-    _startFocal = details.focalPoint;
-  }
-
-  void _onScaleUpdate(ScaleUpdateDetails details) {
-    final zoom = (_startZoom * details.scale).clamp(1.0, 4.0).toDouble();
-    final delta = details.focalPoint - _startFocal;
-    setState(() {
-      _zoom = zoom;
-      _pan = _clampPan(_startPan + delta, zoom);
-    });
-  }
-
-  void _onWheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
-    final factor = event.scrollDelta.dy > 0 ? 0.92 : 1.08;
-    final zoom = (_zoom * factor).clamp(1.0, 4.0).toDouble();
-    setState(() {
-      _zoom = zoom;
-      _pan = _clampPan(_pan, zoom);
-    });
-  }
-
-  Future<Uint8List?> _export() async {
-    final img = _image;
-    if (img == null) return null;
-    final scale = _baseCover * _zoom;
-    final srcW = math.min(img.width.toDouble(), _viewSize / scale);
-    final srcH = math.min(img.height.toDouble(), _viewSize / scale);
-    final left = (img.width / 2 - (_viewSize / 2 + _pan.dx) / scale)
-        .clamp(0.0, math.max(0.0, img.width - srcW))
-        .toDouble();
-    final top = (img.height / 2 - (_viewSize / 2 + _pan.dy) / scale)
-        .clamp(0.0, math.max(0.0, img.height - srcH))
-        .toDouble();
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.drawImageRect(
-      img,
-      Rect.fromLTWH(left, top, srcW, srcH),
-      const Rect.fromLTWH(0, 0, 256, 256),
-      Paint()
-        ..filterQuality = FilterQuality.high
-        ..isAntiAlias = true,
-    );
-    final picture = recorder.endRecording();
-    final output = await picture.toImage(256, 256);
-    final data = await output.toByteData(format: ui.ImageByteFormat.png);
-    output.dispose();
-    picture.dispose();
-    return data?.buffer.asUint8List();
-  }
-
-  Future<void> _confirm() async {
-    if (_exporting || _image == null) return;
-    setState(() => _exporting = true);
-    final bytes = await _export();
-    if (!mounted) return;
-    if (bytes == null) {
-      setState(() => _exporting = false);
-      return;
-    }
-    Navigator.of(context).pop(bytes);
-  }
-
-  Widget _buildViewport() {
-    final img = _image;
-    if (img == null) {
-      return Container(
-        width: _viewSize,
-        height: _viewSize,
-        decoration: BoxDecoration(
-          color: const Color(0xFF080C15),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        alignment: Alignment.center,
-        child: _error != null
-            ? Text(
-                '图片加载失败，请换一张图片重试',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.7),
-                ),
-              )
-            : const CircularProgressIndicator(
-                strokeWidth: 2.2,
-                color: Color(0xFF6DF2D2),
-              ),
-      );
-    }
-    final baseW = img.width * _baseCover;
-    final baseH = img.height * _baseCover;
-    return Listener(
-      onPointerSignal: _onWheel,
-      child: GestureDetector(
-        onScaleStart: _onScaleStart,
-        onScaleUpdate: _onScaleUpdate,
-        onDoubleTap: () {
-          final zoom = _zoom > 1.05 ? 1.0 : 2.0;
-          setState(() {
-            _zoom = zoom;
-            _pan = _clampPan(_pan, zoom);
-          });
-        },
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: SizedBox(
-            width: _viewSize,
-            height: _viewSize,
-            child: Stack(
-              clipBehavior: Clip.hardEdge,
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0xFF080C15)),
-                Center(
-                  child: Transform.translate(
-                    offset: _pan,
-                    child: Transform.scale(
-                      scale: _zoom,
-                      child: SizedBox(
-                        width: baseW,
-                        height: baseH,
-                        child: RawImage(
-                          image: img,
-                          fit: BoxFit.fill,
-                          filterQuality: FilterQuality.high,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const IgnorePointer(
-                  child: CustomPaint(painter: _CropOverlayPainter()),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(24),
-      child: Container(
-        width: 456,
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1A2338), Color(0xFF0C1220)],
-          ),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.55),
-              blurRadius: 42,
-              offset: const Offset(0, 20),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(11),
-                    color: const Color(0xFF6DF2D2).withValues(alpha: 0.14),
-                  ),
-                  child: const Icon(
-                    Icons.crop_square_rounded,
-                    size: 19,
-                    color: Color(0xFF6DF2D2),
-                  ),
-                ),
-                const SizedBox(width: 11),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '裁剪自定义图标',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        '1:1 正方形 · 输出 256 × 256',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: Color(0x80FFFFFF),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  color: Colors.white70,
-                  tooltip: '取消',
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Center(child: _buildViewport()),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _CropHint(icon: Icons.open_with_rounded, text: '拖动调整位置'),
-                const SizedBox(width: 14),
-                _CropHint(icon: Icons.zoom_in_rounded, text: '滚轮 / 双指缩放'),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 42,
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.16),
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                      ),
-                      child: const Text(
-                        '取消',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SizedBox(
-                    height: 42,
-                    child: FilledButton(
-                      onPressed: _image == null || _exporting ? null : _confirm,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF6DF2D2),
-                        foregroundColor: const Color(0xFF0A1118),
-                        disabledBackgroundColor: Colors.white.withValues(alpha: 0.12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                      ),
-                      child: Text(
-                        _exporting ? '处理中…' : '使用此图标',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _CropHint extends StatelessWidget {
   const _CropHint({required this.icon, required this.text});
 
@@ -4721,17 +4502,49 @@ class _CropOverlayPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     // 左上
-    canvas.drawLine(const Offset(inset, inset + len), const Offset(inset, inset), corner);
-    canvas.drawLine(const Offset(inset, inset), const Offset(inset + len, inset), corner);
+    canvas.drawLine(
+      const Offset(inset, inset + len),
+      const Offset(inset, inset),
+      corner,
+    );
+    canvas.drawLine(
+      const Offset(inset, inset),
+      const Offset(inset + len, inset),
+      corner,
+    );
     // 右上
-    canvas.drawLine(Offset(w - inset - len, inset), Offset(w - inset, inset), corner);
-    canvas.drawLine(Offset(w - inset, inset), Offset(w - inset, inset + len), corner);
+    canvas.drawLine(
+      Offset(w - inset - len, inset),
+      Offset(w - inset, inset),
+      corner,
+    );
+    canvas.drawLine(
+      Offset(w - inset, inset),
+      Offset(w - inset, inset + len),
+      corner,
+    );
     // 左下
-    canvas.drawLine(Offset(inset, h - inset - len), Offset(inset, h - inset), corner);
-    canvas.drawLine(Offset(inset, h - inset), Offset(inset + len, h - inset), corner);
+    canvas.drawLine(
+      Offset(inset, h - inset - len),
+      Offset(inset, h - inset),
+      corner,
+    );
+    canvas.drawLine(
+      Offset(inset, h - inset),
+      Offset(inset + len, h - inset),
+      corner,
+    );
     // 右下
-    canvas.drawLine(Offset(w - inset - len, h - inset), Offset(w - inset, h - inset), corner);
-    canvas.drawLine(Offset(w - inset, h - inset - len), Offset(w - inset, h - inset), corner);
+    canvas.drawLine(
+      Offset(w - inset - len, h - inset),
+      Offset(w - inset, h - inset),
+      corner,
+    );
+    canvas.drawLine(
+      Offset(w - inset, h - inset - len),
+      Offset(w - inset, h - inset),
+      corner,
+    );
   }
 
   @override
@@ -5031,9 +4844,24 @@ class _PlaylistPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const lists = [
-      ('睡前常听', '42 个作品  ·  音频 / 二次元 / 预收藏', Color(0xFF6DF2D2), Icons.nightlight_round),
-      ('周末补番', '18 个作品  ·  漫画 / 欧美 / 在线', Color(0xFFFF8FB8), Icons.weekend_rounded),
-      ('待上线清单', '27 个作品  ·  DLsite / JavDB / JavLib', Color(0xFFFFD37A), Icons.schedule_rounded),
+      (
+        '睡前常听',
+        '42 个作品  ·  音频 / 二次元 / 预收藏',
+        Color(0xFF6DF2D2),
+        Icons.nightlight_round,
+      ),
+      (
+        '周末补番',
+        '18 个作品  ·  漫画 / 欧美 / 在线',
+        Color(0xFFFF8FB8),
+        Icons.weekend_rounded,
+      ),
+      (
+        '待上线清单',
+        '27 个作品  ·  DLsite / JavDB / JavLib',
+        Color(0xFFFFD37A),
+        Icons.schedule_rounded,
+      ),
     ];
     return _GlassPanel(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
@@ -5116,7 +4944,6 @@ class _PlaylistPanel extends StatelessWidget {
     );
   }
 }
-
 
 // ---------------------------------------------------------------------------
 // 通用组件与背景
@@ -5226,17 +5053,15 @@ class _PosterPainter extends CustomPainter {
     }
 
     final glow = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          Colors.white.withValues(alpha: 0.26),
-          Colors.transparent,
-        ],
-      ).createShader(
-        Rect.fromCircle(
-          center: Offset(w * (0.22 + rnd.nextDouble() * 0.56), h * 0.28),
-          radius: w * 0.42,
-        ),
-      );
+      ..shader =
+          RadialGradient(
+            colors: [Colors.white.withValues(alpha: 0.26), Colors.transparent],
+          ).createShader(
+            Rect.fromCircle(
+              center: Offset(w * (0.22 + rnd.nextDouble() * 0.56), h * 0.28),
+              radius: w * 0.42,
+            ),
+          );
     canvas.drawRect(Offset.zero & size, glow);
   }
 
@@ -5473,51 +5298,51 @@ class _SmallActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
-      cursor: onTap == null
-          ? MouseCursor.defer
-          : SystemMouseCursors.click,
+      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-      decoration: BoxDecoration(
-        color: subtle
-            ? Colors.white.withValues(alpha: 0.07)
-            : color.withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(13),
-        border: subtle
-            ? Border.all(color: Colors.white.withValues(alpha: 0.10))
-            : null,
-        boxShadow: subtle
-            ? null
-            : [
-                BoxShadow(
-                  color: color.withValues(alpha: 0.26),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
+          decoration: BoxDecoration(
+            color: subtle
+                ? Colors.white.withValues(alpha: 0.07)
+                : color.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(13),
+            border: subtle
+                ? Border.all(color: Colors.white.withValues(alpha: 0.10))
+                : null,
+            boxShadow: subtle
+                ? null
+                : [
+                    BoxShadow(
+                      color: color.withValues(alpha: 0.26),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: subtle ? color : const Color(0xFF15110A),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: subtle
+                      ? Colors.white.withValues(alpha: 0.82)
+                      : const Color(0xFF15110A),
                 ),
-              ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 16,
-            color: subtle ? color : const Color(0xFF15110A),
+              ),
+            ],
           ),
-          const SizedBox(width: 7),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: subtle ? Colors.white.withValues(alpha: 0.82) : const Color(0xFF15110A),
-            ),
-          ),
-        ],
-      ),
         ),
       ),
     );

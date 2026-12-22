@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../kiko/src/providers/settings_provider.dart';
 import '../../kiko/src/services/translation_service.dart';
+import '../unified/unified_chrome.dart';
 import 'epub_audio_settings.dart';
 import 'epub_service.dart';
 import 'novel_models.dart';
@@ -18,7 +19,9 @@ import 'novel_store.dart';
 Future<void> openNovelReader(BuildContext context, NovelBook book) {
   return Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '/gal-novel-reader'),
+      settings: const RouteSettings(
+        name: UnifiedCapsuleRouteObserver.novelReaderRouteName,
+      ),
       builder: (_) => NovelReaderScreen(book: book),
     ),
   );
@@ -83,8 +86,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       );
       if (!mounted) return;
       // 如果解析出了新的标题/作者，顺手同步到书架。
-      if (result.title.isNotEmpty &&
-          result.title != widget.book.title) {
+      if (result.title.isNotEmpty && result.title != widget.book.title) {
         unawaited(
           ref
               .read(novelBooksProvider.notifier)
@@ -118,14 +120,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     if (!_webReady) return;
     final s = ref.read(novelReaderSettingsProvider);
     await _eval(
-      'window.readerApplySettings && window.readerApplySettings(${jsonEncode({
-        'backgroundColor': s.backgroundColor,
-        'textColor': s.textColor,
-        'fontSize': s.fontSize,
-        'lineHeight': s.lineHeight,
-        'translationColor': s.translationColor,
-        'translationFont': NovelTranslationFonts.cssFamily(s.translationFont),
-      })});',
+      'window.readerApplySettings && window.readerApplySettings(${jsonEncode({'backgroundColor': s.backgroundColor, 'textColor': s.textColor, 'fontSize': s.fontSize, 'lineHeight': s.lineHeight, 'translationColor': s.translationColor, 'translationFont': NovelTranslationFonts.cssFamily(s.translationFont)})});',
     );
   }
 
@@ -172,7 +167,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       if (saved > 0.0005) {
         await Future<void>.delayed(const Duration(milliseconds: 380));
         if (!mounted) return;
-        await _eval('window.readerScrollToProgress && window.readerScrollToProgress($saved);');
+        await _eval(
+          'window.readerScrollToProgress && window.readerScrollToProgress($saved);',
+        );
       }
     }
     await _eval('window.readerRefresh && window.readerRefresh();');
@@ -458,7 +455,10 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     );
   }
 
-  Future<String> _askForNote({String title = '写笔记', String initial = ''}) async {
+  Future<String> _askForNote({
+    String title = '写笔记',
+    String initial = '',
+  }) async {
     final controller = TextEditingController(text: initial);
     final result = await showDialog<String>(
       context: context,
@@ -523,7 +523,11 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
               const SizedBox(height: 10),
               Text(
                 ann.quote.trim(),
-                style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.6),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  height: 1.6,
+                ),
               ),
               if (ann.note.trim().isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -536,7 +540,11 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                   ),
                   child: Text(
                     ann.note,
-                    style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
                   ),
                 ),
               ],
@@ -634,7 +642,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     setState(() => _showTranslationBusy = true);
     final notifier = ref.read(novelReaderSettingsProvider.notifier);
     final s = ref.read(novelReaderSettingsProvider);
-    await notifier.update(s.copyWith(translationEnabled: !s.translationEnabled));
+    await notifier.update(
+      s.copyWith(translationEnabled: !s.translationEnabled),
+    );
     await _pushTranslation();
     if (ref.read(novelReaderSettingsProvider).translationEnabled) {
       unawaited(TranslationService().warmUp());
@@ -647,7 +657,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     final p = value.clamp(0.0, 1.0);
     setState(() => _progress = p);
     unawaited(
-      _eval('window.readerScrollToProgress && window.readerScrollToProgress($p);'),
+      _eval(
+        'window.readerScrollToProgress && window.readerScrollToProgress($p);',
+      ),
     );
   }
 
@@ -745,7 +757,11 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline_rounded, size: 40, color: Colors.redAccent),
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 40,
+                  color: Colors.redAccent,
+                ),
                 const SizedBox(height: 12),
                 const Text(
                   '无法打开这本 EPUB',
@@ -813,7 +829,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
 
   Widget _buildTopBar(NovelBook book) {
     final fav = book.favorite;
-    final translating = ref.watch(novelReaderSettingsProvider).translationEnabled;
+    final translating = ref
+        .watch(novelReaderSettingsProvider)
+        .translationEnabled;
     return SafeArea(
       bottom: false,
       child: Padding(
@@ -862,7 +880,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                     ),
                   ),
                   _ReaderTopButton(
-                    icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                    icon: fav
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
                     tooltip: '收藏到我的喜欢',
                     onTap: _toggleFavorite,
                     highlight: fav,
@@ -1106,7 +1126,10 @@ class _VerticalProgressPainter extends CustomPainter {
       Rect.fromLTRB(cx - 2, top, cx + 2, bottom),
       const Radius.circular(2),
     );
-    canvas.drawRRect(trackRect, Paint()..color = Colors.white.withValues(alpha: 0.22));
+    canvas.drawRRect(
+      trackRect,
+      Paint()..color = Colors.white.withValues(alpha: 0.22),
+    );
 
     // 刻度线，模拟书页分段
     final tickPaint = Paint()
@@ -1208,7 +1231,9 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
     final color = _parseHex(text.trim());
     if (color == null) return;
     final luminance = color.computeLuminance();
-    final fg = luminance < 0.45 ? const Color(0xFFEDEDED) : const Color(0xFF1F261F);
+    final fg = luminance < 0.45
+        ? const Color(0xFFEDEDED)
+        : const Color(0xFF1F261F);
     ref
         .read(novelReaderSettingsProvider.notifier)
         .update(
@@ -1244,9 +1269,7 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
     ref
         .read(novelReaderSettingsProvider.notifier)
         .update(
-          ref
-              .read(novelReaderSettingsProvider)
-              .copyWith(translationFont: key),
+          ref.read(novelReaderSettingsProvider).copyWith(translationFont: key),
         );
   }
 
@@ -1254,7 +1277,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
     final r = (color.r * 255).round();
     final g = (color.g * 255).round();
     final b = (color.b * 255).round();
-    return '#${r.toRadixString(16).padLeft(2, '0')}${g.toRadixString(16).padLeft(2, '0')}${b.toRadixString(16).padLeft(2, '0')}'.toUpperCase();
+    return '#${r.toRadixString(16).padLeft(2, '0')}${g.toRadixString(16).padLeft(2, '0')}${b.toRadixString(16).padLeft(2, '0')}'
+        .toUpperCase();
   }
 
   @override
@@ -1288,7 +1312,10 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                   const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                    ),
                   ),
                 ],
               ),
@@ -1305,7 +1332,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                   _ColorPreset(
                     label: '护眼绿',
                     color: const Color(0xFFCCE8CF),
-                    selected: settings.backgroundColor.toUpperCase() == '#CCE8CF',
+                    selected:
+                        settings.backgroundColor.toUpperCase() == '#CCE8CF',
                     onTap: () => _applyPreset(
                       const Color(0xFFCCE8CF),
                       const Color(0xFF203126),
@@ -1314,7 +1342,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                   _ColorPreset(
                     label: '浅绿',
                     color: const Color(0xFFDDEBD8),
-                    selected: settings.backgroundColor.toUpperCase() == '#DDEBD8',
+                    selected:
+                        settings.backgroundColor.toUpperCase() == '#DDEBD8',
                     onTap: () => _applyPreset(
                       const Color(0xFFDDEBD8),
                       const Color(0xFF203126),
@@ -1323,7 +1352,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                   _ColorPreset(
                     label: '羊皮纸',
                     color: const Color(0xFFF3EAD3),
-                    selected: settings.backgroundColor.toUpperCase() == '#F3EAD3',
+                    selected:
+                        settings.backgroundColor.toUpperCase() == '#F3EAD3',
                     onTap: () => _applyPreset(
                       const Color(0xFFF3EAD3),
                       const Color(0xFF3A3020),
@@ -1332,7 +1362,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                   _ColorPreset(
                     label: '纯白',
                     color: const Color(0xFFFFFFFF),
-                    selected: settings.backgroundColor.toUpperCase() == '#FFFFFF',
+                    selected:
+                        settings.backgroundColor.toUpperCase() == '#FFFFFF',
                     onTap: () => _applyPreset(
                       const Color(0xFFFFFFFF),
                       const Color(0xFF222222),
@@ -1341,7 +1372,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                   _ColorPreset(
                     label: '夜间',
                     color: const Color(0xFF1C1F1B),
-                    selected: settings.backgroundColor.toUpperCase() == '#1C1F1B',
+                    selected:
+                        settings.backgroundColor.toUpperCase() == '#1C1F1B',
                     onTap: () => _applyPreset(
                       const Color(0xFF1C1F1B),
                       const Color(0xFFE6E6E6),
@@ -1358,7 +1390,10 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: const InputDecoration(
                         labelText: '自定义背景色（#RRGGBB）',
-                        labelStyle: TextStyle(color: Colors.white54, fontSize: 12),
+                        labelStyle: TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -1382,7 +1417,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                 min: 14,
                 max: 30,
                 divisions: 16,
-                onChanged: (v) => notifier.update(settings.copyWith(fontSize: v)),
+                onChanged: (v) =>
+                    notifier.update(settings.copyWith(fontSize: v)),
               ),
               Text(
                 '行距  ${settings.lineHeight.toStringAsFixed(2)}',
@@ -1393,7 +1429,8 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                 min: 1.35,
                 max: 2.4,
                 divisions: 21,
-                onChanged: (v) => notifier.update(settings.copyWith(lineHeight: v)),
+                onChanged: (v) =>
+                    notifier.update(settings.copyWith(lineHeight: v)),
               ),
               const Divider(color: Colors.white12, height: 26),
               const Text(
@@ -1441,7 +1478,10 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: const InputDecoration(
                         labelText: '自定义译文颜色（#RRGGBB）',
-                        labelStyle: TextStyle(color: Colors.white54, fontSize: 12),
+                        labelStyle: TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -1494,12 +1534,20 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                       children: [
                         Text(
                           '自动翻译接口',
-                          style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         SizedBox(height: 3),
                         Text(
                           '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex），失败自动回退 Google 2、有道、Microsoft。',
-                          style: TextStyle(color: Colors.white54, fontSize: 11.5, height: 1.4),
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: 11.5,
+                            height: 1.4,
+                          ),
                         ),
                       ],
                     ),
@@ -1676,9 +1724,9 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
     );
     await ref.read(novelReviewsProvider.notifier).save(review);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('书评与剧情总结已保存，并同步到「我的喜欢」')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('书评与剧情总结已保存，并同步到「我的喜欢」')));
   }
 
   @override
@@ -1728,26 +1776,40 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
                       widget.book.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
               const Text(
                 '剧情总结',
-                style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 6),
               TextField(
                 controller: _plotSummaryController,
                 maxLines: 4,
                 minLines: 2,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.5),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
                 decoration: const InputDecoration(
                   hintText: '概括这本书的剧情走向、关键转折和结局…',
                   hintStyle: TextStyle(color: Colors.white38, fontSize: 12.5),
@@ -1758,7 +1820,11 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
               const SizedBox(height: 10),
               const Text(
                 '我的点评',
-                style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 6),
               Row(
@@ -1766,10 +1832,15 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
                   for (var i = 1; i <= 5; i++)
                     IconButton(
                       padding: const EdgeInsets.only(right: 2),
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
                       onPressed: () => setState(() => _rating = i),
                       icon: Icon(
-                        i <= _rating ? Icons.star_rounded : Icons.star_border_rounded,
+                        i <= _rating
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
                         color: const Color(0xFFFFD54F),
                         size: 23,
                       ),
@@ -1780,7 +1851,11 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
                 controller: _reviewController,
                 maxLines: 4,
                 minLines: 2,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.5),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
                 decoration: const InputDecoration(
                   hintText: '写下这本书的评价、读后感和想法…',
                   hintStyle: TextStyle(color: Colors.white38, fontSize: 12.5),
@@ -1804,21 +1879,29 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
                         child: Text(
                           '还没有高亮、划线或笔记。\n在正文中选中文字即可添加。',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white38, fontSize: 12.5, height: 1.6),
+                          style: TextStyle(
+                            color: Colors.white38,
+                            fontSize: 12.5,
+                            height: 1.6,
+                          ),
                         ),
                       )
                     : ListView.separated(
                         itemCount: annotations.length,
-                        separatorBuilder: (_, __) => const Divider(
-                          color: Colors.white10,
-                          height: 18,
-                        ),
+                        separatorBuilder: (_, __) =>
+                            const Divider(color: Colors.white10, height: 18),
                         itemBuilder: (_, index) {
                           final ann = annotations[index];
                           final color = switch (ann.type) {
-                            NovelAnnotationType.highlight => const Color(0xFFFFD54F),
-                            NovelAnnotationType.underline => const Color(0xFFFF6B6B),
-                            NovelAnnotationType.summary => const Color(0xFF81C784),
+                            NovelAnnotationType.highlight => const Color(
+                              0xFFFFD54F,
+                            ),
+                            NovelAnnotationType.underline => const Color(
+                              0xFFFF6B6B,
+                            ),
+                            NovelAnnotationType.summary => const Color(
+                              0xFF81C784,
+                            ),
                             NovelAnnotationType.note => const Color(0xFF90CAF9),
                           };
                           return Column(
@@ -1827,22 +1910,37 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
                               Row(
                                 children: [
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: color.withValues(alpha: 0.18),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
                                       ann.type.label,
-                                      style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                      style: TextStyle(
+                                        color: color,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                   const Spacer(),
                                   InkWell(
                                     onTap: () async {
-                                      await ref.read(novelAnnotationsProvider.notifier).remove(ann.id);
+                                      await ref
+                                          .read(
+                                            novelAnnotationsProvider.notifier,
+                                          )
+                                          .remove(ann.id);
                                     },
-                                    child: const Icon(Icons.delete_outline_rounded, size: 17, color: Colors.white38),
+                                    child: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 17,
+                                      color: Colors.white38,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1851,13 +1949,21 @@ class _NotebookSheetState extends ConsumerState<_NotebookSheet> {
                                 ann.quote.trim(),
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.55),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  height: 1.55,
+                                ),
                               ),
                               if (ann.note.trim().isNotEmpty) ...[
                                 const SizedBox(height: 5),
                                 Text(
                                   ann.note,
-                                  style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.45),
+                                  style: const TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 12,
+                                    height: 1.45,
+                                  ),
                                 ),
                               ],
                             ],

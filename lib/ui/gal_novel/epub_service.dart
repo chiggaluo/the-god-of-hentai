@@ -303,7 +303,9 @@ class EpubService {
       ..writeln('<div id="epub-root">')
       ..write(chapterHtml)
       ..writeln('</div>')
-      ..writeln('<div id="sticky-prev"><img id="sticky-prev-img" alt=""></div>')
+      ..writeln(
+        '<div id="sticky-prev"><div id="sticky-prev-stack"></div><img id="sticky-prev-img" alt=""></div>',
+      )
       ..writeln('<script>$kNovelReaderJs</script>')
       ..writeln('</body>')
       ..writeln('</html>');
@@ -423,30 +425,62 @@ class EpubService {
 
   static int _rewriteSources(dom.Document doc, String chapterDir, int audioNo) {
     for (final img in doc.querySelectorAll('img')) {
-      final raw =
-          img.attributes['src'] ??
-          img.attributes['xlink:href'] ??
-          img.attributes['href'];
-      if (raw == null) continue;
-      final resolved = _resolveAsset(chapterDir, raw);
-      if (resolved == null) continue;
-      img.attributes['src'] = resolved;
+      final raw = img.attributes['src'] ?? _readSvgHref(img);
+      if (raw != null) {
+        final resolved = _resolveAsset(chapterDir, raw);
+        if (resolved != null) img.attributes['src'] = resolved;
+      }
+      final srcset = img.attributes['srcset'];
+      if (srcset != null && srcset.trim().isNotEmpty) {
+        img.attributes['srcset'] = _rewriteSrcset(srcset, chapterDir);
+      }
+    }
+    for (final source in doc.querySelectorAll('source[srcset]')) {
+      final srcset = source.attributes['srcset'];
+      if (srcset != null && srcset.trim().isNotEmpty) {
+        source.attributes['srcset'] = _rewriteSrcset(srcset, chapterDir);
+      }
     }
     for (final image in doc.querySelectorAll('image')) {
-      final raw = image.attributes['xlink:href'] ?? image.attributes['href'];
+      final raw = _readSvgHref(image);
       if (raw == null) continue;
       final resolved = _resolveAsset(chapterDir, raw);
       if (resolved == null) continue;
-      image.attributes['href'] = resolved;
-      image.attributes['xlink:href'] = resolved;
+      _writeSvgHref(image, resolved);
     }
     for (final use in doc.querySelectorAll('use')) {
-      final raw = use.attributes['xlink:href'] ?? use.attributes['href'];
+      final raw = _readSvgHref(use);
       if (raw == null || raw.startsWith('#')) continue;
       final resolved = _resolveAsset(chapterDir, raw);
       if (resolved == null) continue;
-      use.attributes['href'] = resolved;
-      use.attributes['xlink:href'] = resolved;
+      _writeSvgHref(use, resolved);
+    }
+    // <object data="..."> / <embed src="..."> 形式嵌入的图片。
+    for (final media in doc.querySelectorAll('object[data], embed[src]')) {
+      final isObject = media.localName == 'object';
+      final raw = isObject ? media.attributes['data'] : media.attributes['src'];
+      if (raw == null) continue;
+      final ext = p.posix
+          .extension(Uri.decodeFull(raw.split('?').first.split('#').first))
+          .toLowerCase();
+      if (!_imageExts.contains(ext)) continue;
+      final resolved = _resolveAsset(chapterDir, raw);
+      if (resolved == null) continue;
+      media.attributes[isObject ? 'data' : 'src'] = resolved;
+    }
+    // 角色立绘 / 场景背景有时通过 CSS background-image 而不是 <img> 提供；
+    // EPUB 正文里常见的是内联 style 和 <style>，这里一并把相对路径改成缓存根目录。
+    for (final el in doc.querySelectorAll('[style]')) {
+      final style = el.attributes['style'];
+      if (style != null && style.contains('url(')) {
+        el.attributes['style'] = _rewriteCssUrls(style, chapterDir);
+      }
+    }
+    for (final styleEl in doc.querySelectorAll('style')) {
+      final css = styleEl.text;
+      if (css.contains('url(')) {
+        styleEl.text = _rewriteCssUrls(css, chapterDir);
+      }
     }
     for (final a in doc.querySelectorAll('a[href]')) {
       final raw = a.attributes['href'] ?? '';
@@ -493,17 +527,19 @@ class EpubService {
         continue;
       }
       audioNo++;
-      var title = (media.attributes['title'] ??
-              media.attributes['aria-label'] ??
-              media.attributes['data-title'] ??
-              '')
-          .trim();
+      var title =
+          (media.attributes['title'] ??
+                  media.attributes['aria-label'] ??
+                  media.attributes['data-title'] ??
+                  '')
+              .trim();
       if (title.isEmpty) {
         final base = p.posix.basenameWithoutExtension(resolved);
         title = _safeDecode(base).replaceAll(RegExp(r'[_\-]+'), ' ').trim();
       }
       if (title.isEmpty) title = '语音 $audioNo';
-      final loop = media.attributes.containsKey('loop') ||
+      final loop =
+          media.attributes.containsKey('loop') ||
           media.attributes['data-loop'] == 'true';
       final card = _buildAudioCard(
         key: 'epub-audio-$audioNo',
@@ -573,6 +609,64 @@ class EpubService {
     card.append(button);
     card.append(body);
     return card;
+  }
+
+  /// html 包会把 SVG 的 `xlink:href` 解析成带命名空间的 AttributeName，
+  /// 直接用字符串 key 取不到，必须遍历属性名匹配 `*:href`。
+  static String? _readSvgHref(dom.Element el) {
+    String? plainHref;
+    for (final entry in el.attributes.entries) {
+      final key = entry.key.toString().toLowerCase();
+      if (key == 'xlink:href' || key.endsWith(':href')) return entry.value;
+      if (key == 'href') plainHref = entry.value;
+    }
+    return plainHref;
+  }
+
+  static void _writeSvgHref(dom.Element el, String value) {
+    final keys = el.attributes.keys.toList();
+    for (final key in keys) {
+      final keyName = key.toString().toLowerCase();
+      if (keyName == 'href' ||
+          keyName == 'xlink:href' ||
+          keyName.endsWith(':href')) {
+        el.attributes[key] = value;
+      }
+    }
+    // 同时保留 SVG2 的普通 href，现代 WebView 两种写法都能识别。
+    el.attributes['href'] = value;
+  }
+
+  static String _rewriteCssUrls(String css, String baseDir) {
+    return css.replaceAllMapped(
+      RegExp(r'''url\(\s*(['"]?)(.*?)\1\s*\)''', caseSensitive: false),
+      (match) {
+        final raw = match.group(2)?.trim() ?? '';
+        if (raw.isEmpty) return match.group(0)!;
+        final resolved = _resolveAsset(baseDir, raw);
+        if (resolved == null) return match.group(0)!;
+        final escaped = resolved.replaceAll('"', r'\"');
+        return 'url("$escaped")';
+      },
+    );
+  }
+
+  static String _rewriteSrcset(String srcset, String baseDir) {
+    final parts = <String>[];
+    for (final part in srcset.split(',')) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final match = RegExp(r'^(\S+)(\s+.*)?$').firstMatch(trimmed);
+      final raw = match?.group(1);
+      if (raw == null) {
+        parts.add(trimmed);
+        continue;
+      }
+      final resolved = _resolveAsset(baseDir, raw);
+      final descriptor = match?.group(2) ?? '';
+      parts.add(resolved == null ? trimmed : '$resolved$descriptor');
+    }
+    return parts.join(', ');
   }
 
   static String? _resolveAsset(String baseDir, String raw) {
