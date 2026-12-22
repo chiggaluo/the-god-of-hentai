@@ -1,4 +1,4 @@
-name: Trigger iOS Intel fallback
+name: Trigger iOS fallback
 
 on:
   push:
@@ -15,15 +15,15 @@ jobs:
   trigger:
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch Intel iOS build
+      - name: Dispatch macos-latest iOS build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5; do
-            if gh workflow run ios-unsigned-ipa-intel.yml --ref main; then
-              echo "已触发 Intel iOS 构建"
+            if gh workflow run ios-unsigned-ipa-alt.yml --ref main; then
+              echo "已触发 macos-latest iOS 构建"
               exit 0
             fi
             echo "触发失败，$attempt/5"
