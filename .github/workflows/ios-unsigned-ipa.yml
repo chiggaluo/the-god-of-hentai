@@ -95,9 +95,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n1)
+          if [ -z "$version" ]; then
+            echo "pubspec.yaml 缺少 version。" >&2
+            exit 1
+          fi
+          tag="hengtai-${version//+/-}"
           ipa="$(ls dist/ios/*.ipa | head -n1)"
-          cp "$ipa" "hengtai-2.1.3+123-ios-unsigned.ipa"
-          gh release delete hengtai-ios-latest --yes --cleanup-tag || true
-          gh release create hengtai-ios-latest "hengtai-2.1.3+123-ios-unsigned.ipa" \
-            --title "亨泰之神 iOS 未签名 IPA" \
-            --notes "自动构建的未签名 IPA，版本 2.1.3+123。需使用 AltStore / SideStore / Sideloadly 以自己的 Apple ID 重签后安装。"
+          asset="hengtai-${version}-ios-unsigned.ipa"
+          cp "$ipa" "$asset"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "亨泰之神 ${version}" \
+              --notes "亨泰之神 ${version} 自动构建发布。包含 iOS 未签名 IPA 与 Windows 便携版 zip。" \
+              --latest
+          fi
+          gh release upload "$tag" "$asset" --clobber
+          echo "已上传 $asset 到 Release $tag"
