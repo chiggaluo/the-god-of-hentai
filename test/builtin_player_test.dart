@@ -79,8 +79,8 @@ void main() {
   });
 
   test('本地 MP4 直链以本地路径打开且重试仍走直链', () async {
-    const path = r'C:\Media\Sample\作品\特典.mp4';
-    const mediaUri = 'C:/Media/Sample/作品/特典.mp4';
+    const path = r'C:\Media\Sample\特典.mp4';
+    const mediaUri = 'C:/Media/Sample/特典.mp4';
     final (session, player, repository) = await _openDirect(
       url: path,
       local: true,

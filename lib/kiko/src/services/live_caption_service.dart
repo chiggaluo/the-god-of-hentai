@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../models/audio_track.dart';
 import '../models/work.dart';
 import 'log_service.dart';
@@ -18,10 +20,89 @@ class LiveCaptionService {
 
   LiveCaptionService._();
 
-  static const String _translatorExePath =
-      r'C:\Tools\LiveCaptionsTranslator\LiveCaptionsTranslator.exe';
+  static const String _translatorExeName = 'LiveCaptionsTranslator.exe';
+  static const String _translatorPathConfigFileName =
+      'live_caption_translator_path.txt';
   static const String _windowsLiveCaptionsPath =
       r'C:\Windows\System32\LiveCaptions.exe';
+
+  /// 查找 LiveCaptionsTranslator 的可执行文件。
+  ///
+  /// 不把任何本机目录写死在源码里，按以下顺序查找：
+  /// 1. 环境变量 `LIVECAPTIONS_TRANSLATOR_PATH`（exe 完整路径）；
+  /// 2. 环境变量 `LIVECAPTIONS_TRANSLATOR_DIR` / `LIVE_CAPTIONS_TRANSLATOR_DIR`；
+  /// 3. 程序目录下 `userdata/live_caption_translator_path.txt`（目录或 exe 路径）；
+  /// 4. 程序目录旁的 `LiveCaptionsTranslator/`、`LiveCaptionTranslator/`、`tools/LiveCaptionsTranslator/`；
+  /// 5. PATH 中的 `LiveCaptionsTranslator.exe`。
+  File? _resolveTranslatorExe() {
+    final env = Platform.environment;
+    final explicitPath = env['LIVECAPTIONS_TRANSLATOR_PATH']?.trim();
+    if (explicitPath != null && explicitPath.isNotEmpty) {
+      final file = File(explicitPath);
+      if (file.existsSync()) return file;
+    }
+
+    final dirs = <String>[];
+    for (final key in const [
+      'LIVECAPTIONS_TRANSLATOR_DIR',
+      'LIVE_CAPTIONS_TRANSLATOR_DIR',
+    ]) {
+      final value = env[key]?.trim();
+      if (value != null && value.isNotEmpty) dirs.add(value);
+    }
+
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    dirs.addAll([
+      p.join(exeDir, 'LiveCaptionsTranslator'),
+      p.join(exeDir, 'LiveCaptionTranslator'),
+      p.join(exeDir, 'tools', 'LiveCaptionsTranslator'),
+    ]);
+
+    for (final configFile in [
+      File(p.join(exeDir, 'userdata', _translatorPathConfigFileName)),
+      File(p.join(exeDir, _translatorPathConfigFileName)),
+    ]) {
+      try {
+        if (!configFile.existsSync()) continue;
+        for (final rawLine in configFile.readAsLinesSync()) {
+          final line = rawLine.trim();
+          if (line.isEmpty || line.startsWith('#')) continue;
+          if (line.toLowerCase().endsWith('.exe')) {
+            final file = File(line);
+            if (file.existsSync()) return file;
+          } else {
+            dirs.add(line);
+          }
+        }
+      } catch (_) {
+        // 配置不可读时忽略，继续尝试其他位置。
+      }
+    }
+
+    try {
+      final result = Process.runSync(
+        'where',
+        [_translatorExeName],
+        runInShell: true,
+      );
+      if (result.exitCode == 0) {
+        for (final line in '${result.stdout}'.split(RegExp(r'[\r\n]+'))) {
+          final path = line.trim();
+          if (path.isEmpty) continue;
+          final file = File(path);
+          if (file.existsSync()) return file;
+        }
+      }
+    } catch (_) {
+      // PATH 查找失败不影响后续兜底。
+    }
+
+    for (final dir in dirs) {
+      final file = File(p.join(dir, _translatorExeName));
+      if (file.existsSync()) return file;
+    }
+    return null;
+  }
 
   static final RegExp _chineseSubtitlePattern = RegExp(
     r'(简体中文版|簡體中文版|繁体中文版|繁體中文版|简中版|繁中版|简中|繁中|中文版|中文字幕|中国語版|中文翻譯|中文翻译|chinese\s*sub(?:title|s)?|subbed)',
@@ -104,8 +185,8 @@ class LiveCaptionService {
         _log.captureOutput('[LiveCaption] translator already running, reuse');
         return;
       }
-      final translatorFile = File(_translatorExePath);
-      if (await translatorFile.exists()) {
+      final translatorFile = _resolveTranslatorExe();
+      if (translatorFile != null) {
         try {
           await Process.start(
             translatorFile.path,

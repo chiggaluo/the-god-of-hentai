@@ -462,16 +462,31 @@ class DlsiteJpProxyService extends ChangeNotifier {
         candidates.add(p.join(value, 'verge-mihomo-alpha.exe'));
       }
     }
+    if (Platform.isWindows) {
+      final drives = <String>{};
+      final systemDrive = env['SystemDrive']?.trim();
+      if (systemDrive != null && systemDrive.isNotEmpty) drives.add(systemDrive);
+      for (var code = 'A'.codeUnitAt(0); code <= 'Z'.codeUnitAt(0); code++) {
+        final drive = '${String.fromCharCode(code)}:';
+        try {
+          if (Directory('$drive\\').existsSync()) drives.add(drive);
+        } catch (_) {
+          // 忽略不存在或无权限访问的盘符。
+        }
+      }
+      for (final drive in drives) {
+        final root = '$drive\\';
+        candidates.add(p.join(root, 'Clash Verge', 'verge-mihomo.exe'));
+        candidates.add(p.join(root, 'Clash Verge', 'verge-mihomo-alpha.exe'));
+      }
+    }
     candidates.addAll([
-      r'C:\Program Files\Clash Verge\verge-mihomo.exe',
-      r'C:\Program Files\Clash Verge\verge-mihomo-alpha.exe',
       if (env['LOCALAPPDATA'] != null)
         p.join(env['LOCALAPPDATA']!, 'Programs', 'Clash Verge', 'verge-mihomo.exe'),
       if (env['ProgramFiles'] != null)
         p.join(env['ProgramFiles']!, 'Clash Verge', 'verge-mihomo.exe'),
       if (env['ProgramFiles(x86)'] != null)
         p.join(env['ProgramFiles(x86)']!, 'Clash Verge', 'verge-mihomo.exe'),
-      r'C:\Program Files\Clash Verge\verge-mihomo.exe',
     ]);
     for (final path in candidates) {
       if (File(path).existsSync()) return path;
