@@ -1,4 +1,4 @@
-name: Sync 2.1.4 source and trigger builds
+name: Sync 2.1.4 source
 
 on:
   push:
@@ -9,11 +9,10 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 jobs:
   sync:
-    name: Apply 2.1.4 source and start builds
+    name: Apply 2.1.4 source
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -31,8 +30,7 @@ jobs:
           set -euo pipefail
           curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 -o /tmp/src.zip "$SRC_URL"
           unzip -q /tmp/src.zip -d /tmp/src
-          ls -la /tmp/src
-          unzip -l /tmp/src.zip
+          rm -rf /tmp/src/.github
           cp -a /tmp/src/. .
           rm -f .github/workflows/sync-214.yml
           git config user.name "github-actions[bot]"
@@ -41,32 +39,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "没有需要提交的变更"
           else
-            git commit -m "chore: sync 2.1.4 source and release workflows"
+            git commit -m "chore: sync 2.1.4 source (quick search categories, unified import/export)"
             git push origin HEAD:main
             echo "已推送 2.1.4 源码"
           fi
-
-      - name: Trigger iOS and Windows release workflows
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          sleep 5
-          for attempt in 1 2 3 4 5; do
-            if gh workflow run ios-unsigned-ipa.yml --ref main; then
-              break
-            fi
-            echo "触发 iOS 构建失败，$attempt/5，5 秒后重试"
-            sleep 5
-            if [ "$attempt" = "5" ]; then exit 1; fi
-          done
-          for attempt in 1 2 3 4 5; do
-            if gh workflow run publish-windows-zip.yml --ref main; then
-              break
-            fi
-            echo "触发 Windows 发布失败，$attempt/5，5 秒后重试"
-            sleep 5
-            if [ "$attempt" = "5" ]; then exit 1; fi
-          done
-          echo "已触发 iOS 构建与 Windows 发布工作流"
