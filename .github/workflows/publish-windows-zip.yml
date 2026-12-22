@@ -1,0 +1,72 @@
+name: Publish Windows portable zip
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-windows-zip.yml'
+  workflow_dispatch:
+    inputs:
+      asset_url:
+        description: 'Windows portable zip download URL'
+        required: false
+        default: 'https://aka.doubaocdn.com/s/1UUhXwbeMU'
+      tag:
+        description: 'Release tag'
+        required: false
+        default: 'hengtai-2.1.4-124'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish Windows portable zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download and publish Windows zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ASSET_URL: ${{ inputs.asset_url || 'https://aka.doubaocdn.com/s/1UUhXwbeMU' }}
+          TAG: ${{ inputs.tag || 'hengtai-2.1.4-124' }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n1)
+          if [ -z "$version" ]; then
+            echo "pubspec.yaml 缺少 version。" >&2
+            exit 1
+          fi
+          asset="hengtai-${version}-windows-x64.zip"
+          echo "Downloading $asset from $ASSET_URL"
+          curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 -o "$asset" "$ASSET_URL"
+          ls -lh "$asset"
+          size=$(stat -c%s "$asset")
+          if [ "$size" -lt 50000000 ]; then
+            echo "下载文件过小：$size bytes" >&2
+            exit 1
+          fi
+          unzip -l "$asset" > /tmp/zip-list.txt
+          grep -q '亨泰之神.exe' /tmp/zip-list.txt
+          tag="$TAG"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "亨泰之神 ${version}" \
+              --notes "亨泰之神 ${version} 自动构建发布。包含 iOS 未签名 IPA 与 Windows 便携版 zip。" \
+              --latest
+          fi
+          gh release upload "$tag" "$asset" --clobber
+          cat > notes.md <<EOF
+          亨泰之神 ${version} 双端下载：
+
+          - **iOS 未签名 IPA**：`hengtai-${version}-ios-unsigned.ipa`，使用 AltStore / SideStore / Sideloadly 以自备 Apple ID 重签后安装。
+          - **Windows 便携版**：`hengtai-${version}-windows-x64.zip`，解压后运行 `亨泰之神.exe`；设置与记录保存在程序旁的 `userdata` 目录。
+          EOF
+          gh release edit "$tag" --title "亨泰之神 ${version}" --notes-file notes.md --latest
+          echo "已上传 $asset 到 Release $tag"
