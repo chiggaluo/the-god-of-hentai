@@ -1,0 +1,92 @@
+name: Build iOS Unsigned IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-unsigned-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: Build unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      PACKAGE_BUILD_NUMBER: '119355'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show toolchain
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+          cache: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          missing=()
+          for tool in meson ninja cmake pkgconf; do
+            command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            brew install "${missing[@]}"
+          fi
+          pod --version
+          meson --version
+          ninja --version
+          cmake --version
+          pkgconf --version
+
+      - name: Resolve Flutter dependencies
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter precache --ios
+          flutter pub get
+
+      - name: Build unsigned IPA
+        run: |
+          set -euo pipefail
+          go version
+          python3 scripts/build_ios.py
+          ls -lh dist/ios
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hengtai-ios-unsigned-ipa
+          path: dist/ios/*.ipa
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,511 @@
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+import '../../app_language.dart';
+import '../../core_bridge.dart';
+import '../../cover_loader.dart';
+import '../../models.dart';
+import '../../safe_mode.dart';
+import '../app_scope.dart';
+import '../cover_blur.dart';
+import '../theme/motion.dart';
+
+const vipGold = Color(0xFFF6C86B);
+const onVipGold = Color(0xFF40300D);
+
+class VipBadge extends StatelessWidget {
+  const VipBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(
+      color: vipGold,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: const Text(
+      'VIP',
+      style: TextStyle(
+        color: onVipGold,
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        height: 1.2,
+      ),
+    ),
+  );
+}
+
+class DramaCover extends StatelessWidget {
+  const DramaCover({
+    super.key,
+    required this.drama,
+    this.radius = 12,
+    this.details = true,
+    this.rank,
+    this.showScore = false,
+    this.exploreBlur = false,
+    this.naturalAspect = false,
+    this.decodeWidth = CoverImage.defaultDecodeWidth,
+  });
+  final Drama drama;
+  final double radius;
+  final bool details;
+  final bool exploreBlur;
+  final bool naturalAspect;
+  final bool showScore;
+  final int? rank;
+  final int decodeWidth;
+  static const imagesDisabled = bool.fromEnvironment('DISABLE_REMOTE_IMAGES');
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final rawPlaceholder = ColoredBox(
+      color: colors.surfaceContainerHighest,
+      child: Center(
+        child: Icon(
+          Icons.movie_creation_outlined,
+          size: 36,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+    final placeholder = naturalAspect
+        ? AspectRatio(aspectRatio: 16 / 9, child: rawPlaceholder)
+        : rawPlaceholder;
+    Widget image = !imagesDisabled && drama.id.isNotEmpty
+        ? CoverImage(
+            key: ValueKey('${drama.id}\u0000${drama.cover}'),
+            drama: drama,
+            repository: AppScope.of(context).repository,
+            placeholder: placeholder,
+            decodeWidth: decodeWidth,
+            fit: naturalAspect ? BoxFit.fitWidth : BoxFit.cover,
+          )
+        : placeholder;
+    final blurred =
+        CoverBlurScope.of(context)?.blurs(drama, explore: exploreBlur) ?? false;
+    if (blurred) {
+      image = FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: 96,
+          height: 144,
+          child: RepaintBoundary(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: 8,
+                sigmaY: 8,
+                tileMode: TileMode.clamp,
+              ),
+              child: image,
+            ),
+          ),
+        ),
+      );
+    }
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(radius),
+      child: Stack(
+        fit: naturalAspect ? StackFit.passthrough : StackFit.expand,
+        children: [
+          image,
+          if (details)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.center,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xC7000000)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (details && (drama.badge.isNotEmpty || drama.episodes > 0))
+            Positioned(
+              left: 9,
+              bottom: 9,
+              child: Text(
+                drama.badge.isNotEmpty
+                    ? drama.badge
+                    : tr('共 {0} 集', [drama.episodes]),
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ),
+          if (details && showScore && drama.score.isNotEmpty)
+            Positioned(
+              right: 9,
+              bottom: 9,
+              child: Text(
+                drama.score,
+                style: const TextStyle(
+                  color: Color(0xFFFFC542),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          if (details && drama.vip)
+            Positioned(
+              left: rank == null ? 8 : null,
+              right: rank == null ? null : 8,
+              top: 8,
+              child: const VipBadge(),
+            ),
+          if (rank case final rank?)
+            Positioned(left: 0, top: 0, child: RankBadge(rank: rank)),
+        ],
+      ),
+    );
+  }
+}
+
+class RankBadge extends StatelessWidget {
+  const RankBadge({super.key, required this.rank});
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final top = rank <= 3;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 28),
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: !top
+            ? const Color(0x8C000000)
+            : theme.brightness == Brightness.dark
+            ? theme.colorScheme.inversePrimary
+            : theme.colorScheme.primary,
+        borderRadius: const BorderRadius.only(bottomRight: Radius.circular(10)),
+      ),
+      child: Text(
+        '$rank',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: top ? 15 : 13,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+class CoverImage extends StatefulWidget {
+  const CoverImage({
+    super.key,
+    required this.drama,
+    required this.repository,
+    required this.placeholder,
+    this.retryable = true,
+    this.fit = BoxFit.cover,
+    this.decodeWidth = defaultDecodeWidth,
+  });
+  static const defaultDecodeWidth = 380;
+  final Drama drama;
+  final AppRepository repository;
+  final Widget placeholder;
+  final bool retryable;
+  final BoxFit fit;
+  final int decodeWidth;
+
+  @override
+  State<CoverImage> createState() => _CoverImageState();
+}
+
+class _CoverImageState extends State<CoverImage>
+    with SingleTickerProviderStateMixin {
+  CoverRequest? _request;
+  Future<CoverAsset>? _asset;
+  CoverAsset? _direct;
+  AnimationController? _fadeController;
+  CurvedAnimation? _fadeOpacity;
+  final _opacityProxy = ProxyAnimation(kAlwaysCompleteAnimation);
+  Duration _fadeDuration = Motion.medium;
+  bool _asyncDecoding = false;
+  bool _fadeComplete = false;
+  int _revision = 0;
+  bool _failed = false;
+  bool _retryOnFailure = false;
+  bool _retryQueued = false;
+  bool _cacheRecovered = false;
+  CoverAsset? _failedAsset;
+
+  @override
+  void initState() {
+    super.initState();
+    _revision = widget.repository.catalogUpdates.coverRevision(widget.drama.id);
+    widget.repository.catalogUpdates.addDramaListener(
+      widget.drama.id,
+      _metadataChanged,
+    );
+    _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _fadeDuration = Motion.of(context, Motion.medium);
+  }
+
+  @override
+  void didUpdateWidget(covariant CoverImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository ||
+        oldWidget.drama.id != widget.drama.id) {
+      oldWidget.repository.catalogUpdates.removeDramaListener(
+        oldWidget.drama.id,
+        _metadataChanged,
+      );
+      widget.repository.catalogUpdates.addDramaListener(
+        widget.drama.id,
+        _metadataChanged,
+      );
+    }
+    if (oldWidget.repository != widget.repository ||
+        oldWidget.drama.source != widget.drama.source ||
+        oldWidget.drama.id != widget.drama.id ||
+        oldWidget.drama.cover != widget.drama.cover) {
+      _failed = _retryOnFailure = _cacheRecovered = false;
+      _failedAsset = null;
+      _revision = widget.repository.catalogUpdates.coverRevision(
+        widget.drama.id,
+      );
+      _load();
+    }
+  }
+
+  void _resetFade() {
+    _opacityProxy.parent = kAlwaysCompleteAnimation;
+    _fadeOpacity?.dispose();
+    _fadeOpacity = null;
+    _fadeController?.dispose();
+    _fadeController = null;
+    _asyncDecoding = false;
+    _fadeComplete = false;
+  }
+
+  void _startFade() {
+    if (_fadeComplete || _fadeController != null) return;
+    if (_fadeDuration == Duration.zero) {
+      _fadeComplete = true;
+      return;
+    }
+    final controller = _fadeController = AnimationController(
+      vsync: this,
+      duration: _fadeDuration,
+    );
+    final opacity = _fadeOpacity = CurvedAnimation(
+      parent: controller,
+      curve: Motion.standard,
+    );
+    _opacityProxy.parent = opacity;
+    controller.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      _opacityProxy.parent = kAlwaysCompleteAnimation;
+      _fadeOpacity?.dispose();
+      _fadeOpacity = null;
+      _fadeController?.dispose();
+      _fadeController = null;
+      if (mounted) setState(() => _fadeComplete = true);
+    });
+    controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _request?.cancel();
+    _resetFade();
+    widget.repository.catalogUpdates.removeDramaListener(
+      widget.drama.id,
+      _metadataChanged,
+    );
+    super.dispose();
+  }
+
+  void _load({bool allowCached = true}) {
+    _request?.cancel();
+    _request = null;
+    _resetFade();
+    if (allowCached) {
+      final cached = widget.repository.cachedCover(widget.drama);
+      if (cached != null) {
+        _direct = cached;
+        _asset = null;
+        return;
+      }
+      _direct = null;
+      _asset = CoverLoader.cached(widget.repository, widget.drama);
+      if (_asset != null) return;
+    } else {
+      _direct = null;
+    }
+    final request = _request = CoverLoader.request(
+      widget.repository,
+      widget.drama,
+    );
+    _asset = request.asset;
+  }
+
+  void _metadataChanged() {
+    final revision = widget.repository.catalogUpdates.coverRevision(
+      widget.drama.id,
+    );
+    if (revision == _revision) return;
+    _revision = revision;
+    _retryOnFailure = true;
+    if (_failed) _queueRetry();
+  }
+
+  void _queueRetry() {
+    if (_retryQueued || !_retryOnFailure) return;
+    _retryQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _retryQueued = false;
+      if (!mounted || !_retryOnFailure) return;
+      _retryOnFailure = false;
+      _retry(_failedAsset);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _retry(CoverAsset? asset) async {
+    if (asset?.path case final filePath?) {
+      await ResizeImage.resizeIfNeeded(
+        widget.decodeWidth,
+        null,
+        FileImage(File(filePath)),
+      ).evict();
+    } else if (asset?.bytes case final bytes?) {
+      await ResizeImage.resizeIfNeeded(
+        widget.decodeWidth,
+        null,
+        MemoryImage(bytes),
+      ).evict();
+    }
+    if (!mounted) return;
+    _request?.cancel();
+    setState(() {
+      _request = null;
+      _direct = null;
+      _resetFade();
+      _failed = _retryOnFailure = false;
+      _failedAsset = null;
+      _asset = widget.repository.cover(
+        widget.repository.catalogUpdates.current(widget.drama),
+        force: true,
+      );
+    });
+  }
+
+  Widget _failure(CoverAsset? asset) {
+    if (_direct != null && !_cacheRecovered) {
+      _cacheRecovered = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.repository.forgetCover(widget.drama);
+        setState(() => _load(allowCached: false));
+      });
+      return widget.placeholder;
+    }
+    _failed = true;
+    _failedAsset = asset;
+    if (_retryOnFailure) _queueRetry();
+    if (!widget.retryable) return widget.placeholder;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.placeholder,
+        Positioned.fill(
+          child: Center(
+            child: IconButton(
+              tooltip: tr('重试海报'),
+              onPressed: () => _retry(asset),
+              icon: Icon(
+                Icons.refresh_rounded,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _frameBuilder(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool wasSynchronouslyLoaded,
+  ) {
+    if (wasSynchronouslyLoaded || _fadeComplete) return child;
+    if (frame == null) {
+      _asyncDecoding = true;
+      return widget.placeholder;
+    }
+    if (!_asyncDecoding) return child;
+    if (_fadeController == null) {
+      _startFade();
+      if (_fadeComplete) return child;
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.placeholder,
+        Positioned.fill(child: child),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget content;
+    if (_direct case final direct?) {
+      content = _image(direct);
+    } else {
+      content = FutureBuilder<CoverAsset>(
+        future: _asset,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return widget.placeholder;
+          }
+          if (snapshot.hasError || !snapshot.hasData) return _failure(null);
+          return _image(snapshot.data!);
+        },
+      );
+    }
+    return SafeModeBlur(child: content);
+  }
+
+  Widget _image(CoverAsset asset) {
+    final opacity = _fadeComplete ? null : _opacityProxy;
+    if (asset.bytes case final bytes?) {
+      return Image.memory(
+        bytes,
+        fit: widget.fit,
+        cacheWidth: widget.decodeWidth,
+        opacity: opacity,
+        excludeFromSemantics: true,
+        frameBuilder: _frameBuilder,
+        errorBuilder: (_, _, _) => _failure(asset),
+      );
+    }
+    return Image.file(
+      File(asset.path!),
+      fit: widget.fit,
+      cacheWidth: widget.decodeWidth,
+      opacity: opacity,
+      excludeFromSemantics: true,
+      frameBuilder: _frameBuilder,
+      errorBuilder: (_, _, _) => _failure(asset),
+    );
+  }
+}

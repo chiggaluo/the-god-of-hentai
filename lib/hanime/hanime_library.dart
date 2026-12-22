@@ -1,0 +1,296 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../local_files.dart';
+import '../models.dart';
+
+/// 一条本地播放列表（例如「2D」「3D」）。
+/// 作品快照直接保存在列表里，即使取消「我的喜爱」也不会丢。
+class HanimePlaylist {
+  HanimePlaylist({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.updatedAt,
+    Map<String, Drama>? items,
+  }) : items = items ?? <String, Drama>{};
+
+  final String id;
+  String name;
+  final int createdAt;
+  int updatedAt;
+  final Map<String, Drama> items;
+
+  factory HanimePlaylist.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    final items = <String, Drama>{};
+    if (rawItems is List) {
+      for (final raw in rawItems) {
+        if (raw is! Map) continue;
+        try {
+          final drama = Drama.fromJson(Map<String, dynamic>.from(raw));
+          if (drama.id.isEmpty) continue;
+          items[drama.id] = drama;
+        } catch (_) {
+          // 忽略损坏的单条记录，其余播放列表照常读取。
+        }
+      }
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return HanimePlaylist(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '播放列表',
+      createdAt: (json['createdAt'] as num?)?.toInt() ?? now,
+      updatedAt: (json['updatedAt'] as num?)?.toInt() ?? now,
+      items: items,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+    'items': [for (final drama in items.values) drama.toJson()],
+  };
+}
+
+/// Hanime1 的本地播放列表存储。
+///
+/// 「我的喜爱」继续复用原版 LocalStore 的 favorites（本地持久化、无需登录），
+/// 这里只额外保存用户创建的播放列表；默认内置「2D」「3D」两个列表。
+class HanimeLibraryStore extends ChangeNotifier {
+  HanimeLibraryStore._(this._files, this._playlists);
+
+  static const _fileName = 'hanime_playlists.json';
+
+  final LocalFiles _files;
+  List<HanimePlaylist> _playlists;
+  Future<void> _writes = Future<void>.value();
+
+  List<HanimePlaylist> get playlists => List.unmodifiable(_playlists);
+
+  static Future<HanimeLibraryStore> open(LocalFiles files) async {
+    List<HanimePlaylist>? parsed;
+    var needsPersist = false;
+    try {
+      final raw = await files.read(_fileName);
+      if (raw is Map) {
+        final rows = raw['playlists'];
+        if (rows is List) {
+          parsed = <HanimePlaylist>[];
+          for (final row in rows) {
+            if (row is! Map) continue;
+            try {
+              final playlist = HanimePlaylist.fromJson(
+                Map<String, dynamic>.from(row),
+              );
+              if (playlist.id.isEmpty) continue;
+              parsed.add(playlist);
+            } catch (_) {}
+          }
+        }
+      } else if (raw is List) {
+        parsed = <HanimePlaylist>[];
+        for (final row in raw) {
+          if (row is! Map) continue;
+          try {
+            final playlist = HanimePlaylist.fromJson(
+              Map<String, dynamic>.from(row),
+            );
+            if (playlist.id.isEmpty) continue;
+            parsed.add(playlist);
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // 文件损坏或暂时不可读时回到默认列表，后续写入会保留 .bak 备份。
+      parsed = null;
+    }
+    if (parsed == null) {
+      needsPersist = true;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      parsed = [
+        HanimePlaylist(
+          id: 'default_2d',
+          name: '2D',
+          createdAt: now,
+          updatedAt: now,
+        ),
+        HanimePlaylist(
+          id: 'default_3d',
+          name: '3D',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+    }
+    final store = HanimeLibraryStore._(files, parsed);
+    if (needsPersist) await store._write();
+    return store;
+  }
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _writes = _writes.catchError((Object _) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stack) {
+        completer.completeError(error, stack);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<void> _write() => _files.write(_fileName, {
+    'version': 1,
+    'playlists': [for (final playlist in _playlists) playlist.toJson()],
+  });
+
+  HanimePlaylist? byId(String id) {
+    for (final playlist in _playlists) {
+      if (playlist.id == id) return playlist;
+    }
+    return null;
+  }
+
+  bool contains(String playlistId, String dramaId) =>
+      byId(playlistId)?.items.containsKey(dramaId) ?? false;
+
+  List<String> playlistIdsFor(String dramaId) => [
+    for (final playlist in _playlists)
+      if (playlist.items.containsKey(dramaId)) playlist.id,
+  ];
+
+  String _validName(String raw, {String? exceptId}) {
+    final name = raw.trim();
+    if (name.isEmpty) throw StateError('播放列表名称不能为空');
+    if (name.length > 30) throw StateError('播放列表名称不能超过 30 个字');
+    final lower = name.toLowerCase();
+    for (final playlist in _playlists) {
+      if (playlist.id == exceptId) continue;
+      if (playlist.name.trim().toLowerCase() == lower) {
+        throw StateError('已有同名播放列表「$name」');
+      }
+    }
+    return name;
+  }
+
+  Future<HanimePlaylist> createPlaylist(String rawName) => _serial(() async {
+    final name = _validName(rawName);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final playlist = HanimePlaylist(
+      id: 'p_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final next = [..._playlists, playlist];
+    final previous = _playlists;
+    _playlists = next;
+    try {
+      await _write();
+    } catch (_) {
+      _playlists = previous;
+      rethrow;
+    }
+    notifyListeners();
+    return playlist;
+  });
+
+  Future<void> renamePlaylist(String id, String rawName) => _serial(() async {
+    final playlist = byId(id);
+    if (playlist == null) throw StateError('播放列表不存在');
+    final name = _validName(rawName, exceptId: id);
+    final oldName = playlist.name;
+    if (oldName == name) return;
+    playlist.name = name;
+    playlist.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await _write();
+    } catch (_) {
+      playlist.name = oldName;
+      rethrow;
+    }
+    notifyListeners();
+  });
+
+  Future<void> deletePlaylist(String id) => _serial(() async {
+    final index = _playlists.indexWhere((playlist) => playlist.id == id);
+    if (index < 0) return;
+    final previous = _playlists;
+    _playlists = [..._playlists]..removeAt(index);
+    try {
+      await _write();
+    } catch (_) {
+      _playlists = previous;
+      rethrow;
+    }
+    notifyListeners();
+  });
+
+  Future<bool> setDramaIncluded(
+    String playlistId,
+    Drama drama, {
+    required bool included,
+  }) => _serial(() async {
+    final playlist = byId(playlistId);
+    if (playlist == null) throw StateError('播放列表不存在');
+    final oldItem = playlist.items[drama.id];
+    final had = oldItem != null;
+    if (included) {
+      playlist.items[drama.id] = drama;
+    } else {
+      playlist.items.remove(drama.id);
+    }
+    if (included == had && !included) return false;
+    playlist.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await _write();
+    } catch (_) {
+      if (oldItem != null) {
+        playlist.items[drama.id] = oldItem;
+      } else {
+        playlist.items.remove(drama.id);
+      }
+      rethrow;
+    }
+    notifyListeners();
+    return included;
+  });
+
+  Future<bool> toggleDrama(String playlistId, Drama drama) {
+    final currently = contains(playlistId, drama.id);
+    return setDramaIncluded(playlistId, drama, included: !currently);
+  }
+
+  Future<void> removeDramaFromPlaylist(String playlistId, String dramaId) =>
+      _serial(() async {
+        final playlist = byId(playlistId);
+        if (playlist == null || !playlist.items.containsKey(dramaId)) return;
+        final removed = playlist.items.remove(dramaId)!;
+        playlist.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        try {
+          await _write();
+        } catch (_) {
+          playlist.items[dramaId] = removed;
+          rethrow;
+        }
+        notifyListeners();
+      });
+}
+
+/// 仅包在里番3d 模块内部，详情页/播放页据此切换为「我的喜爱」并显示播放列表入口，
+/// 不影响原版小果影视的「追剧」语义。
+class HanimeLibraryScope extends InheritedNotifier<HanimeLibraryStore> {
+  const HanimeLibraryScope({
+    super.key,
+    required HanimeLibraryStore library,
+    required super.child,
+  }) : super(notifier: library);
+
+  static HanimeLibraryStore? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<HanimeLibraryScope>()
+      ?.notifier;
+}

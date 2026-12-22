@@ -1,0 +1,26 @@
+{
+  "id": "xnxx",
+  "name": "XNXX",
+  "version": "1.1.0",
+  "description": "XNXX · 分类、搜索、详情与 HLS + MP4 播放",
+  "runtime": "js",
+  "api": 1,
+  "adult": true,
+  "hosts": [
+    "www.xnxx.com",
+    "xnxx.com",
+    "*.xnxx.com",
+    "*.xnxx-cdn.com",
+    "*.xvideos-cdn.com"
+  ],
+  "capabilities": [
+    "search"
+  ],
+  "aliases": [
+    "www.xnxx.com",
+    "xnxx.com"
+  ],
+  "allowEmptyCatalog": true,
+  "noHostRotation": true,
+  "browserFingerprint": true
+}

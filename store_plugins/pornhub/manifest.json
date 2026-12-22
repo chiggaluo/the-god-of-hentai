@@ -1,0 +1,25 @@
+{
+  "id": "pornhub",
+  "name": "Pornhub",
+  "version": "1.1.0",
+  "description": "Pornhub · 分类、搜索、详情与 HLS 播放",
+  "runtime": "js",
+  "api": 1,
+  "adult": true,
+  "hosts": [
+    "www.pornhub.com",
+    "pornhub.com",
+    "*.pornhub.com",
+    "*.phncdn.com"
+  ],
+  "capabilities": [
+    "search"
+  ],
+  "aliases": [
+    "www.pornhub.com",
+    "pornhub.com"
+  ],
+  "allowEmptyCatalog": true,
+  "noHostRotation": true,
+  "browserFingerprint": true
+}

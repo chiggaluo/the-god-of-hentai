@@ -1,0 +1,25 @@
+{
+  "id": "xvideos",
+  "name": "XVideos",
+  "version": "1.1.0",
+  "description": "XVideos · 分类、搜索、详情与 HLS + MP4 播放",
+  "runtime": "js",
+  "api": 1,
+  "adult": true,
+  "hosts": [
+    "www.xvideos.com",
+    "xvideos.com",
+    "*.xvideos.com",
+    "*.xvideos-cdn.com"
+  ],
+  "capabilities": [
+    "search"
+  ],
+  "aliases": [
+    "www.xvideos.com",
+    "xvideos.com"
+  ],
+  "allowEmptyCatalog": true,
+  "noHostRotation": true,
+  "browserFingerprint": true
+}

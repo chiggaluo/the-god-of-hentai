@@ -1,0 +1,356 @@
+{
+  "name": "i短剧插件订阅源",
+  "plugins": [
+    {
+      "id": "com.pojiaai.subvod",
+      "name": "SUB影视",
+      "version": "1.1.3",
+      "type": "shortdrama",
+      "adult": false,
+      "description": "短剧聚合站：首页、分类、搜索、详情、播放",
+      "manifest": "packages/subvod.idjplugin"
+    },
+    {
+      "id": "com.pojiaai.duanjutv",
+      "name": "短剧TV",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": false,
+      "description": "短剧聚合站：分类/搜索/详情/播放",
+      "manifest": "packages/duanjutv.idjplugin"
+    },
+    {
+      "id": "com.pojiaai.duanjujui",
+      "name": "短剧剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": false,
+      "description": "短剧聚合站：首页/分类/搜索/详情/播放",
+      "manifest": "packages/duanjujui.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hongguo",
+      "name": "红果短剧",
+      "version": "2.0.24",
+      "type": "shortdrama",
+      "adult": false,
+      "description": "红果免费短剧完整版：全维度榜单与筛选、搜索与联想、剧星榜与演员主页、多季切换、官方弹幕、扫码登录与云端同步",
+      "manifest": "packages/hongguo.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.drama91",
+      "name": "91短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-drama91.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.fyptt",
+      "name": "Fyptt",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "竖屏短视频，支持连续播放和搜索 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-fyptt.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.popkontv-shortvideo",
+      "name": "PopkonTV 短视频",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "韩国主播短视频，支持推荐、分页与 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-popkontv-shortvideo.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.shorties",
+      "name": "Pornhub Shorties",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "竖屏短视频推荐，上下滑动连续播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-shorties.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.redgifs",
+      "name": "RedGifs",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "短视频热门、搜索与 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-redgifs.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.soop-shortvideo",
+      "name": "SOOP 短视频",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "SOOP 短视频（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-soop-shortvideo.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.swag-shortvideo",
+      "name": "SWAG 短视频",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "台湾与日本成人短视频，支持原生播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-swag-shortvideo.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.tikporn",
+      "name": "Tik.porn",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "竖屏短视频推荐，支持连续播放和搜索 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-tikporn.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.rouvideo-drama",
+      "name": "肉视频短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "AI短剧，支持推荐、搜索和分集播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-rouvideo-drama.idjplugin"
+    },
+    {
+      "id": "com.iduanju.shanekids",
+      "name": "超短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "超短剧 · 短剧聚合站：explore/标签/搜索/详情/播放。POST /api/play 取链，从分片反推公开 CDN 目录免鉴权播放。",
+      "manifest": "packages/shanekids.idjplugin"
+    },
+    {
+      "id": "com.iduanju.huangguo",
+      "name": "黄果短剧",
+      "version": "1.1.7",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "黄果 AI 短剧：AI 站 + 视频站 + App 源三路子源，含成人内容，请确认已满 18 岁",
+      "manifest": "packages/huangguo.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.huangdou",
+      "name": "黄豆短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "adult": true,
+      "description": "AI短剧与漫剧，支持分类、排行、搜索和分集播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-huangdou.idjplugin"
+    },
+    {
+      "id": "com.iduanju.novel.fanqie",
+      "name": "番茄小说",
+      "version": "1.0.1",
+      "type": "novel",
+      "adult": false,
+      "description": "番茄小说官网（fanqienovel.com）只读源：书城推荐、排行榜、详情、目录与正文；正文的字体混淆在插件内解码",
+      "manifest": "packages/fanqie.idjplugin"
+    },
+    {
+      "id": "com.iduanju.music.qq",
+      "name": "QQ 音乐",
+      "version": "1.0.1",
+      "type": "music",
+      "adult": false,
+      "description": "QQ 音乐外部插件：搜歌、官方榜单、推荐歌单、歌词翻译、网页登录与音频解析",
+      "manifest": "packages/music-qq.idjplugin"
+    },
+    {
+      "id": "com.iduanju.music.catalog",
+      "name": "全平台音乐目录（洛雪伴侣）",
+      "version": "1.0.1",
+      "type": "music",
+      "adult": false,
+      "description": "免登录聚合网易云/QQ/酷狗/汽水四平台搜歌、热榜、推荐歌单与歌词，专为搭配洛雪自定义音源（.js）播放无损直链而设计",
+      "manifest": "packages/music-catalog.idjplugin"
+    },
+    {
+      "id": "com.iduanju.music.qishui",
+      "name": "汽水音乐",
+      "version": "1.0.2",
+      "type": "music",
+      "adult": false,
+      "description": "汽水音乐外部插件：官方热榜与歌单、原生扫码/网页登录、云歌单同步、歌词与高清音频直连解析",
+      "manifest": "packages/music-qishui.idjplugin"
+    },
+    {
+      "id": "com.iduanju.music.netease",
+      "name": "网易云音乐",
+      "version": "1.0.1",
+      "type": "music",
+      "adult": false,
+      "description": "网易云音乐外部插件：搜歌、官方榜单、推荐歌单、日推与私人 FM、歌手/专辑、歌词翻译、扫码/网页登录与云歌单同步",
+      "manifest": "packages/music-netease.idjplugin"
+    },
+    {
+      "id": "com.iduanju.music.kugou",
+      "name": "酷狗音乐",
+      "version": "1.0.0",
+      "type": "music",
+      "adult": false,
+      "description": "酷狗音乐外部插件：搜歌、官方榜单、精准歌词、网页登录与音频解析",
+      "manifest": "packages/music-kugou.idjplugin"
+    },
+    {
+      "id": "com.idj.bundled.javdb",
+      "name": "JavDB 只读",
+      "version": "1.0.0",
+      "type": "video",
+      "adult": true,
+      "description": "JavDB 公开列表与搜索只读源（最新/有码/含字幕/含短评 + 分页 + 搜索/详情，不含播放）",
+      "manifest": "packages/javdb.idjplugin"
+    },
+    {
+      "id": "com.iduanju.comic.mangadex",
+      "name": "MangaDex",
+      "version": "1.0.1",
+      "type": "comic",
+      "adult": false,
+      "description": "MangaDex 官方公开 API · 仅全年龄/轻度分级 · 中文与英文章节",
+      "manifest": "packages/mangadex.idjplugin"
+    },
+    {
+      "id": "com.iduanju.comic.baozimh",
+      "name": "包子漫画",
+      "version": "1.0.1",
+      "type": "comic",
+      "adult": false,
+      "description": "国漫 / 日漫 / 韩漫中文漫画源（多镜像自动回退）",
+      "manifest": "packages/baozimh.idjplugin"
+    },
+    {
+      "id": "com.idj.bundled.jm18comic",
+      "name": "18comic 禁漫",
+      "version": "1.0.1",
+      "type": "comic",
+      "adult": true,
+      "description": "18comic（禁漫天堂）中文成人漫画。自动轮换镜像（发布页 jmcomicgo.org），Cloudflare 在本插件独立的隐藏网页里验证，图片分段由 App 原生还原。",
+      "manifest": "packages/jm18comic.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.cosplaytele",
+      "name": "CosplayTele",
+      "version": "1.0.1",
+      "type": "comic",
+      "adult": true,
+      "description": "CosplayTele（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-cosplaytele.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.danbooru",
+      "name": "Danbooru",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "二次元图片图集，保留站内安全、擦边与 R18 分级 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-danbooru.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.ehentai",
+      "name": "E-Hentai",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "历史最悠久的画廊站，标签体系完善；登录后可切换里站 ExHentai ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-ehentai.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.gelbooru",
+      "name": "Gelbooru",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "成人美图画廊，支持评分排序、搜索与原图 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-gelbooru.idjplugin"
+    },
+    {
+      "id": "com.idj.bundled.komikindo",
+      "name": "Komikindo",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "Komikindo（印尼语）成人漫画 / 同人 / 韩漫。图片需要 Referer，插件已处理。",
+      "manifest": "packages/komikindo.idjplugin"
+    },
+    {
+      "id": "com.idj.bundled.manga18fx",
+      "name": "Manga18fx",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "Manga18fx 英文成人韩漫（Manhwa）。不需要登录。",
+      "manifest": "packages/manga18fx.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.nudecosplay",
+      "name": "NudeCosplay",
+      "version": "1.0.1",
+      "type": "comic",
+      "adult": true,
+      "description": "NudeCosplay（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-nudecosplay.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.pixibb",
+      "name": "PixiBB",
+      "version": "1.0.1",
+      "type": "comic",
+      "adult": true,
+      "description": "PixiBB（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-pixibb.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.pornpics",
+      "name": "PornPics",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "国际写真图集，支持评分榜、热门、搜索与整套原图阅读 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-pornpics.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.nhentai",
+      "name": "nhentai",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "海量同人志，官方 API，支持标签语法与语言过滤 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-nhentai.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.yandere",
+      "name": "yande.re",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "成人插画图库，支持评分排序、搜索与原图 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-yandere.idjplugin"
+    },
+    {
+      "id": "com.iduanju.manwa",
+      "name": "漫蛙漫画",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "漫蛙漫画（fuwbm.cc / manwaup.cc 镜像）：最近更新、分类筛选、榜单、搜索、章节阅读。章节图片由 App 原生 AES-128-CBC 解密。",
+      "manifest": "packages/manwa.idjplugin"
+    },
+    {
+      "id": "com.iduanju.hp.wnacg",
+      "name": "绅士漫画",
+      "version": "1.0.0",
+      "type": "comic",
+      "adult": true,
+      "description": "汉化漫画与图集，支持多话合集和自动切换线路 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "manifest": "packages/hp-wnacg.idjplugin"
+    }
+  ]
+}
