@@ -1,0 +1,34 @@
+name: Fix 2.1.4 release notes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fix-release-notes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*//p' <(gh api "repos/$GH_REPO/contents/pubspec.yaml?ref=main" -H 'Accept: application/vnd.github.raw') | head -n1)
+          tag="hengtai-${version//+/-}"
+          cat > notes.md <<EOF
+          亨泰之神 ${version} 双端下载：
+
+          - **iOS 未签名 IPA**：\`hengtai-${version}-ios-unsigned.ipa\`，使用 AltStore / SideStore / Sideloadly 以自备 Apple ID 重签后安装。
+          - **Windows 便携版**：\`hengtai-${version}-windows-x64.zip\`，解压后运行 \`亨泰之神.exe\`；设置与记录保存在程序旁的 \`userdata\` 目录。
+          EOF
+          gh release edit "$tag" --title "亨泰之神 ${version}" --notes-file notes.md --latest
+          gh issue close 1 --comment '已确认诊断结果，关闭。' || true
+          gh issue close 2 --comment '已确认诊断结果，关闭。' || true
