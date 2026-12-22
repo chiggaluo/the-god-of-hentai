@@ -210,9 +210,17 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
             ),
           ],
         ),
-        bottomNavigationBar: _UnifiedBottomBar(
-          selectedIndex: _index,
-          onSelected: _select,
+        bottomNavigationBar: ValueListenableBuilder<bool>(
+          valueListenable: unifiedVideoFullscreenActive,
+          builder: (context, fullscreen, _) {
+            // 全屏视频（即使是在片源模块的嵌套 Navigator 内打开）只保留视频画面，
+            // 一级板块的底部大胶囊也一并让出空间。
+            if (fullscreen) return const SizedBox.shrink();
+            return _UnifiedBottomBar(
+              selectedIndex: _index,
+              onSelected: _select,
+            );
+          },
         ),
       ),
     );
@@ -599,33 +607,41 @@ class UnifiedFloatingCapsuleOverlay extends StatelessWidget {
   const UnifiedFloatingCapsuleOverlay({super.key});
 
   @override
+  @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
-      valueListenable: unifiedCapsuleRouteObserver.showFloatingCapsule,
-      builder: (context, show, _) {
-        return Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: show
-              ? ValueListenableBuilder<int>(
-                  valueListenable: unifiedSelectedModuleIndex,
-                  builder: (context, selected, _) {
-                    return Theme(
-                      data: _unifiedPreviewTheme(Theme.of(context)),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: _UnifiedBottomBar(
-                          selectedIndex: selected.clamp(0, _modules.length - 1),
-                          onSelected: _handleSelected,
+      valueListenable: unifiedVideoFullscreenActive,
+      builder: (context, fullscreen, _) => ValueListenableBuilder<bool>(
+        valueListenable: unifiedCapsuleRouteObserver.showFloatingCapsule,
+        builder: (context, show, _) {
+          final visible = show && !fullscreen;
+          return Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: visible
+                ? ValueListenableBuilder<int>(
+                    valueListenable: unifiedSelectedModuleIndex,
+                    builder: (context, selected, _) {
+                      return Theme(
+                        data: _unifiedPreviewTheme(Theme.of(context)),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: _UnifiedBottomBar(
+                            selectedIndex: selected.clamp(
+                              0,
+                              _modules.length - 1,
+                            ),
+                            onSelected: _handleSelected,
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                )
-              : const SizedBox.shrink(),
-        );
-      },
+                      );
+                    },
+                  )
+                : const SizedBox.shrink(),
+          );
+        },
+      ),
     );
   }
 
@@ -3719,7 +3735,7 @@ class _FavoritesTransferCardState
     if (_busy) return;
     setState(() {
       _busy = true;
-      _status = '正在整理收藏并生成文件…';
+      _status = '正在整理收藏、列表与设置并生成文件…';
     });
     try {
       final result = await FavoritesTransferService.exportAll();
@@ -3784,13 +3800,15 @@ class _FavoritesTransferCardState
     ref.invalidate(novelBooksProvider);
     ref.invalidate(novelAnnotationsProvider);
     ref.invalidate(novelReviewsProvider);
+    ref.invalidate(customBackgroundProvider);
+    ref.invalidate(customAppIdentityProvider);
   }
 
   Future<void> _importFavorites() async {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _status = '正在读取并合并导入文件…';
+      _status = '正在读取并合并导入文件（收藏、列表、进度与设置）…';
     });
     try {
       final result = await FavoritesTransferService.pickAndImport();
@@ -3819,7 +3837,9 @@ class _FavoritesTransferCardState
                   ),
                 ],
                 const SizedBox(height: 12),
-                const Text('已按条目合并去重，本机原有收藏不会被删除。若个别板块未立即刷新，切回该板块或重启应用即可。'),
+                const Text(
+                  '已按条目合并去重，本机原有收藏不会被删除；设置与按钮开关已写入，重启应用后全部生效。若个别板块未立即刷新，切回该板块即可。',
+                ),
               ],
             ),
           ),
@@ -3873,7 +3893,7 @@ class _FavoritesTransferCardState
                     Row(
                       children: [
                         const Text(
-                          '收藏导入导出',
+                          '数据导入导出',
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -3885,7 +3905,7 @@ class _FavoritesTransferCardState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '把音频、漫画随机池、视频、Gal 的本地收藏打包成一个 zip 文件，在电脑和手机之间互相迁移；导入按条目合并去重，不删除本机已有内容。',
+                      '把软件整体设置/开关、音频（在线收藏与播放列表）、漫画（随机池、阅读进度、快速搜索、屏蔽规则、设置）、视频（我的喜爱、2D/3D 列表、历史）和 Gal（本地标签/社团/CV 喜爱、游戏收藏、小说）打包成一个 zip 文件，在电脑和手机之间互相迁移；导入按条目合并去重，不删除本机已有内容。',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.5,

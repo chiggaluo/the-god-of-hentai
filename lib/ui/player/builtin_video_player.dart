@@ -39,7 +39,7 @@ class BuiltinVideoRequest {
   final Map<String, String> headers;
 }
 
-/// 全软件统一的内置视频播放入口（小果影视同款 [PlaybackPage]）。
+/// 全软件统一的内置视频播放入口（[PlaybackPage]）。
 ///
 /// 里番3d 详情页原本就直接走 [PlaybackPage]；音声板块偶尔出现的 MP4，
 /// 以及后续 JAV、欧美板块需要直接播放地址时，都通过这里打开同一个播放器，
@@ -105,10 +105,8 @@ class BuiltinVideoPlayer {
     try {
       await Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute<void>(
-          builder: (_) => BuiltinVideoPlayerPage(
-            services: services,
-            handle: handle,
-          ),
+          builder: (_) =>
+              BuiltinVideoPlayerPage(services: services, handle: handle),
         ),
       );
     } catch (_) {
@@ -207,10 +205,7 @@ class _BuiltinVideoPlayerPageState extends State<BuiltinVideoPlayerPage>
                       policy: ReadingOrderTraversalPolicy(
                         requestFocusCallback: revealFocus,
                       ),
-                      child: PlaybackPage(
-                        store: store,
-                        handle: widget.handle,
-                      ),
+                      child: PlaybackPage(store: store, handle: widget.handle),
                     ),
                   ),
                 ),

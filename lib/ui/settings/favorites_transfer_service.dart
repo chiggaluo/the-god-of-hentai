@@ -51,15 +51,20 @@ class FavoritesTransferException implements Exception {
   String toString() => message;
 }
 
-/// 统一收藏导入导出：
+/// 统一数据导入导出：
 ///
-/// 把音频、漫画（随机抽卡池）、视频、Gal（游戏收藏 + 小说 EPUB/批注）
-/// 的本地收藏打包到**同一个 zip 文件**，方便电脑与手机之间互相迁移。
-/// 导入采用“合并追加”策略：按 id / 名称去重，不会删除本机已有收藏。
+/// 把音频（标记/在线播放列表/本地播放列表）、漫画（随机池/阅读进度/快速搜索/
+/// 本地屏蔽规则/设置）、视频（我的喜爱/2D/3D 列表/本地收藏与设置）、
+/// Gal（游戏收藏/评价/本地标签喜爱 + 小说 EPUB/批注）以及软件整体设置、
+/// 按钮开关、全局背景图和自定义名称打包到**同一个 zip 文件**，方便电脑与
+/// 手机之间互相迁移。
+/// 导入采用“合并追加”策略：收藏/进度/规则按 id 或内容去重合并，不删除本机
+/// 已有数据；设置类项目以导入文件为准，重启应用后全部生效。
 ///
 /// zip 内部结构：
 /// - manifest.json   应用标识、版本、导出时间、数量统计
-/// - data.json       四个板块的结构化数据
+/// - data.json       各板块与整体设置的结构化数据
+/// - settings/       全局背景图、自定义名称等文件型设置
 /// - novels/books/   需要携带的小说 EPUB 原文件
 /// - novels/covers/  小说封面（可选）
 class FavoritesTransferService {
@@ -67,9 +72,14 @@ class FavoritesTransferService {
 
   static const String _manifestName = 'manifest.json';
   static const String _dataName = 'data.json';
-  static const String _appId = 'GuoAppUnified';
+  static const String _settingsDir = 'settings/';
+  static const String _backgroundEntry =
+      '${_settingsDir}custom_app_background.jpg';
+  static const String _appIdentityEntry = '${_settingsDir}app_identity.json';
+  static const String _appId = 'HengtaiZhishen';
+  static const Set<String> _legacyAppIds = {'GuoAppUnified'};
   static const String _kind = 'favorites-transfer';
-  static const int _version = 1;
+  static const int _version = 2;
 
   static const String _novelBooksKey = 'gal_novels_books_v1';
   static const String _novelAnnotationsKey = 'gal_novels_annotations_v1';
@@ -89,6 +99,11 @@ class FavoritesTransferService {
   static const List<String> _videoMetaKeys = [
     'jav_liked_works_v1',
     'jav_marked_works_v1',
+    'jav_history_v1',
+    'jav_cover_blur_v1',
+    'jav_default_quality_v1',
+    'jav_missav_source_v1',
+    'jav_custom_sources_v1',
     'javdb_local_want_v1',
     'javdb_local_want_hidden_v1',
     'javdb_want_snapshot_v1',
@@ -97,6 +112,11 @@ class FavoritesTransferService {
     'javdb_lists_synced_at_v1',
     'western_liked_works_v1',
     'western_marked_works_v1',
+    'western_history_v1',
+    'western_cover_blur_v1',
+    'western_default_quality_v1',
+    'western_aggregators_v1',
+    'idj_source_prefs_v1',
   ];
 
   static const List<String> _galMetaKeys = [
@@ -104,6 +124,70 @@ class FavoritesTransferService {
     'dlsite_game_saved_works_v1',
     'dlsite_game_reviews_v1',
   ];
+
+  /// 漫画中已由独立字段处理、不再重复放进 configs 的键。
+  static const Set<String> _mangaSeparateConfigKeys = {
+    'randomPoolSetting',
+    'quickSearch',
+    'searchHistory',
+    'displayBlockingRulesGroup',
+  };
+
+  /// SharedPreferences 中不随“整体设置”迁移的键：认证凭据、旧本地快照、
+  /// 下载任务、窗口几何与缓存。
+  static const Set<String> _excludedPreferenceKeys = {
+    _novelBooksKey,
+    _novelAnnotationsKey,
+    _novelReviewsKey,
+    'auth_token',
+    'server_cookie',
+    'server_host',
+    'current_user',
+    'jasmr_cf_cookie',
+    'jasmr_cf_user_agent',
+    'jasmr_cf_saved_at',
+    'localSnapshot.v1',
+    'profiles',
+    'activeProfile',
+    'displayMode',
+    'themeMode',
+    'autoExport',
+    'exportPosters',
+    'sourceSwitches',
+    'forceLogin',
+    'mainWindow',
+    'custom_download_path',
+    'download_tasks',
+    'webdav.config',
+    'webdav.lastSyncAt',
+    'webdav.validator',
+    'playback_session_v1',
+    'playback_session_position_v1',
+    'lyric_hint_has_shown',
+    'hanimeDefaultSourceApplied',
+    'dlsite_genre_zh_cache_v1',
+  };
+
+  static const List<String> _excludedPreferencePrefixes = [
+    'profile.',
+    'followChecks.',
+    'seriesCandidates.',
+    'webdav.',
+    'translation_cache_v3_',
+    'jav_page_cache_v1_',
+    'audio_cache_meta_',
+    'file_cache_meta_',
+    'text_cache_meta_',
+    'work_tracks_',
+  ];
+
+  /// local_meta 中不迁移的缓存/凭据键（其余统一进 settings.local_meta）。
+  static const Set<String> _excludedLocalMetaKeys = {
+    'dlsite_card_meta_cache_v1',
+    'asmr_work_family_cache_v1',
+    'western_dd_cache_v1',
+    'irm_released_cache_v1',
+  };
 
   static const List<String> _jasmrWorkColumns = [
     'id',
@@ -224,11 +308,6 @@ class FavoritesTransferService {
     }
   }
 
-  static int _jsonListLength(String? raw) {
-    final decoded = _decodeJson(raw);
-    return decoded is List ? decoded.length : 0;
-  }
-
   static List<Map<String, dynamic>> _localMetaRows(List<dynamic> rows) {
     return rows
         .whereType<Map>()
@@ -267,7 +346,8 @@ class FavoritesTransferService {
       'jasmr_user_state',
       where:
           "(progress IS NOT NULL OR rating IS NOT NULL OR "
-          "(category IS NOT NULL AND TRIM(category) != ''))",
+          "(category IS NOT NULL AND TRIM(category) != '') OR "
+          "position_ms > 0 OR play_count > 0)",
     );
     final stateIds = stateRows
         .map((row) => row['work_id']?.toString() ?? '')
@@ -319,17 +399,39 @@ class FavoritesTransferService {
     };
     stats['audioMarks'] = asmrMarks.length;
     stats['audioLibraryWorks'] = stateRows.length;
-    stats['audioPlaylists'] = playlistItems.length;
+    final localPlaylistIds = playlistItems
+        .map((row) => row['playlist_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    stats['audioPlaylists'] = localPlaylistIds.length;
+    stats['audioPlaylistItems'] = playlistItems.length;
     stats['audioMeta'] = audioMeta.length;
+    final onlineStats = _onlineCollectionStats(
+      audioMeta['asmr_online_collection_v1'],
+    );
+    stats['audioOnlineEntries'] = onlineStats.$1;
+    stats['audioOnlinePlaylists'] = onlineStats.$2;
+    stats['contentFavorites'] = _contentFavoritesCount(
+      audioMeta['content_favorites_v1'],
+    );
 
-    // ---- 漫画：随机抽卡池 ----
-    final mangaSnapshot = await JhentaiStore.instance.loadSnapshot(force: true);
+    // ---- 漫画：随机抽卡池、阅读进度、快速搜索、屏蔽规则、历史与设置 ----
+    final store = JhentaiStore.instance;
+    final mangaSnapshot = await store.loadSnapshot(force: true);
     final poolMaps = mangaSnapshot.randomPools
         .map((pool) => {'name': pool.name, 'galleries': pool.galleries})
         .toList();
     final galleryCount = mangaSnapshot.randomPools.fold<int>(
       0,
       (sum, pool) => sum + pool.galleries.length,
+    );
+    final mangaQuickSearch = await store.loadQuickSearchMap();
+    final mangaSearchHistory = await store.loadSearchHistory();
+    final mangaReadIndex = await store.loadAllReadIndexRecords();
+    final mangaHistory = await store.loadHistoryRaw();
+    final mangaBlockRules = await store.loadBlockRules();
+    final mangaConfigs = await store.exportConfigsForTransfer(
+      excludeKeys: _mangaSeparateConfigKeys,
     );
     data['manga'] = {
       'random_pool_setting': {
@@ -339,9 +441,21 @@ class FavoritesTransferService {
         'splitByFile': mangaSnapshot.splitByFile,
         'autoAddFavorite': mangaSnapshot.autoAddFavorite,
       },
+      'quick_search': mangaQuickSearch,
+      'search_history': mangaSearchHistory,
+      'read_index_records': mangaReadIndex,
+      'history': mangaHistory,
+      'block_rules': mangaBlockRules,
+      'configs': mangaConfigs,
     };
     stats['mangaPools'] = poolMaps.length;
     stats['mangaGalleries'] = galleryCount;
+    stats['mangaQuickSearch'] = mangaQuickSearch.length;
+    stats['mangaSearchHistory'] = mangaSearchHistory.length;
+    stats['mangaReadProgress'] = mangaReadIndex.length;
+    stats['mangaHistory'] = mangaHistory.length;
+    stats['mangaBlockRules'] = mangaBlockRules.length;
+    stats['mangaConfigs'] = mangaConfigs.length;
 
     // ---- 视频：里番 + JAVDB/JAVLib + 欧美 ----
     final videoMeta = <String, String>{};
@@ -381,6 +495,13 @@ class FavoritesTransferService {
     stats['hanimeFavorites'] = hanimeFavorites.length;
     stats['hanimePlaylists'] = hanimePlaylists.length;
     stats['videoMeta'] = videoMeta.length;
+    stats['javFavorites'] = _jsonListLength(videoMeta['jav_liked_works_v1']);
+    stats['westernFavorites'] = _jsonListLength(
+      videoMeta['western_liked_works_v1'],
+    );
+    stats['videoHistory'] =
+        _jsonListLength(videoMeta['jav_history_v1']) +
+        _jsonListLength(videoMeta['western_history_v1']);
 
     // ---- Gal：DLsite 游戏收藏/评价 + 小说 ----
     final galMeta = <String, String>{};
@@ -406,9 +527,14 @@ class FavoritesTransferService {
     final relevantBooks = allBooks.where((book) {
       final id = book['id']?.toString() ?? '';
       if (id.isEmpty) return false;
+      final progress = book['progress'];
+      final currentPage = book['currentPage'];
       return book['favorite'] == true ||
           annotationBookIds.contains(id) ||
-          reviewBookIds.contains(id);
+          reviewBookIds.contains(id) ||
+          (progress is num && progress > 0) ||
+          (currentPage is num && currentPage > 0) ||
+          (book['lastReadAt']?.toString().trim().isNotEmpty ?? false);
     }).toList();
 
     final booksDir = await novelBooksDir();
@@ -499,6 +625,109 @@ class FavoritesTransferService {
     stats['novelAnnotations'] = annotations.length;
     stats['novelBookReviews'] = reviews.length;
 
+    // ---- 软件整体设置：偏好/按钮开关、文件型设置、其余 local_meta ----
+    final exportedPreferences = <String, dynamic>{};
+    final prefKeys = prefs.getKeys().toList()..sort();
+    for (final key in prefKeys) {
+      if (!_shouldTransferPreference(key)) continue;
+      final encoded = _encodePreferenceValue(prefs.get(key));
+      if (encoded != null) exportedPreferences[key] = encoded;
+    }
+
+    final settingsDir = await getApplicationSupportDirectory();
+    var hasCustomBackground = false;
+    final backgroundFile = File(
+      p.join(settingsDir.path, 'custom_app_background.jpg'),
+    );
+    try {
+      if (await backgroundFile.exists()) {
+        final bytes = await backgroundFile.readAsBytes();
+        if (bytes.isNotEmpty) {
+          archive.addFile(
+            ArchiveFile(
+              _backgroundEntry,
+              bytes.length,
+              Uint8List.fromList(bytes),
+            ),
+          );
+          hasCustomBackground = true;
+        }
+      }
+    } catch (_) {}
+
+    var hasAppIdentity = false;
+    final identityFile = File(p.join(settingsDir.path, 'app_identity.json'));
+    try {
+      if (await identityFile.exists()) {
+        final bytes = await identityFile.readAsBytes();
+        if (bytes.isNotEmpty) {
+          archive.addFile(
+            ArchiveFile(
+              _appIdentityEntry,
+              bytes.length,
+              Uint8List.fromList(bytes),
+            ),
+          );
+          hasAppIdentity = true;
+        }
+      }
+    } catch (_) {}
+
+    final coveredMetaKeys = <String>{
+      ...audioMeta.keys,
+      ...videoMeta.keys,
+      ...galMeta.keys,
+    };
+    final extraLocalMeta = <String, String>{};
+    try {
+      final metaRows = await db.query('local_meta', columns: ['k', 'v']);
+      for (final row in metaRows) {
+        final key = row['k']?.toString() ?? '';
+        final value = row['v']?.toString() ?? '';
+        if (key.isEmpty || value.isEmpty) continue;
+        if (coveredMetaKeys.contains(key)) continue;
+        if (!_isTransferableLocalMetaKey(key)) continue;
+        extraLocalMeta[key] = value;
+      }
+    } catch (_) {}
+
+    final storeDir = Directory(p.join(settingsDir.path, 'store'));
+    final activeUserId = await _readActiveStoreUserId(storeDir);
+    final userStoreDir = Directory(
+      p.join(storeDir.path, 'users', activeUserId),
+    );
+    final storeGlobalSettings = _asMap(
+      await _readJsonFile(File(p.join(storeDir.path, 'settings.json'))),
+    );
+    final storeUserSettings = _asMap(
+      await _readJsonFile(File(p.join(userStoreDir.path, 'settings.json'))),
+    );
+    final storeHistory = _listOfMaps(
+      await _readJsonFile(File(p.join(userStoreDir.path, 'history.json'))),
+    );
+    final storeFollowChecks = _asMap(
+      await _readJsonFile(File(p.join(userStoreDir.path, 'followChecks.json'))),
+    );
+
+    data['settings'] = {
+      'preferences': exportedPreferences,
+      'local_meta': extraLocalMeta,
+      'has_custom_background': hasCustomBackground,
+      'has_app_identity': hasAppIdentity,
+      'store_global_settings': storeGlobalSettings,
+      'store_user_settings': storeUserSettings,
+      'store_history': storeHistory,
+      'store_follow_checks': storeFollowChecks,
+    };
+    stats['settingsPreferences'] = exportedPreferences.length;
+    stats['settingsLocalMeta'] = extraLocalMeta.length;
+    stats['settingsCustomBackground'] = hasCustomBackground ? 1 : 0;
+    stats['settingsAppIdentity'] = hasAppIdentity ? 1 : 0;
+    stats['settingsStoreGlobal'] = storeGlobalSettings.length;
+    stats['settingsStoreUser'] = storeUserSettings.length;
+    stats['storeHistory'] = storeHistory.length;
+    stats['storeFollowChecks'] = storeFollowChecks.length;
+
     // ---- 打包 ----
     final manifest = jsonEncode({
       'app': _appId,
@@ -520,7 +749,7 @@ class FavoritesTransferService {
       throw const FavoritesTransferException('压缩收藏文件失败');
     }
 
-    final fileName = 'GuoApp-Favorites-${_timestamp()}.zip';
+    final fileName = '亨泰之神-数据迁移-${_timestamp()}.zip';
     Directory targetDir;
     if (_isDesktop) {
       targetDir =
@@ -608,7 +837,9 @@ class FavoritesTransferService {
     } catch (_) {
       throw const FavoritesTransferException('导入文件内容无效');
     }
-    if (manifest['app'] != _appId || manifest['kind'] != _kind) {
+    final manifestApp = manifest['app'];
+    if ((manifestApp != _appId && !_legacyAppIds.contains(manifestApp)) ||
+        manifest['kind'] != _kind) {
       throw const FavoritesTransferException('不是「亨泰之神」的收藏导入文件');
     }
     final version = (manifest['version'] as num?)?.toInt() ?? 0;
@@ -622,6 +853,7 @@ class FavoritesTransferService {
     final video = _asMap(data['video']);
     final gal = _asMap(data['gal']);
     final novels = _asMap(gal['novels']);
+    final settings = _asMap(data['settings']);
 
     // ---- 1. 先把 SQLite 内的数据原子合并 ----
     final db = await JasmrDatabase.instance.database;
@@ -736,6 +968,7 @@ class FavoritesTransferService {
       await mergeMetaMap(audio['meta']);
       await mergeMetaMap(video['meta']);
       await mergeMetaMap(gal['meta']);
+      await mergeMetaMap(settings['local_meta']);
     });
 
     // ---- 2. 漫画随机抽卡池 ----
@@ -797,6 +1030,98 @@ class FavoritesTransferService {
       } catch (e) {
         warnings.add('漫画随机抽卡池导入失败：$e');
       }
+    }
+
+    // ---- 2.5 漫画：阅读进度、历史、快速搜索、屏蔽规则与设置 ----
+    try {
+      final store = JhentaiStore.instance;
+      final incomingConfigsRaw = _asMap(manga['configs']);
+      final incomingConfigs = <String, String>{};
+      for (final entry in incomingConfigsRaw.entries) {
+        final key = entry.key.trim();
+        if (key.isEmpty ||
+            key == 'eh_cookies' ||
+            key == 'readIndexRecord' ||
+            _mangaSeparateConfigKeys.contains(key)) {
+          continue;
+        }
+        final value = entry.value;
+        incomingConfigs[key] = value is String ? value : jsonEncode(value);
+      }
+      if (incomingConfigs.isNotEmpty) {
+        await store.importConfigsForTransfer(incomingConfigs);
+      }
+
+      final incomingQuick = _asMap(manga['quick_search']);
+      if (incomingQuick.isNotEmpty) {
+        final local = await store.loadQuickSearchMap();
+        await store.saveQuickSearchMap({...local, ...incomingQuick});
+      }
+
+      final incomingSearchRaw = manga['search_history'];
+      final incomingSearchHistory = incomingSearchRaw is List
+          ? incomingSearchRaw
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
+          : <String>[];
+      if (incomingSearchHistory.isNotEmpty) {
+        final local = await store.loadSearchHistory();
+        final seen = local.toSet();
+        final merged = [...local];
+        for (final item in incomingSearchHistory) {
+          if (seen.add(item)) merged.add(item);
+        }
+        await store.saveSearchHistory(merged);
+      }
+
+      final incomingRead = _listOfMaps(manga['read_index_records']);
+      if (incomingRead.isNotEmpty) {
+        final local = await store.loadAllReadIndexRecords();
+        final merged = <String, Map<String, dynamic>>{};
+        for (final row in local) {
+          final sub = (row['subConfigKey'] ?? '').toString();
+          if (sub.isNotEmpty) merged[sub] = row;
+        }
+        for (final row in incomingRead) {
+          final sub = (row['subConfigKey'] ?? '').toString();
+          if (sub.isEmpty) continue;
+          final existing = merged[sub];
+          if (existing == null ||
+              _timeValue(row['utime']) >= _timeValue(existing['utime'])) {
+            merged[sub] = row;
+          }
+        }
+        await store.importReadIndexRecords(merged.values.toList());
+      }
+
+      final incomingHistory = _listOfMaps(manga['history']);
+      if (incomingHistory.isNotEmpty) {
+        final local = await store.loadHistoryRaw();
+        final merged = <int, Map<String, dynamic>>{};
+        for (final row in local) {
+          final gid = (row['gid'] as num?)?.toInt();
+          if (gid != null && gid > 0) merged[gid] = row;
+        }
+        for (final row in incomingHistory) {
+          final gid = (row['gid'] as num?)?.toInt();
+          if (gid == null || gid <= 0) continue;
+          final existing = merged[gid];
+          if (existing == null ||
+              _timeValue(row['lastReadTime']) >=
+                  _timeValue(existing['lastReadTime'])) {
+            merged[gid] = row;
+          }
+        }
+        await store.importHistoryRaw(merged.values.toList());
+      }
+
+      final incomingRules = _listOfMaps(manga['block_rules']);
+      if (incomingRules.isNotEmpty) {
+        await store.mergeBlockRulesForTransfer(incomingRules);
+      }
+    } catch (e) {
+      warnings.add('漫画阅读进度/快速搜索/屏蔽规则导入失败：$e');
     }
 
     // ---- 3. 视频：里番「我的喜爱」与播放列表 ----
@@ -962,6 +1287,112 @@ class FavoritesTransferService {
       }
     }
 
+    // ---- 5. 软件整体设置：偏好/按钮开关、全局背景图、自定义名称 ----
+    try {
+      final prefsMap = _asMap(settings['preferences']);
+      if (prefsMap.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        var applied = 0;
+        for (final entry in prefsMap.entries) {
+          final key = entry.key;
+          if (!_shouldTransferPreference(key)) continue;
+          final envelope = _asMap(entry.value);
+          final type = envelope['type']?.toString() ?? '';
+          final value = envelope['value'];
+          if (type == 'string' && value is String) {
+            await prefs.remove(key);
+            await prefs.setString(key, value);
+            applied++;
+          } else if (type == 'bool' && value is bool) {
+            await prefs.remove(key);
+            await prefs.setBool(key, value);
+            applied++;
+          } else if (type == 'int' && value is num) {
+            await prefs.remove(key);
+            await prefs.setInt(key, value.toInt());
+            applied++;
+          } else if (type == 'double' && value is num) {
+            await prefs.remove(key);
+            await prefs.setDouble(key, value.toDouble());
+            applied++;
+          } else if (type == 'stringList' && value is List) {
+            await prefs.remove(key);
+            await prefs.setStringList(
+              key,
+              value.map((e) => e.toString()).toList(),
+            );
+            applied++;
+          }
+        }
+        if (applied == 0 && prefsMap.isNotEmpty) {
+          warnings.add('导入文件中的整体设置格式无效，已跳过');
+        }
+      }
+
+      final supportDir = await getApplicationSupportDirectory();
+      await supportDir.create(recursive: true);
+      final bgBytes = entries[_backgroundEntry];
+      if (bgBytes != null && bgBytes.isNotEmpty) {
+        final file = File(p.join(supportDir.path, 'custom_app_background.jpg'));
+        await file.writeAsBytes(Uint8List.fromList(bgBytes), flush: true);
+      }
+      final identityBytes = entries[_appIdentityEntry];
+      if (identityBytes != null && identityBytes.isNotEmpty) {
+        final file = File(p.join(supportDir.path, 'app_identity.json'));
+        await file.writeAsBytes(Uint8List.fromList(identityBytes), flush: true);
+      }
+
+      final storeDir = Directory(p.join(supportDir.path, 'store'));
+      final activeUserId = await _readActiveStoreUserId(storeDir);
+      final userStoreDir = Directory(
+        p.join(storeDir.path, 'users', activeUserId),
+      );
+      await storeDir.create(recursive: true);
+      await userStoreDir.create(recursive: true);
+
+      final incomingStoreGlobal = _asMap(settings['store_global_settings']);
+      if (incomingStoreGlobal.isNotEmpty) {
+        final file = File(p.join(storeDir.path, 'settings.json'));
+        final local = _asMap(await _readJsonFile(file));
+        await file.writeAsString(
+          jsonEncode(_mergeSettingsMaps(local, incomingStoreGlobal)),
+          flush: true,
+        );
+      }
+
+      final incomingStoreUser = _asMap(settings['store_user_settings']);
+      if (incomingStoreUser.isNotEmpty) {
+        final file = File(p.join(userStoreDir.path, 'settings.json'));
+        final local = _asMap(await _readJsonFile(file));
+        await file.writeAsString(
+          jsonEncode(_mergeSettingsMaps(local, incomingStoreUser)),
+          flush: true,
+        );
+      }
+
+      final incomingStoreHistory = _listOfMaps(settings['store_history']);
+      if (incomingStoreHistory.isNotEmpty) {
+        final file = File(p.join(userStoreDir.path, 'history.json'));
+        final local = _listOfMaps(await _readJsonFile(file));
+        await file.writeAsString(
+          jsonEncode(_mergeStoreHistory(local, incomingStoreHistory)),
+          flush: true,
+        );
+      }
+
+      final incomingFollowChecks = _asMap(settings['store_follow_checks']);
+      if (incomingFollowChecks.isNotEmpty) {
+        final file = File(p.join(userStoreDir.path, 'followChecks.json'));
+        final local = _asMap(await _readJsonFile(file));
+        await file.writeAsString(
+          jsonEncode({...local, ...incomingFollowChecks}),
+          flush: true,
+        );
+      }
+    } catch (e) {
+      warnings.add('整体设置导入失败：$e');
+    }
+
     final rawStats = _asMap(manifest['stats']);
     final stats = <String, int>{
       for (final entry in rawStats.entries)
@@ -978,11 +1409,28 @@ class FavoritesTransferService {
     final gal = _asMap(data['gal']);
     final novels = _asMap(gal['novels']);
     final galMeta = _asMap(gal['meta']);
+    final audioMeta = _asMap(audio['meta']);
+    final videoMeta = _asMap(video['meta']);
+    final settings = _asMap(data['settings']);
     final pools = _listOfMaps(_asMap(manga['random_pool_setting'])['pools']);
+    final localPlaylistIds = _listOfMaps(audio['playlist_items'])
+        .map((row) => row['playlist_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final onlineStats = _onlineCollectionStats(
+      audioMeta['asmr_online_collection_v1'],
+    );
     return {
       'audioMarks': _listOfMaps(audio['asmr_marks']).length,
       'audioLibraryWorks': _listOfMaps(audio['jasmr_user_state']).length,
-      'audioPlaylists': _listOfMaps(audio['playlist_items']).length,
+      'audioPlaylists': localPlaylistIds.length,
+      'audioPlaylistItems': _listOfMaps(audio['playlist_items']).length,
+      'audioMeta': audioMeta.length,
+      'audioOnlineEntries': onlineStats.$1,
+      'audioOnlinePlaylists': onlineStats.$2,
+      'contentFavorites': _contentFavoritesCount(
+        audioMeta['content_favorites_v1'],
+      ),
       'mangaPools': pools.length,
       'mangaGalleries': pools.fold<int>(
         0,
@@ -992,9 +1440,22 @@ class FavoritesTransferService {
                 ? (pool['galleries'] as List).length
                 : 0),
       ),
+      'mangaQuickSearch': _asMap(manga['quick_search']).length,
+      'mangaSearchHistory': manga['search_history'] is List
+          ? (manga['search_history'] as List).length
+          : 0,
+      'mangaReadProgress': _listOfMaps(manga['read_index_records']).length,
+      'mangaHistory': _listOfMaps(manga['history']).length,
+      'mangaBlockRules': _listOfMaps(manga['block_rules']).length,
+      'mangaConfigs': _asMap(manga['configs']).length,
       'hanimeFavorites': _listOfMaps(video['hanime_favorites']).length,
       'hanimePlaylists': _listOfMaps(video['hanime_playlists']).length,
-      'videoMeta': _asMap(video['meta']).length,
+      'videoMeta': videoMeta.length,
+      'javFavorites': _jsonListLength(videoMeta['jav_liked_works_v1']),
+      'westernFavorites': _jsonListLength(videoMeta['western_liked_works_v1']),
+      'videoHistory':
+          _jsonListLength(videoMeta['jav_history_v1']) +
+          _jsonListLength(videoMeta['western_history_v1']),
       'galGameLiked': _jsonListLength(
         galMeta['dlsite_game_liked_works_v1']?.toString(),
       ),
@@ -1007,20 +1468,178 @@ class FavoritesTransferService {
       'novelBooks': _listOfMaps(novels['books']).length,
       'novelAnnotations': _listOfMaps(novels['annotations']).length,
       'novelBookReviews': _listOfMaps(novels['reviews']).length,
+      'settingsPreferences': _asMap(settings['preferences']).length,
+      'settingsLocalMeta': _asMap(settings['local_meta']).length,
+      'settingsCustomBackground': settings['has_custom_background'] == true
+          ? 1
+          : 0,
+      'settingsAppIdentity': settings['has_app_identity'] == true ? 1 : 0,
+      'settingsStoreGlobal': _asMap(settings['store_global_settings']).length,
+      'settingsStoreUser': _asMap(settings['store_user_settings']).length,
+      'storeHistory': _listOfMaps(settings['store_history']).length,
+      'storeFollowChecks': _asMap(settings['store_follow_checks']).length,
     };
   }
 
   static String describeStats(Map<String, int> stats) {
     int v(String key) => stats[key] ?? 0;
     return '音声：${v('audioMarks')} 个本地标记、${v('audioLibraryWorks')} 部作品库、'
-        '${v('audioPlaylists')} 条播放列表；\n'
-        '漫画：${v('mangaPools')} 个随机池（${v('mangaGalleries')} 个画廊）；\n'
+        '${v('audioPlaylists')} 个本地播放列表（${v('audioPlaylistItems')} 首）、'
+        '${v('audioOnlineEntries')} 个在线收藏条目（${v('audioOnlinePlaylists')} 个在线播放列表）；\n'
+        '漫画：${v('mangaPools')} 个随机池（${v('mangaGalleries')} 个画廊）、'
+        '${v('mangaReadProgress')} 条阅读进度、${v('mangaHistory')} 条历史、'
+        '${v('mangaQuickSearch')} 个快速搜索、${v('mangaSearchHistory')} 条搜索历史、'
+        '${v('mangaBlockRules')} 条屏蔽规则、${v('mangaConfigs')} 项设置；\n'
         '视频：里番 ${v('hanimeFavorites')} 部喜爱、${v('hanimePlaylists')} 个列表，'
-        'JAVDB/JAVLib/欧美 ${v('videoMeta')} 项本地收藏数据；\n'
+        'JAVDB ${v('javFavorites')} 部喜爱、欧美 ${v('westernFavorites')} 部喜爱、'
+        '观看历史 ${v('videoHistory')} 条，本地收藏数据 ${v('videoMeta')} 项；\n'
         'Gal：${v('galGameLiked')} 部游戏喜欢、${v('galGameSaved')} 部标记、'
         '${v('galReviews')} 条评价，${v('novelBooks')} 本小说（'
         '${v('novelEpubs')} 个 EPUB）、${v('novelAnnotations')} 条批注、'
-        '${v('novelBookReviews')} 条书评。';
+        '${v('novelBookReviews')} 条书评，喜爱标签/社团/CV ${v('contentFavorites')} 项；\n'
+        '整体设置：${v('settingsPreferences')} 项偏好/开关、'
+        '${v('settingsLocalMeta')} 项本地记忆、全局设置 ${v('settingsStoreGlobal')} 项、'
+        '用户设置 ${v('settingsStoreUser')} 项、里番观看历史 ${v('storeHistory')} 条、'
+        '追更记录 ${v('storeFollowChecks')} 项、'
+        '背景图${v('settingsCustomBackground') > 0 ? '已包含' : '无'}、'
+        '自定义名称${v('settingsAppIdentity') > 0 ? '已包含' : '无'}。';
+  }
+
+  static (int, int) _onlineCollectionStats(Object? raw) {
+    final map = _asMap(_decodeJson(raw?.toString()));
+    final entries = map['entries'];
+    final playlists = map['playlists'];
+    return (
+      entries is List ? entries.length : 0,
+      playlists is List ? playlists.length : 0,
+    );
+  }
+
+  static int _contentFavoritesCount(Object? raw) {
+    final map = _asMap(_decodeJson(raw?.toString()));
+    var count = 0;
+    for (final field in const ['circles', 'cvs', 'tags']) {
+      final list = map[field];
+      if (list is List) count += list.length;
+    }
+    return count;
+  }
+
+  static int _jsonListLength(String? raw) {
+    final decoded = _decodeJson(raw);
+    if (decoded is List) return decoded.length;
+    if (decoded is Map) return decoded.length;
+    return 0;
+  }
+
+  static Map<String, dynamic>? _encodePreferenceValue(Object? value) {
+    if (value is String) return {'type': 'string', 'value': value};
+    if (value is bool) return {'type': 'bool', 'value': value};
+    if (value is int) return {'type': 'int', 'value': value};
+    if (value is double) return {'type': 'double', 'value': value};
+    if (value is List) {
+      return {
+        'type': 'stringList',
+        'value': value.map((e) => e?.toString() ?? '').toList(),
+      };
+    }
+    return null;
+  }
+
+  static bool _shouldTransferPreference(String key) {
+    if (key.isEmpty) return false;
+    if (_excludedPreferenceKeys.contains(key)) return false;
+    for (final prefix in _excludedPreferencePrefixes) {
+      if (key.startsWith(prefix)) return false;
+    }
+    if (key.startsWith('work_detail_display_') ||
+        key.startsWith('work_detail_time_')) {
+      return true;
+    }
+    if (key.startsWith('work_detail_')) return false;
+    if (key.startsWith('javdb_list_works_v1_')) return false;
+    if (key.toLowerCase().contains('cookie') ||
+        key.toLowerCase().contains('token')) {
+      return false;
+    }
+    return true;
+  }
+
+  static bool _isTransferableLocalMetaKey(String key) {
+    if (key.isEmpty) return false;
+    if (_excludedLocalMetaKeys.contains(key)) return false;
+    final lower = key.toLowerCase();
+    if (lower.contains('cookie') || lower.contains('token')) return false;
+    if (key.startsWith('jav_work_detail_v1_')) return false;
+    if (key.contains('_cache_') || key.endsWith('_cache')) return false;
+    return true;
+  }
+
+  static Future<Object?> _readJsonFile(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return null;
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String> _readActiveStoreUserId(Directory storeDir) async {
+    final map = _asMap(
+      await _readJsonFile(File(p.join(storeDir.path, 'users.json'))),
+    );
+    final active = (map['active']?.toString() ?? '').trim();
+    return active.isEmpty ? 'default' : active;
+  }
+
+  static Map<String, dynamic> _mergeSettingsMaps(
+    Map<String, dynamic> local,
+    Map<String, dynamic> incoming,
+  ) {
+    final out = Map<String, dynamic>.from(local);
+    for (final entry in incoming.entries) {
+      final current = out[entry.key];
+      final value = entry.value;
+      if (current is Map && value is Map) {
+        out[entry.key] = {
+          ...Map<String, dynamic>.from(current),
+          ...Map<String, dynamic>.from(value),
+        };
+      } else {
+        out[entry.key] = value;
+      }
+    }
+    return out;
+  }
+
+  static List<Map<String, dynamic>> _mergeStoreHistory(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> incoming,
+  ) {
+    final byId = <String, Map<String, dynamic>>{};
+    void addRows(List<Map<String, dynamic>> rows) {
+      for (final row in rows) {
+        final drama = row['drama'];
+        final id = drama is Map ? (drama['id']?.toString() ?? '').trim() : '';
+        if (id.isEmpty) continue;
+        final existing = byId[id];
+        if (existing == null ||
+            _timeValue(row['updatedAt']) >= _timeValue(existing['updatedAt'])) {
+          byId[id] = Map<String, dynamic>.from(row);
+        }
+      }
+    }
+
+    addRows(local);
+    addRows(incoming);
+    final merged = byId.values.toList()
+      ..sort(
+        (a, b) =>
+            _timeValue(b['updatedAt']).compareTo(_timeValue(a['updatedAt'])),
+      );
+    return merged.take(300).toList();
   }
 
   // -------------------------------------------------------------------------

@@ -101,7 +101,22 @@ class EpubService {
   };
 
   static const String _kPreparedMarker = '.prepared.json';
-  static const int _kPreparedCacheSchema = 3;
+  // 4：阅读页基础 CSS/JS 更新（顶部悬浮图避开刘海、安全区、翻译预取）。
+  // 除了 schema，缓存标记还记录阅读页资源的指纹；以后改阅读页样式/脚本即使
+  // 忘了递增 schema，也会自动重建 index.html，避免旧缓存继续套用旧版悬浮图布局。
+  static const int _kPreparedCacheSchema = 4;
+
+  /// 阅读页内联 CSS/JS 的内容指纹，用来判断已生成的 index.html 是否过期。
+  static String get _readerAssetsRevision {
+    final combined =
+        '$kNovelReaderCss\u0000$kNovelReaderOverrideCss\u0000$kNovelReaderJs';
+    var hash = 0x811c9dc5;
+    for (final unit in combined.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return '${combined.length}:${hash.toRadixString(16).padLeft(8, '0')}';
+  }
 
   /// 同一本书的并发 prepare（后台预热 + 用户点开）复用同一个任务，避免重复解包。
   static final Map<String, Future<EpubPrepareResult>> _preparing = {};
@@ -233,8 +248,8 @@ class EpubService {
     );
     if (cached != null) return cached;
 
-    // schema 3 起需要把 EPUB 原书 CSS（@font-face / 字体族）注入 index.html；
-    // 旧缓存（含无标记的旧 index）样式不完整，直接重新解包一次生成新缓存。
+    // schema 4 起 index.html 内联了会持续更新的阅读页 CSS/JS（安全区、悬浮图、
+    // 翻译脚本等），旧缓存（包括 schema 3 的旧悬浮图样式）必须重新解包生成。
     final coversDir = await novelCoversDir();
     final cachePath = cacheDir.path;
     final coversPath = coversDir.path;
@@ -266,6 +281,7 @@ class EpubService {
       if ((map['schema'] as num?)?.toInt() != _kPreparedCacheSchema) {
         return null;
       }
+      if (map['readerAssets'] != _readerAssetsRevision) return null;
       if ((map['sourceLength'] as num?)?.toInt() != stat.size) return null;
       if ((map['sourceModifiedMs'] as num?)?.toInt() !=
           stat.modified.millisecondsSinceEpoch) {
@@ -620,6 +636,7 @@ class EpubService {
     await File(p.join(cacheDir.path, _kPreparedMarker)).writeAsString(
       jsonEncode({
         'schema': _kPreparedCacheSchema,
+        'readerAssets': _readerAssetsRevision,
         'sourceLength': sourceLength,
         'sourceModifiedMs': sourceModifiedMs,
         'title': finalTitle,

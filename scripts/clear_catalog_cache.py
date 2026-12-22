@@ -33,7 +33,7 @@ def main() -> int:
     parser.add_argument("--covers", action="store_true", help="同时清空海报缓存")
     args = parser.parse_args()
 
-    if running(app.slug + ".exe"):
+    if running(f"{app.display_name}.exe"):
         print(f"{app.display_name} 正在运行，请先退出应用")
         return 1
     directory = Path(os.environ["APPDATA"]) / app.bundle_identifier

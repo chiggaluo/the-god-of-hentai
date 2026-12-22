@@ -529,7 +529,7 @@ if options.platform == 'android':
         artifacts.append(target)
 elif options.platform == 'windows':
     bundle = root / 'build' / 'windows' / 'x64' / 'runner' / 'Release'
-    bundle_executable = 'guoapp.exe'
+    bundle_executable = f'{app.display_name}.exe'
     required = [bundle_executable, 'duanju_core.dll', 'flutter_windows.dll', 'libffmpegkit.dll',
                 'libmpv-2.dll', 'vulkan-1.dll', 'msvcp140.dll', 'vcruntime140.dll',
                 'data/icudtl.dat', 'data/app.so']
@@ -537,7 +537,7 @@ elif options.platform == 'windows':
     if missing:
         raise SystemExit('Windows 安装包缺少文件：' + ', '.join(missing))
     built = windows_product_name(bundle / bundle_executable)
-    if built != app.bundle_identifier:
+    if built != app.display_name:
         raise SystemExit(f'构建产物是 {built or "未知版本"}，与要打包的 {app.bundle_identifier} 不符，'
                          '请先用 build_windows.py 以相同参数重新构建。')
     target = output / f'{app.slug}-{package_version}-windows-x64.zip'
@@ -545,8 +545,6 @@ elif options.platform == 'windows':
         for source in sorted(bundle.rglob('*')):
             if source.is_file():
                 relative = source.relative_to(bundle).as_posix()
-                if relative == bundle_executable:
-                    relative = app.slug + '.exe'
                 archive.write(source, relative)
         archive.writestr('userdata/', '')
     artifacts.append(target)

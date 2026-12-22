@@ -61,8 +61,6 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   Size? _lastLayoutSize;
   final List<Map<String, dynamic>> _readerTranslationQueue = [];
   Timer? _readerTranslationFlushTimer;
-  final List<({String id, String text})> _readerTranslationBatchQueue = [];
-  Timer? _readerTranslationBatchTimer;
 
   static const double _statusStripHeight = 28;
 
@@ -217,8 +215,6 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     _clockTimer?.cancel();
     _readerTranslationFlushTimer?.cancel();
     _readerTranslationQueue.clear();
-    _readerTranslationBatchTimer?.cancel();
-    _readerTranslationBatchQueue.clear();
     EpubAudioSettings.speed.removeListener(_applyAudioSpeed);
     if (Platform.isIOS || Platform.isAndroid) {
       unawaited(_restoreSystemUi());
@@ -426,44 +422,19 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       }
       return;
     }
-    _readerTranslationBatchQueue.add((id: reqId, text: text));
-    _readerTranslationBatchTimer ??= Timer(
-      const Duration(milliseconds: 16),
-      () {
-        _readerTranslationBatchTimer = null;
-        unawaited(_flushReaderTranslationBatch());
-      },
-    );
-  }
-
-  Future<void> _flushReaderTranslationBatch() async {
-    if (_readerTranslationBatchQueue.isEmpty) return;
-    final batch = List<({String id, String text})>.from(
-      _readerTranslationBatchQueue,
-    );
-    _readerTranslationBatchQueue.clear();
-    final results = await TranslationService().translateReaderBatch([
-      for (final item in batch) item.text,
-    ]);
-    if (!mounted || !_webReady) return;
-    for (var i = 0; i < batch.length; i++) {
-      final item = batch[i];
-      final ({String? text, Object? error}) result = i < results.length
-          ? results[i]
-          : (text: null, error: StateError('翻译结果缺失'));
-      if (result.error != null) {
-        _queueReaderTranslation({
-          'id': item.id,
-          'text': null,
-          'error': _friendlyReaderTranslationError(result.error!),
-        });
-      } else {
-        _queueReaderTranslation({
-          'id': item.id,
-          'text': result.text,
-          'error': null,
-        });
-      }
+    try {
+      // 阅读器逐段直译：保留上一版的低延迟首屏回填，
+      // 预取页由 JS 端用低优先级并发槽在后台完成，不阻塞当前页。
+      final result = await TranslationService().translate(text, fastMode: true);
+      if (!mounted || !_webReady) return;
+      _queueReaderTranslation({'id': reqId, 'text': result, 'error': null});
+    } catch (e) {
+      if (!mounted || !_webReady) return;
+      _queueReaderTranslation({
+        'id': reqId,
+        'text': null,
+        'error': _friendlyReaderTranslationError(e),
+      });
     }
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../kiko/src/widgets/liquid_glass.dart';
 import '../../kiko/src/widgets/liquid_glass_layout.dart';
+import '../unified/unified_chrome.dart';
 
 /// 全局底部大胶囊与模块子导航胶囊共用的几何常量。
 ///
@@ -96,16 +97,33 @@ class _FloatingSectionNavState extends State<FloatingSectionNav> {
   late final ValueNotifier<double> _dockExtent = ValueNotifier<double>(0);
 
   @override
+  void initState() {
+    super.initState();
+    unifiedVideoFullscreenActive.addListener(_syncDockExtent);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 统一外壳的 Scaffold(extendBody:true) 会从 body 的 MediaQuery 扣掉
-    // 系统底部安全区；这里读取真实平台安全区，避免子导航掉进全局大胶囊里。
+    _syncDockExtent();
+  }
+
+  /// 全屏视频只保留视频画面：隐藏二级胶囊的同时收回它占用的底部留白，
+  /// 避免全屏播放器仍被模块子导航的安全区顶高；退出全屏后自动恢复。
+  void _syncDockExtent() {
+    if (!mounted) return;
     final safeBottom = FloatingSectionNavMetrics.systemBottomInset(context);
-    _dockExtent.value = FloatingSectionNavMetrics.bottomExtent(safeBottom);
+    final next = unifiedVideoFullscreenActive.value
+        ? 0.0
+        : FloatingSectionNavMetrics.bottomExtent(safeBottom);
+    if (_dockExtent.value != next) {
+      _dockExtent.value = next;
+    }
   }
 
   @override
   void dispose() {
+    unifiedVideoFullscreenActive.removeListener(_syncDockExtent);
     _dockExtent.dispose();
     super.dispose();
   }
@@ -113,25 +131,31 @@ class _FloatingSectionNavState extends State<FloatingSectionNav> {
   @override
   Widget build(BuildContext context) {
     final safeBottom = FloatingSectionNavMetrics.systemBottomInset(context);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        LiquidGlassDockScope(
-          notifier: _dockExtent,
-          child: LiquidGlassDockMediaQuery(child: widget.child),
-        ),
-        Positioned(
-          left: 10,
-          right: 10,
-          bottom: FloatingSectionNavMetrics.navBottomOffset(safeBottom),
-          child: Center(
-            child: _SectionNavCapsule(
-              items: widget.items,
-              accent: widget.accent,
+    return ValueListenableBuilder<bool>(
+      valueListenable: unifiedVideoFullscreenActive,
+      builder: (context, fullscreen, _) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            LiquidGlassDockScope(
+              notifier: _dockExtent,
+              child: LiquidGlassDockMediaQuery(child: widget.child),
             ),
-          ),
-        ),
-      ],
+            if (!fullscreen)
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: FloatingSectionNavMetrics.navBottomOffset(safeBottom),
+                child: Center(
+                  child: _SectionNavCapsule(
+                    items: widget.items,
+                    accent: widget.accent,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

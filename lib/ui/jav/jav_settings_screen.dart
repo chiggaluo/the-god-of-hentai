@@ -10,7 +10,7 @@ import 'missav_web_bridge.dart';
 
 /// 全局「我的」里的 JAV / 二次元设置区。
 ///
-/// 汇总了小果影视式设置（外观、播放、站源、历史、关于/诊断）
+/// 汇总了「亨泰之神」式设置（外观、播放、站源、历史、关于/诊断）
 /// 以及 MissAV 的「追剧」「历史」，无需进入第五板块也能管理。
 class JavMineScreen extends ConsumerStatefulWidget {
   const JavMineScreen({super.key});
@@ -353,7 +353,7 @@ class _JavMineScreenState extends ConsumerState<JavMineScreen> {
                 ),
                 title: Text('播放器', style: TextStyle(color: Colors.white)),
                 subtitle: Text(
-                  '全软件统一内置视频播放器（小果影视同款 PlaybackPage），Windows 与 iOS 共用',
+                  '全软件统一内置视频播放器（PlaybackPage），Windows 与 iOS 共用',
                   style: TextStyle(color: Colors.white54, fontSize: 11.5),
                 ),
               ),
@@ -436,7 +436,10 @@ class _JavMineScreenState extends ConsumerState<JavMineScreen> {
                   Icons.info_outline_rounded,
                   color: Colors.white70,
                 ),
-                title: Text('视频 · JAVDB / JavLib', style: TextStyle(color: Colors.white)),
+                title: Text(
+                  '视频 · JAVDB / JavLib',
+                  style: TextStyle(color: Colors.white),
+                ),
                 subtitle: Text(
                   'JavDB：最新 / 搜索优先走 JavDB 只读源（公开列表），我想看的 / 我的清单依赖登录 Cookie；详情页可同步想看与存入清单\n'
                   'JavLib：最新上架 / 最近更新 / 高评分 / 最想要，站内搜索，本地收藏与标记，可存入 JavDB 清单\n'

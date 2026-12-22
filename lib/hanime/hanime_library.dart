@@ -343,7 +343,7 @@ class HanimeLibraryStore extends ChangeNotifier {
 }
 
 /// 仅包在里番3d 模块内部，详情页/播放页据此切换为「我的喜爱」并显示播放列表入口，
-/// 不影响原版小果影视的「追剧」语义。
+/// 不影响原版「追剧」语义。
 class HanimeLibraryScope extends InheritedNotifier<HanimeLibraryStore> {
   const HanimeLibraryScope({
     super.key,

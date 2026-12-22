@@ -11,7 +11,11 @@ void main() {
     (tester) async {
       unifiedSelectedModuleIndex.value = 0;
       final videoOwner = Object();
+      final fullscreenOwner = Object();
       addTearDown(() => setUnifiedVideoPlaybackOwner(videoOwner, false));
+      addTearDown(
+        () => setUnifiedVideoFullscreenOwner(fullscreenOwner, false),
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -96,6 +100,22 @@ void main() {
       setUnifiedVideoPlaybackOwner(videoOwner, false);
       await tester.pump();
       expect(unifiedCapsuleRouteObserver.hideFloatingMiniPlayer.value, isFalse);
+      expect(unifiedCapsuleRouteObserver.showFloatingCapsule.value, isTrue);
+
+      // 视频进入全屏：全屏期间全局底部胶囊也必须隐藏，退出全屏后恢复。
+      setUnifiedVideoPlaybackOwner(videoOwner, true);
+      setUnifiedVideoFullscreenOwner(fullscreenOwner, true);
+      await tester.pump();
+      expect(unifiedVideoFullscreenActive.value, isTrue);
+      expect(unifiedCapsuleRouteObserver.showFloatingCapsule.value, isFalse);
+      expect(find.byKey(const ValueKey('unified-nav-MY')), findsNothing);
+      setUnifiedVideoFullscreenOwner(fullscreenOwner, false);
+      await tester.pump();
+      expect(unifiedVideoFullscreenActive.value, isFalse);
+      expect(unifiedCapsuleRouteObserver.showFloatingCapsule.value, isTrue);
+      expect(find.byKey(const ValueKey('unified-nav-MY')), findsOneWidget);
+      setUnifiedVideoPlaybackOwner(videoOwner, false);
+      await tester.pump();
 
       // 进入 EPUB 阅读页：底部胶囊和音频小播放器都隐藏。
       await tester.tap(find.text('进入阅读页'));

@@ -14,7 +14,7 @@ import 'jav_store.dart';
 import 'missav_web_bridge.dart';
 
 /// 统一的 JAV 播放入口：自动在 MissAV 匹配番号、解析 HLS 清晰度，
-/// 再交给全软件共用的 [BuiltinVideoPlayer]（小果影视同款播放器）。
+/// 再交给全软件共用的 [BuiltinVideoPlayer]（亨泰之神内置播放器）。
 Future<void> playJavOnMissav(
   BuildContext context,
   WidgetRef ref,

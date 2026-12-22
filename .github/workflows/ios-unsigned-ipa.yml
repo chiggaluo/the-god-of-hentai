@@ -96,8 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           ipa="$(ls dist/ios/*.ipa | head -n1)"
-          cp "$ipa" "亨泰之神-2.1.3+123-ios-unsigned.ipa"
+          cp "$ipa" "hengtai-2.1.3+123-ios-unsigned.ipa"
           gh release delete hengtai-ios-latest --yes --cleanup-tag || true
-          gh release create hengtai-ios-latest "亨泰之神-2.1.3+123-ios-unsigned.ipa" \
+          gh release create hengtai-ios-latest "hengtai-2.1.3+123-ios-unsigned.ipa" \
             --title "亨泰之神 iOS 未签名 IPA" \
             --notes "自动构建的未签名 IPA，版本 2.1.3+123。需使用 AltStore / SideStore / Sideloadly 以自己的 Apple ID 重签后安装。"

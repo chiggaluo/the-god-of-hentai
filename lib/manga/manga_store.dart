@@ -52,8 +52,12 @@ class JhentaiStore {
     if (env != null && env.isNotEmpty) out.add(env);
     final appData = Platform.environment['APPDATA'] ?? '';
     if (appData.isNotEmpty) {
-      out.add('$appData${Platform.pathSeparator}top.jtmonster${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite');
-      out.add('$appData${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite');
+      out.add(
+        '$appData${Platform.pathSeparator}top.jtmonster${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite',
+      );
+      out.add(
+        '$appData${Platform.pathSeparator}jhentai${Platform.pathSeparator}db.sqlite',
+      );
     }
     return out;
   }
@@ -101,17 +105,15 @@ class JhentaiStore {
         // Android / iOS 使用 sqflite 默认实现。
       }
       await _copyLegacyIfNeeded(_dbPath);
-      final factory = (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+      final factory =
+          (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
           ? databaseFactoryFfi
           : mobile_sqflite.databaseFactory;
       final own = File(_dbPath);
       own.parent.createSync(recursive: true);
       _db = await factory.openDatabase(
         _dbPath,
-        options: OpenDatabaseOptions(
-          readOnly: false,
-          singleInstance: false,
-        ),
+        options: OpenDatabaseOptions(readOnly: false, singleInstance: false),
       );
       await _db!.rawQuery('PRAGMA busy_timeout = 3000');
       await _ensureSchema();
@@ -160,23 +162,28 @@ class JhentaiStore {
         limit: 1,
       );
       if (rows.isNotEmpty) return;
-      await db.insert(
-        'local_config',
-        {
-          'config_key': key,
-          'sub_config_key': '',
-          'value': jsonEncode(value),
-          'utime': now,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await db.insert('local_config', {
+        'config_key': key,
+        'sub_config_key': '',
+        'value': jsonEncode(value),
+        'utime': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await putIfAbsent('EHSetting', {'site': 'EX', 'redirect2Eh': true});
     await putIfAbsent('userSetting', {'userName': '', 'ipbMemberId': ''});
     await putIfAbsent('favoriteSetting', {
       'favoriteTagNames': jsonEncode([
-        '单行本杂志', '散图', '3d', 'artcg', '游戏与设定', 'cos', '最喜欢的画师', 'ai', '9', '10',
+        '单行本杂志',
+        '散图',
+        '3d',
+        'artcg',
+        '游戏与设定',
+        'cos',
+        '最喜欢的画师',
+        'ai',
+        '9',
+        '10',
       ]),
       'favoriteCounts': List<int>.filled(10, 0),
     });
@@ -323,7 +330,10 @@ class JhentaiStore {
             try {
               final decoded = jsonDecode(raw);
               if (decoded is List) {
-                searchHistoryList = decoded.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+                searchHistoryList = decoded
+                    .map((e) => e.toString())
+                    .where((e) => e.isNotEmpty)
+                    .toList();
               }
             } catch (_) {}
             continue;
@@ -332,7 +342,10 @@ class JhentaiStore {
             try {
               final decoded = jsonDecode(raw);
               if (decoded is List) {
-                builtInBlockedUsers = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+                builtInBlockedUsers = decoded
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList();
               }
             } catch (_) {}
             continue;
@@ -341,7 +354,8 @@ class JhentaiStore {
             try {
               final map = jsonDecode(raw);
               if (map is Map) {
-                currentPoolIndex = (map['currentPoolIndex'] as num?)?.toInt() ?? 0;
+                currentPoolIndex =
+                    (map['currentPoolIndex'] as num?)?.toInt() ?? 0;
                 shuffle = map['shuffleWithoutRepetition'] == true;
                 splitByFile = map['splitByFile'] != false;
                 autoAddFavorite = map['autoAddFavorite'] != false;
@@ -390,7 +404,8 @@ class JhentaiStore {
           try {
             final n = fav['favoriteTagNames'];
             final decodedN = n is String ? jsonDecode(n) : n;
-            if (decodedN is List) names = decodedN.map((e) => e.toString()).toList();
+            if (decodedN is List)
+              names = decodedN.map((e) => e.toString()).toList();
           } catch (_) {}
           try {
             final c = fav['favoriteCounts'];
@@ -403,7 +418,9 @@ class JhentaiStore {
             favoriteCategories.add(
               MangaFavoriteCategory(
                 index: i,
-                name: i < names.length && names[i].isNotEmpty ? names[i] : '收藏夹 ${i + 1}',
+                name: i < names.length && names[i].isNotEmpty
+                    ? names[i]
+                    : '收藏夹 ${i + 1}',
                 count: i < counts.length ? counts[i] : 0,
               ),
             );
@@ -411,7 +428,9 @@ class JhentaiStore {
         }
         try {
           final ruleRows = await _db!.query('block_rule', orderBy: 'id ASC');
-          blockRules = ruleRows.map((r) => Map<String, dynamic>.from(r)).toList();
+          blockRules = ruleRows
+              .map((r) => Map<String, dynamic>.from(r))
+              .toList();
         } catch (_) {}
       } catch (_) {}
     }
@@ -420,12 +439,16 @@ class JhentaiStore {
         .split(';')
         .map((e) => e.trim().split('=').first)
         .toSet();
-    isLoggedIn = cookieNames.contains('ipb_member_id') && cookieNames.contains('ipb_pass_hash');
+    isLoggedIn =
+        cookieNames.contains('ipb_member_id') &&
+        cookieNames.contains('ipb_pass_hash');
 
     _snapshot = MangaSettingsSnapshot(
       cookiesHeader: cookiesHeader,
       isLoggedIn: isLoggedIn,
-      userName: userName.isEmpty ? (isLoggedIn ? 'E-Hentai 账户' : '未登录') : userName,
+      userName: userName.isEmpty
+          ? (isLoggedIn ? 'E-Hentai 账户' : '未登录')
+          : userName,
       memberId: memberId,
       site: site,
       redirect2Eh: redirect2Eh,
@@ -460,7 +483,9 @@ class JhentaiStore {
         }
         final eq = s.indexOf('=');
         if (eq > 0) {
-          parts.add('${s.substring(0, eq).trim()}=${s.substring(eq + 1).trim()}');
+          parts.add(
+            '${s.substring(0, eq).trim()}=${s.substring(eq + 1).trim()}',
+          );
         }
       }
       return parts.join('; ');
@@ -486,20 +511,20 @@ class JhentaiStore {
     }
   }
 
-  Future<void> writeRawConfig(String key, String value, {String subKey = ''}) async {
+  Future<void> writeRawConfig(
+    String key,
+    String value, {
+    String subKey = '',
+  }) async {
     await _ensureDb();
     if (_db == null) return;
     try {
-      await _db!.insert(
-        'local_config',
-        {
-          'config_key': key,
-          'sub_config_key': subKey,
-          'value': value,
-          'utime': DateTime.now().toString(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _db!.insert('local_config', {
+        'config_key': key,
+        'sub_config_key': subKey,
+        'value': value,
+        'utime': DateTime.now().toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (_) {}
   }
 
@@ -513,7 +538,11 @@ class JhentaiStore {
     if (_db == null) return;
     try {
       if (subKey == null) {
-        await _db!.delete('local_config', where: 'config_key = ?', whereArgs: [key]);
+        await _db!.delete(
+          'local_config',
+          where: 'config_key = ?',
+          whereArgs: [key],
+        );
       } else {
         await _db!.delete(
           'local_config',
@@ -568,15 +597,11 @@ class JhentaiStore {
     await _ensureDb();
     if (_db == null || gallery.gid <= 0) return;
     try {
-      await _db!.insert(
-        'gallery_history_v2',
-        {
-          'gid': gallery.gid,
-          'jsonBody': jsonEncode(gallery.toJhenTaiHistoryJson()),
-          'lastReadTime': DateTime.now().toString(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _db!.insert('gallery_history_v2', {
+        'gid': gallery.gid,
+        'jsonBody': jsonEncode(gallery.toJhenTaiHistoryJson()),
+        'lastReadTime': DateTime.now().toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (_) {}
   }
 
@@ -608,16 +633,12 @@ class JhentaiStore {
     await _ensureDb();
     if (_db == null || gid <= 0) return;
     try {
-      await _db!.insert(
-        'local_config',
-        {
-          'config_key': 'readIndexRecord',
-          'sub_config_key': '$gid',
-          'value': '$index',
-          'utime': DateTime.now().toString(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _db!.insert('local_config', {
+        'config_key': 'readIndexRecord',
+        'sub_config_key': '$gid',
+        'value': '$index',
+        'utime': DateTime.now().toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (_) {}
   }
 
@@ -644,7 +665,10 @@ class JhentaiStore {
       try {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
-          return decoded.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+          return decoded
+              .map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList();
         }
       } catch (_) {}
     }
@@ -675,16 +699,12 @@ class JhentaiStore {
     );
     current.addAll(patch);
     try {
-      await _db!.insert(
-        'local_config',
-        {
-          'config_key': configKey,
-          'sub_config_key': '',
-          'value': jsonEncode(current),
-          'utime': DateTime.now().toString(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _db!.insert('local_config', {
+        'config_key': configKey,
+        'sub_config_key': '',
+        'value': jsonEncode(current),
+        'utime': DateTime.now().toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       await loadSnapshot(force: true);
     } catch (_) {}
   }
@@ -709,7 +729,8 @@ class JhentaiStore {
           .toList();
     }
     if (currentPoolIndex != null) next['currentPoolIndex'] = currentPoolIndex;
-    if (shuffleWithoutRepetition != null) next['shuffleWithoutRepetition'] = shuffleWithoutRepetition;
+    if (shuffleWithoutRepetition != null)
+      next['shuffleWithoutRepetition'] = shuffleWithoutRepetition;
     if (splitByFile != null) next['splitByFile'] = splitByFile;
     if (autoAddFavorite != null) next['autoAddFavorite'] = autoAddFavorite;
     await writeConfigJson('randomPoolSetting', next);
@@ -734,7 +755,9 @@ class JhentaiStore {
       list.add('$s; HttpOnly');
     }
     await writeRawConfig('eh_cookies', jsonEncode(list));
-    final user = Map<String, dynamic>.from((await loadSnapshot(force: true)).config('userSetting'));
+    final user = Map<String, dynamic>.from(
+      (await loadSnapshot(force: true)).config('userSetting'),
+    );
     if (userName != null) user['userName'] = userName;
     if (memberId != null) user['ipbMemberId'] = memberId;
     await writeConfigJson('userSetting', user);
@@ -742,7 +765,9 @@ class JhentaiStore {
 
   Future<void> logout() async {
     await deleteRawConfig('eh_cookies');
-    final user = Map<String, dynamic>.from((await loadSnapshot(force: true)).config('userSetting'));
+    final user = Map<String, dynamic>.from(
+      (await loadSnapshot(force: true)).config('userSetting'),
+    );
     user['userName'] = '';
     user['ipbMemberId'] = '';
     await writeConfigJson('userSetting', user);
@@ -798,7 +823,10 @@ class JhentaiStore {
     }
   }
 
-  Future<void> replaceBlockRules(List<Map<String, dynamic>> rules, {bool clearExisting = true}) async {
+  Future<void> replaceBlockRules(
+    List<Map<String, dynamic>> rules, {
+    bool clearExisting = true,
+  }) async {
     await _ensureDb();
     if (_db == null) return;
     try {
@@ -818,7 +846,12 @@ class JhentaiStore {
       final id = rule['id'];
       if (id is num) {
         final row = Map<String, dynamic>.from(rule);
-        await _db!.update('block_rule', row, where: 'id = ?', whereArgs: [id.toInt()]);
+        await _db!.update(
+          'block_rule',
+          row,
+          where: 'id = ?',
+          whereArgs: [id.toInt()],
+        );
       } else {
         final row = Map<String, dynamic>.from(rule)..remove('id');
         await _db!.insert('block_rule', row);
@@ -837,7 +870,10 @@ class JhentaiStore {
   }
 
   Future<void> bumpBlockRuleVersion() async {
-    await writeRawConfig('displayBlockingRulesGroup', DateTime.now().millisecondsSinceEpoch.toString());
+    await writeRawConfig(
+      'displayBlockingRulesGroup',
+      DateTime.now().millisecondsSinceEpoch.toString(),
+    );
     MangaBlockRules.notifyChanged();
   }
 
@@ -872,12 +908,14 @@ class JhentaiStore {
         where: "config_key = 'readIndexRecord' AND sub_config_key != ''",
       );
       return rows
-          .map((r) => {
-                'configKey': 'readIndexRecord',
-                'subConfigKey': (r['sub_config_key'] ?? '').toString(),
-                'value': (r['value'] ?? '').toString(),
-                'utime': (r['utime'] ?? '').toString(),
-              })
+          .map(
+            (r) => {
+              'configKey': 'readIndexRecord',
+              'subConfigKey': (r['sub_config_key'] ?? '').toString(),
+              'value': (r['value'] ?? '').toString(),
+              'utime': (r['utime'] ?? '').toString(),
+            },
+          )
           .toList();
     } catch (_) {
       return const [];
@@ -894,16 +932,12 @@ class JhentaiStore {
       if (sub.isEmpty) continue;
       final rawValue = item['value'];
       final value = rawValue is String ? rawValue : jsonEncode(rawValue);
-      await _db!.insert(
-        'local_config',
-        {
-          'config_key': 'readIndexRecord',
-          'sub_config_key': sub,
-          'value': value,
-          'utime': (item['utime'] ?? DateTime.now().toString()).toString(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _db!.insert('local_config', {
+        'config_key': 'readIndexRecord',
+        'sub_config_key': sub,
+        'value': value,
+        'utime': (item['utime'] ?? DateTime.now().toString()).toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       n++;
     }
     await loadSnapshot(force: true);
@@ -919,11 +953,13 @@ class JhentaiStore {
         [limit],
       );
       return rows
-          .map((r) => {
-                'gid': r['gid'],
-                'jsonBody': (r['jsonBody'] ?? '{}').toString(),
-                'lastReadTime': (r['lastReadTime'] ?? '').toString(),
-              })
+          .map(
+            (r) => {
+              'gid': r['gid'],
+              'jsonBody': (r['jsonBody'] ?? '{}').toString(),
+              'lastReadTime': (r['lastReadTime'] ?? '').toString(),
+            },
+          )
           .toList();
     } catch (_) {
       return const [];
@@ -940,15 +976,12 @@ class JhentaiStore {
       final bodyRaw = item['jsonBody'];
       if (gid == null || gid <= 0 || bodyRaw == null) continue;
       final body = bodyRaw is String ? bodyRaw : jsonEncode(bodyRaw);
-      await _db!.insert(
-        'gallery_history_v2',
-        {
-          'gid': gid,
-          'jsonBody': body,
-          'lastReadTime': (item['lastReadTime'] ?? DateTime.now().toString()).toString(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await _db!.insert('gallery_history_v2', {
+        'gid': gid,
+        'jsonBody': body,
+        'lastReadTime': (item['lastReadTime'] ?? DateTime.now().toString())
+            .toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       n++;
     }
     return n;
@@ -961,5 +994,105 @@ class JhentaiStore {
       await _db!.delete('gallery_history_v2');
       await _db!.delete('gallery_history');
     } catch (_) {}
+  }
+
+  // ---------- 统一数据导入导出扩展 ----------
+
+  /// 导出 local_config 中的根配置（不含登录 Cookie 与单独处理的数据）。
+  Future<Map<String, String>> exportConfigsForTransfer({
+    Set<String> excludeKeys = const {},
+  }) async {
+    await _ensureDb();
+    if (_db == null) return {};
+    try {
+      final rows = await _db!.query(
+        'local_config',
+        columns: ['config_key', 'value'],
+        where: "sub_config_key = ''",
+      );
+      final out = <String, String>{};
+      for (final row in rows) {
+        final key = (row['config_key'] ?? '').toString();
+        final value = (row['value'] ?? '').toString();
+        if (key.isEmpty || key == 'eh_cookies') continue;
+        if (excludeKeys.contains(key)) continue;
+        out[key] = value;
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// 合并写入根配置；同 key 以导入值为准，不删除本机独有配置。
+  Future<int> importConfigsForTransfer(Map<String, String> configs) async {
+    await _ensureDb();
+    if (_db == null) return 0;
+    var n = 0;
+    try {
+      final now = DateTime.now().toString();
+      for (final entry in configs.entries) {
+        final key = entry.key.trim();
+        if (key.isEmpty || key == 'eh_cookies' || key == 'readIndexRecord') {
+          continue;
+        }
+        await _db!.insert('local_config', {
+          'config_key': key,
+          'sub_config_key': '',
+          'value': entry.value,
+          'utime': now,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        n++;
+      }
+      if (n > 0) await loadSnapshot(force: true);
+    } catch (_) {}
+    return n;
+  }
+
+  /// 合并本地屏蔽规则：按目标/属性/匹配方式/表达式去重，不删除本机已有规则。
+  Future<int> mergeBlockRulesForTransfer(
+    List<Map<String, dynamic>> incoming,
+  ) async {
+    await _ensureDb();
+    if (_db == null) return 0;
+    try {
+      final existing = await loadBlockRules();
+      String signature(Map<String, dynamic> row) {
+        int asInt(Object? value, int fallback) {
+          if (value is num) return value.toInt();
+          return int.tryParse('$value') ?? fallback;
+        }
+
+        return '${asInt(row['target'], 0)}|'
+            '${asInt(row['attribute'], 0)}|'
+            '${asInt(row['pattern'], 50)}|'
+            '${(row['expression'] ?? '').toString().trim()}';
+      }
+
+      final seen = existing.map(signature).toSet();
+      var added = 0;
+      final nowMicros = DateTime.now().microsecondsSinceEpoch;
+      for (var i = 0; i < incoming.length; i++) {
+        final raw = Map<String, dynamic>.from(incoming[i])..remove('id');
+        final expression = (raw['expression'] ?? '').toString().trim();
+        if (expression.isEmpty) continue;
+        raw['expression'] = expression;
+        final sig = signature(raw);
+        if (!seen.add(sig)) continue;
+        raw['target'] ??= 0;
+        raw['attribute'] ??= 0;
+        raw['pattern'] ??= 50;
+        if ((raw['group_id'] ?? '').toString().trim().isEmpty) {
+          raw['group_id'] = 'local-${nowMicros + i}';
+        }
+        await _db!.insert('block_rule', raw);
+        added++;
+      }
+      if (added > 0) await bumpBlockRuleVersion();
+      await loadSnapshot(force: true);
+      return added;
+    } catch (_) {
+      return 0;
+    }
   }
 }

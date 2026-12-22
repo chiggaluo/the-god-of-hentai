@@ -17,6 +17,7 @@ import '../detail/season_strip.dart';
 import '../downloads/download_actions.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
+import '../unified/unified_chrome.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'cast_page.dart';
@@ -77,6 +78,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   Timer? _hintTimer;
   String _hint = '';
   bool? _full;
+  bool _reportedFullscreen = false;
   bool _visible = true;
   bool _selecting = false;
   bool _holding = false;
@@ -131,10 +133,18 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     _selected.clear();
   });
 
+  void _syncFullscreenOwner(bool full) {
+    if (_reportedFullscreen == full) return;
+    _reportedFullscreen = full;
+    setUnifiedVideoFullscreenOwner(this, full);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final full = MediaQuery.orientationOf(context) == Orientation.landscape;
+    // 无论外壳是否重建，只要横屏/竖屏状态变化，就通知统一外壳隐藏/恢复胶囊。
+    _syncFullscreenOwner(full);
     if (full == _full) return;
     _full = full;
     _panel = null;
@@ -149,6 +159,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   @override
   void dispose() {
+    // 全屏播放页销毁（退出播放、旋转回竖屏、切到其他页面）时必须恢复胶囊。
+    _reportedFullscreen = false;
+    setUnifiedVideoFullscreenOwner(this, false);
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_bind);
     _session.skipNotice.removeListener(_onSkipNotice);

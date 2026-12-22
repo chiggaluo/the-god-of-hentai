@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:duanju_app/kiko/src/widgets/liquid_glass_layout.dart';
 import 'package:duanju_app/ui/shell/floating_section_nav.dart';
+import 'package:duanju_app/ui/unified/unified_chrome.dart';
 
 void main() {
   testWidgets('模块子导航浮动在底部大胶囊上方，并暴露底部安全留白', (tester) async {
@@ -81,5 +82,74 @@ void main() {
     await tester.tap(find.text('搜索'));
     await tester.pump();
     expect(selected, 1);
+  });
+
+  testWidgets('全屏视频时隐藏二级胶囊并收回底部留白，退出全屏后恢复', (tester) async {
+    final owner = Object();
+    addTearDown(() => setUnifiedVideoFullscreenOwner(owner, false));
+    var capturedDockExtent = 0.0;
+    var capturedMediaBottom = 0.0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            padding: EdgeInsets.only(bottom: 108),
+            viewPadding: EdgeInsets.only(bottom: 34),
+          ),
+          child: FloatingSectionNav(
+            accent: const Color(0xFF6DF2D2),
+            items: [
+              FloatingSectionNavItem(
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: '主页',
+                selected: true,
+                onTap: () {},
+              ),
+              FloatingSectionNavItem(
+                icon: Icons.search_outlined,
+                selectedIcon: Icons.search_rounded,
+                label: '搜索',
+                selected: false,
+                onTap: () {},
+              ),
+            ],
+            child: Builder(
+              builder: (innerContext) {
+                capturedMediaBottom = MediaQuery.paddingOf(
+                  innerContext,
+                ).bottom;
+                capturedDockExtent = LiquidGlassDockScope.extentOf(
+                  innerContext,
+                );
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('主页'), findsOneWidget);
+    expect(capturedDockExtent, closeTo(184, 0.01));
+
+    setUnifiedVideoFullscreenOwner(owner, true);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('主页'), findsNothing);
+    expect(find.text('搜索'), findsNothing);
+    expect(capturedDockExtent, closeTo(0, 0.01));
+    // 子导航不再额外垫高底部安全区，保留外层 Scaffold 原本的 padding。
+    expect(capturedMediaBottom, closeTo(108, 0.01));
+
+    setUnifiedVideoFullscreenOwner(owner, false);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('主页'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+    expect(capturedDockExtent, closeTo(184, 0.01));
+    expect(capturedMediaBottom, closeTo(184, 0.01));
   });
 }

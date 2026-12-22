@@ -160,6 +160,8 @@ div.bg { background-image: url("../Images/scene-bg.png"); }
     expect(html, contains('--reader-line-height'));
     expect(html, contains('pumpVisibleTranslations'));
     expect(html, contains('var translationPrefetchPages = 2;'));
+    expect(html, contains('var translationMaxConcurrent = 10;'));
+    expect(html, contains('var translationPrefetchMaxConcurrent = 2;'));
     expect(html, contains('function ensureTranslationPlaceholder'));
     expect(html, contains('data-translation-placeholder'));
     expect(html, contains('--translation-color'));
@@ -237,7 +239,7 @@ div.bg { background-image: url("../Images/scene-bg.png"); }
     expect(indexFile.statSync().modified, stamp);
   });
 
-  test('prepareBook rebuilds stale schema-2 cache to inject book fonts', () async {
+  test('prepareBook rebuilds stale schema-3 cache with old sticky image CSS', () async {
     final tmp = Directory.systemTemp.createTempSync('novel_legacy_test_');
     PathProviderPlatform.instance = _FakePathProvider(tmp.path);
     final archive = Archive();
@@ -280,7 +282,7 @@ div.bg { background-image: url("../Images/scene-bg.png"); }
     final stat = epubFile.statSync();
     File(p.join(cacheDir.path, '.prepared.json')).writeAsStringSync(
       jsonEncode({
-        'schema': 2,
+        'schema': 3,
         'sourceLength': stat.size,
         'sourceModifiedMs': stat.modified.millisecondsSinceEpoch,
         'title': '旧缓存书',
@@ -299,12 +301,63 @@ div.bg { background-image: url("../Images/scene-bg.png"); }
     expect(rebuilt, contains('Rebuilt content.'));
     expect(rebuilt, contains('@font-face'));
     expect(rebuilt, contains('OEBPS/Fonts/f.otf'));
+    // 新生成的阅读页必须让顶部悬浮图位于刘海安全区下方，且图片完整缩放进 1/4 区域。
+    expect(rebuilt, contains('--reader-safe-top: 0px;'));
+    expect(rebuilt, contains('padding: calc(16px + var(--reader-safe-top, 0px))'));
+    expect(rebuilt, contains('top: var(--reader-safe-top, 0px);'));
+    expect(rebuilt, contains('height: 25vh;'));
+    expect(rebuilt, contains('max-height: calc(25vh - 12px);'));
     final marker =
         jsonDecode(
               File(p.join(cacheDir.path, '.prepared.json')).readAsStringSync(),
             )
             as Map;
-    expect(marker['schema'], 3);
+    expect(marker['schema'], 4);
+    expect(marker['readerAssets'], isNotEmpty);
+  });
+
+  test('prepareBook rebuilds cache when only reader assets change', () async {
+    final tmp = Directory.systemTemp.createTempSync('novel_assets_test_');
+    PathProviderPlatform.instance = _FakePathProvider(tmp.path);
+    final archive = Archive();
+    void add(String name, String text) {
+      final bytes = utf8.encode(text);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+      'META-INF/container.xml',
+      '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    );
+    add(
+      'OEBPS/content.opf',
+      '''<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>资源更新书</dc:title></metadata>
+<manifest><item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/></spine></package>''',
+    );
+    add('OEBPS/Text/ch1.xhtml', '<html><body><p>Fresh assets.</p></body></html>');
+    final epubFile = File(p.join(tmp.path, 'assets.epub'));
+    await epubFile.writeAsBytes(ZipEncoder().encode(archive)!);
+
+    final first = await EpubService.prepareBook(
+      bookId: 'book_assets',
+      epubPath: epubFile.path,
+    );
+    final index = File(first.htmlPath);
+    final markerFile = File(p.join(index.parent.path, '.prepared.json'));
+    final marker = jsonDecode(markerFile.readAsStringSync()) as Map;
+    marker['readerAssets'] = 'outdated-fingerprint';
+    markerFile.writeAsStringSync(jsonEncode(marker));
+    index.writeAsStringSync('<!-- stale index -->');
+
+    final rebuilt = await EpubService.prepareBook(
+      bookId: 'book_assets',
+      epubPath: epubFile.path,
+    );
+    expect(rebuilt.htmlPath, first.htmlPath);
+    expect(index.readAsStringSync(), contains('Fresh assets.'));
+    expect(index.readAsStringSync(), contains('--reader-safe-top: 0px;'));
   });
 
   test('importFromPath copies file and only reads metadata/cover', () async {

@@ -12,6 +12,7 @@ import '../../playback_session.dart';
 import '../../wide_window.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
+import '../unified/unified_chrome.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
@@ -54,6 +55,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   late ({double? aspect, bool mini}) _lastWideInputs;
   bool _wideSyncScheduled = false;
   bool _windowFullscreen = false;
+  bool _reportedFullscreen = false;
   LogicalKeyboardKey? _seekKey;
   int? _seekEpisode;
   late final _inputs = PlayerInputController(
@@ -94,12 +96,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _lastWideInputs = _wideInputs;
     _playback.addListener(_wideChanged);
     _pip.addListener(_wideChanged);
+    widget.padFullscreen?.addListener(_fullscreenChanged);
+    _syncFullscreenOwner();
     if (_wideEffective) unawaited(_syncWideWindow());
+  }
+
+  void _fullscreenChanged() => _syncFullscreenOwner();
+
+  void _syncFullscreenOwner() {
+    final full = _fullscreen;
+    if (_reportedFullscreen == full) return;
+    _reportedFullscreen = full;
+    setUnifiedVideoFullscreenOwner(this, full);
   }
 
   @override
   void didUpdateWidget(PlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.padFullscreen != widget.padFullscreen) {
+      oldWidget.padFullscreen?.removeListener(_fullscreenChanged);
+      widget.padFullscreen?.addListener(_fullscreenChanged);
+      _syncFullscreenOwner();
+    }
     if (oldWidget.handle.session != _playback) {
       oldWidget.handle.session.removeListener(_wideChanged);
       _playback.addListener(_wideChanged);
@@ -149,6 +167,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _reportedFullscreen = false;
+    setUnifiedVideoFullscreenOwner(this, false);
+    widget.padFullscreen?.removeListener(_fullscreenChanged);
     _playback.removeListener(_wideChanged);
     _pip.removeListener(_wideChanged);
     HardwareKeyboard.instance.removeHandler(_key);
@@ -195,12 +216,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (_playback.locked) return _say(tr('已锁定，点屏幕显示锁图标'));
     if (widget.padFullscreen case final pad?) {
       pad.value = !pad.value;
+      _syncFullscreenOwner();
       _focus.requestFocus();
       return;
     }
     final next = !_windowFullscreen;
     widget.onWindowFullscreen?.call(next);
     setState(() => _windowFullscreen = next);
+    _syncFullscreenOwner();
     _focus.requestFocus();
     await _setFullScreen(next);
     if (mounted && !next) unawaited(_syncWideWindow());
