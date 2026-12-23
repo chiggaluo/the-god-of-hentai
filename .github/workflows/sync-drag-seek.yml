@@ -1,7 +1,10 @@
 name: Sync drag seek feature
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-drag-seek.yml'
 
 permissions:
   contents: write
@@ -33,3 +36,4 @@ jobs:
           fi
           git commit -m 'feat: add horizontal drag seek on desktop and mini player window'
           git push origin HEAD:main
+# retry-2
