@@ -1,0 +1,24 @@
+name: sync-detail-132
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-detail-132.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract
+        run: |
+          curl -L -o /tmp/sync.zip "https://aka.doubaocdn.com/s/2aiD2UqSyi"
+          unzip -o /tmp/sync.zip -d .
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lib/manga/manga_detail_screen.dart pubspec.yaml
+          git commit -m "详情页信息换行显示，点击上传者直接搜索" || echo "no changes"
+          git push
