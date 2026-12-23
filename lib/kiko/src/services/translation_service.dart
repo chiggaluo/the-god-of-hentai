@@ -191,7 +191,9 @@ class TranslationService {
   /// 因此这里只需要把所选引擎和对应目标语言同步给阅读器 JS。
   Future<Map<String, String>> readerTranslationConfig() async {
     final prefs = await SharedPreferences.getInstance();
-    final source = prefs.getString('translation_source') ?? _defaultSourceValue;
+    final source = TranslationSource.fromEpubValue(
+      prefs.getString('translation_source'),
+    ).value;
     final config = _getLanguageConfig(prefs, source);
     final targetLang = switch (source) {
       'readest_yandex' => _yandexTargetLang(config.targetLocale),
@@ -199,6 +201,20 @@ class TranslationService {
       _ => _googleTargetLang(config.targetLocale),
     };
     return {'provider': source, 'sourceLang': '', 'targetLang': targetLang};
+  }
+
+  /// EPUB 阅读器统一入口：旧配置若为有道/LLM，自动回落到默认 Yandex。
+  Future<String> translateForReader(String text) async {
+    final prefs = await SharedPreferences.getInstance();
+    final source = TranslationSource.fromEpubValue(
+      prefs.getString('translation_source'),
+    ).value;
+    return translate(
+      text,
+      sourceLang: detectReaderSourceLanguage(text),
+      forceSource: source,
+      fastMode: true,
+    );
   }
 
   final _pending = <String, Future<String>>{};

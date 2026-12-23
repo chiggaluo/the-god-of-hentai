@@ -425,11 +425,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     try {
       // 阅读器逐段直译：保留上一版的低延迟首屏回填，
       // 预取页由 JS 端用低优先级并发槽在后台完成，不阻塞当前页。
-      final result = await TranslationService().translate(
-        text,
-        sourceLang: detectReaderSourceLanguage(text),
-        fastMode: true,
-      );
+      final result = await TranslationService().translateForReader(text);
       if (!mounted || !_webReady) return;
       _queueReaderTranslation({'id': reqId, 'text': result, 'error': null});
     } catch (e) {
