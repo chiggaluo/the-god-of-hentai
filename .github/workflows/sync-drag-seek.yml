@@ -1,10 +1,7 @@
 name: Sync drag seek feature
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/sync-drag-seek.yml'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,7 +18,7 @@ jobs:
       - name: Download bundle
         run: |
           set -euo pipefail
-          curl -fsSL "https://aka.doubaocdn.com/s/GKQV8fqYoX" -o /tmp/sync.zip
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://aka.doubaocdn.com/s/GKQV8fqYoX" -o /tmp/sync.zip
           unzip -o /tmp/sync.zip -d .
 
       - name: Commit and push code files
