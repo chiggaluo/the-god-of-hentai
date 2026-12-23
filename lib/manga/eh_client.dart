@@ -476,6 +476,7 @@ class EhClient {
     Map<String, dynamic>? query,
     String? absoluteUrl,
     bool authRetried = false,
+    bool bypassCache = false,
   }) async {
     var snap = await snapshot();
     // 旧版本保存的 Cookie 可能只有 ipb_member_id/ipb_pass_hash，没有
@@ -503,6 +504,12 @@ class EhClient {
           options: Options(
             responseType: ResponseType.plain,
             validateStatus: (_) => true,
+            headers: bypassCache
+                ? const {
+                    'Cache-Control': 'no-cache, no-store, must-revalidate',
+                    'Pragma': 'no-cache',
+                  }
+                : null,
           ),
         );
         break;
@@ -546,6 +553,7 @@ class EhClient {
           query: query,
           absoluteUrl: absoluteUrl,
           authRetried: true,
+          bypassCache: bypassCache,
         );
       }
       throw MangaException(
@@ -580,6 +588,7 @@ class EhClient {
         query: query,
         absoluteUrl: absoluteUrl,
         authRetried: true,
+        bypassCache: bypassCache,
       );
     }
     if (body.isEmpty) {
@@ -865,10 +874,14 @@ class EhClient {
         return _parseGalleryPageOffThread(hit, base);
       }
     }
-    final running = _htmlInFlight[cacheKey];
-    if (running != null) {
-      final body = await running;
-      return _parseGalleryPageOffThread(body, base);
+    // 强制刷新必须真正向服务器重新请求；不能复用刷新前仍在途的旧请求，
+    // 否则旧响应返回后界面会显示“刷新成功”但内容仍然是刷新前的。
+    if (!forceRefresh) {
+      final running = _htmlInFlight[cacheKey];
+      if (running != null) {
+        final body = await running;
+        return _parseGalleryPageOffThread(body, base);
+      }
     }
     final future = () async {
       final r = await fetch();
@@ -919,6 +932,7 @@ class EhClient {
           'inline_set': 'dm_c',
           if (nextGid != null) 'next': nextGid,
         },
+        bypassCache: forceRefresh,
       ),
     );
   }
@@ -953,6 +967,7 @@ class EhClient {
           'inline_set': 'dm_c',
           if (nextGid != null) 'next': nextGid,
         },
+        bypassCache: forceRefresh,
       ),
     );
   }
@@ -977,6 +992,7 @@ class EhClient {
           'inline_set': 'dm_c',
           if (nextGid != null) 'next': nextGid,
         },
+        bypassCache: forceRefresh,
       ),
     );
   }
@@ -1006,6 +1022,7 @@ class EhClient {
           if (categoryIndex != null) 'favcat': '$categoryIndex',
           if (nextGid != null) 'next': nextGid,
         },
+        bypassCache: forceRefresh,
       ),
     );
   }
@@ -1060,6 +1077,7 @@ class EhClient {
       fetch: () => _get(
         '/watched',
         query: {'inline_set': 'dm_c', if (nextGid != null) 'next': nextGid},
+        bypassCache: forceRefresh,
       ),
     );
   }

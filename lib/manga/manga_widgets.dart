@@ -178,6 +178,7 @@ class _MangaImageState extends State<MangaImage> {
       );
     } else {
       child = FutureBuilder<Uint8List>(
+        key: ValueKey('${widget.url}|${widget.maxBytes ?? ''}'),
         future: _future,
         builder: (context, snap) {
           if (snap.hasError) {
@@ -204,7 +205,7 @@ class _MangaImageState extends State<MangaImage> {
           return Image.memory(
             bytes,
             fit: widget.fit,
-            gaplessPlayback: true,
+            gaplessPlayback: false,
             filterQuality: FilterQuality.low,
             cacheWidth: widget.decodeWidth,
             width: double.infinity,
@@ -1325,6 +1326,7 @@ class MangaGallerySliverGrid extends StatelessWidget {
               final g = galleries[i];
               onItemBuilt?.call(i);
               return MangaGalleryCard(
+                key: ValueKey('manga-${g.gid}-${g.token}'),
                 gallery: g,
                 footer: footerBuilder?.call(g),
                 showLastSeenMarker: lastSeenGid != null && g.gid == lastSeenGid,

@@ -98,6 +98,8 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
+  int _loadGeneration = 0;
+  int _gridRevision = 0;
   List<Map<String, dynamic>> _blockRules = const [];
   List<Map<String, dynamic>> _blockedUsers = const [];
   bool _useBuiltInBlockedUsers = true;
@@ -270,12 +272,14 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
     bool forceRefresh = false,
     bool notifyResult = false,
   }) async {
+    final generation = ++_loadGeneration;
     final previousNextGid = _nextGid;
     final hadMore = _hasMore;
     if (reset) {
       if (!silent) {
         setState(() {
           _loading = true;
+          _loadingMore = false;
           _error = null;
         });
       }
@@ -286,13 +290,18 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
       _selecting = false;
       _nextGid = null;
       _hasMore = true;
+      if (silent) {
+        setState(() => _loadingMore = false);
+      }
     }
     try {
       final result = await widget.loader(
         reset ? null : _nextGid,
         forceRefresh: forceRefresh,
       );
-      if (!mounted) return;
+      // 刷新和翻页可能并发返回；只接受最后一次发起的刷新/加载结果，
+      // 避免较慢的旧请求把刚刷新出来的新画廊又覆盖回旧内容。
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _items
           ..clear()
@@ -301,6 +310,11 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
         _hasMore = result.nextGid != null;
         _error = null;
         _loading = false;
+        if (reset) {
+          // 刷新成功后整棵卡片网格换新，避免复用旧卡片元素导致旧封面
+          // 继续显示到新图下载完成（名称和图片不再逐个缓慢替换）。
+          _gridRevision++;
+        }
       });
       if (notifyResult) {
         final count = result.galleries.length;
@@ -315,7 +329,7 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
       }
       _restoreSavedOffsetIfReady();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         if (reset && silent) {
           _nextGid = previousNextGid;
@@ -330,10 +344,16 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
 
   Future<void> _loadMore() async {
     if (_loadingMore || _loading || !_hasMore || _nextGid == null) return;
+    final generation = _loadGeneration;
+    final requestedNext = _nextGid;
     setState(() => _loadingMore = true);
     try {
-      final result = await widget.loader(_nextGid, forceRefresh: false);
-      if (!mounted) return;
+      final result = await widget.loader(requestedNext, forceRefresh: false);
+      if (!mounted ||
+          generation != _loadGeneration ||
+          requestedNext != _nextGid) {
+        return;
+      }
       final seen = _items.map((e) => e.gid).toSet();
       setState(() {
         for (final g in result.galleries) {
@@ -344,7 +364,11 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted ||
+          generation != _loadGeneration ||
+          requestedNext != _nextGid) {
+        return;
+      }
       setState(() {
         _loadingMore = false;
         _error = e.toString();
@@ -649,6 +673,7 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
                     )
                   else
                     MangaGallerySliverGrid(
+                      key: ValueKey('manga-grid-$_gridRevision'),
                       galleries: visible,
                       onTap: _open,
                       onLongPress: _enterSelection,
