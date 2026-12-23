@@ -1,0 +1,31 @@
+name: Sync eh throttle fix
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/sync-eh-throttle.yml
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and apply files
+        run: |
+          curl -fsSL "https://aka.doubaocdn.com/s/467RlGQd8T" -o /tmp/sync.zip
+          rm -rf /tmp/sync && mkdir -p /tmp/sync
+          unzip -q /tmp/sync.zip -d /tmp/sync
+          cp -r /tmp/sync/. .
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lib/manga/eh_client.dart lib/manga/manga_reader_screen.dart lib/manga/manga_module.dart pubspec.yaml
+          git diff --cached --quiet || git commit -m "fix: throttle ExHentai page loads to prevent IP ban"
+          git push
