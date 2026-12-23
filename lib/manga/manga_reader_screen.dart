@@ -123,11 +123,7 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
                 : 'portraitImageRegionWidthRatio',
             fallback: 100,
           )
-        : snap.doubleOf(
-            'readSetting',
-            'imageRegionWidthRatio',
-            fallback: 100,
-          );
+        : snap.doubleOf('readSetting', 'imageRegionWidthRatio', fallback: 100);
     return (raw / 100).clamp(0.3, 1.0).toDouble();
   }
 
@@ -217,7 +213,8 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
     }
     _loadingMoreThumbs = true;
     try {
-      while (_thumbs.length <= index && _loadedThumbPages < widget.totalThumbPages) {
+      while (_thumbs.length <= index &&
+          _loadedThumbPages < widget.totalThumbPages) {
         final nextPage = _loadedThumbPages;
         final detail = await EhClient.instance.fetchDetail(
           widget.gallery,
@@ -237,7 +234,11 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
     }
   }
 
-  Future<void> _ensureImage(int index, {bool force = false}) async {
+  Future<void> _ensureImage(
+    int index, {
+    bool force = false,
+    bool prefetch = true,
+  }) async {
     if (index < 0 || index >= _totalPages) return;
     if (!force &&
         (_images.containsKey(index) || _loadingImages.contains(index))) {
@@ -259,17 +260,22 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
         _loadingImages.remove(index);
       });
       // 拿到图片地址后立刻预热图片字节，避免翻到该页时才开始下载。
-      final headers =
-          JhentaiStore.instance.cachedSnapshot?.imageHeadersForUrl(info.url);
+      final headers = JhentaiStore.instance.cachedSnapshot?.imageHeadersForUrl(
+        info.url,
+      );
       unawaited(
         MangaImageLoader.instance
             .load(info.url, headers: headers, force: force)
             .then<void>((_) {}, onError: (_) {}),
       );
       // 预取后面几页（遵循阅读设置里的预加载距离，限制一次性请求量）。
-      final ahead = _readInt('preloadDistance', fallback: 3).clamp(1, 4);
-      for (var delta = 1; delta <= ahead; delta++) {
-        unawaited(_ensureImage(index + delta));
+      // 预取调用自身不再继续链式预取，否则会递归把整本画廊的图片页
+      // 在几秒内全部请求一遍，触发 ExHentai 的 excessive pageloads 封禁。
+      if (prefetch) {
+        final ahead = _readInt('preloadDistance', fallback: 3).clamp(1, 2);
+        for (var delta = 1; delta <= ahead; delta++) {
+          unawaited(_ensureImage(index + delta, prefetch: false));
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -334,7 +340,10 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
     }
     if (sampleHeight != null) {
       final space = _readInt('imageSpace', fallback: 10).toDouble();
-      _verticalStepEstimate = (sampleHeight + space).clamp(120, screenHeight * 3);
+      _verticalStepEstimate = (sampleHeight + space).clamp(
+        120,
+        screenHeight * 3,
+      );
     }
     final idx = bestIndex;
     if (idx == null || idx == _current) return;
@@ -398,9 +407,9 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
   }
 
   Future<void> _openReadSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const MangaReadSettingsScreen()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const MangaReadSettingsScreen()));
     if (!mounted) return;
     final wasVertical = _isVertical;
     MangaSettingsSnapshot? snap;
@@ -435,15 +444,18 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
     });
   }
 
-  Key _verticalKey(int index) => _verticalKeys.putIfAbsent(index, GlobalKey.new);
+  Key _verticalKey(int index) =>
+      _verticalKeys.putIfAbsent(index, GlobalKey.new);
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final forward = event.logicalKey == LogicalKeyboardKey.arrowRight ||
+    final forward =
+        event.logicalKey == LogicalKeyboardKey.arrowRight ||
         event.logicalKey == LogicalKeyboardKey.arrowDown ||
         event.logicalKey == LogicalKeyboardKey.pageDown ||
         event.logicalKey == LogicalKeyboardKey.space;
-    final backward = event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+    final backward =
+        event.logicalKey == LogicalKeyboardKey.arrowLeft ||
         event.logicalKey == LogicalKeyboardKey.arrowUp ||
         event.logicalKey == LogicalKeyboardKey.pageUp;
     if (forward) {
@@ -567,12 +579,14 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
                                     .clamp(1, _totalPages)
                                     .toDouble(),
                                 min: 1,
-                                max: _totalPages
-                                    .toDouble()
-                                    .clamp(1, double.infinity),
+                                max: _totalPages.toDouble().clamp(
+                                  1,
+                                  double.infinity,
+                                ),
                                 activeColor: const Color(0xFFD1A2FF),
-                                inactiveColor:
-                                    Colors.white.withValues(alpha: 0.18),
+                                inactiveColor: Colors.white.withValues(
+                                  alpha: 0.18,
+                                ),
                                 onChanged: _totalPages <= 1
                                     ? null
                                     : (v) => _jumpTo(v.round() - 1),
@@ -623,13 +637,9 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
           content = Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _reverseHorizontal ? right : left,
-              ),
+              Expanded(child: _reverseHorizontal ? right : left),
               const SizedBox(width: 8),
-              Expanded(
-                child: _reverseHorizontal ? left : right,
-              ),
+              Expanded(child: _reverseHorizontal ? left : right),
             ],
           );
         }
@@ -679,8 +689,10 @@ class _MangaReaderScreenState extends State<MangaReaderScreen> {
 
   Widget _buildVerticalList(MangaSettingsSnapshot? snap) {
     final maxBytes = _maxImageBytes(snap);
-    final space =
-        _readInt('imageSpace', fallback: 10).toDouble().clamp(0.0, 60.0).toDouble();
+    final space = _readInt(
+      'imageSpace',
+      fallback: 10,
+    ).toDouble().clamp(0.0, 60.0).toDouble();
     final widthFactor = _imageWidthFactor(snap);
     return NotificationListener<ScrollNotification>(
       onNotification: (_) {
@@ -865,7 +877,11 @@ class _ReaderBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
         boxShadow: const [
-          BoxShadow(color: Colors.black45, blurRadius: 20, offset: Offset(0, 8)),
+          BoxShadow(
+            color: Colors.black45,
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
         ],
       ),
       child: SafeArea(top: false, bottom: false, child: child),

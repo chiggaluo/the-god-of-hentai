@@ -23,6 +23,36 @@ class MangaException implements Exception {
 
 /// 统一漫画模块的 EH/EX 请求客户端。登录 Cookie、站点与网络设置全部读取自
 /// 本软件自己的独立数据库（manga_data.sqlite），不依赖设备上的 JHenTai。
+/// ExHentai 对单个 IP 有严格的页面访问频率限制（短时间连续打开过多 HTML
+/// 页面会触发 “temporarily banned for excessive pageloads”）。所有进入
+/// exhentai.org 的页面请求统一经过这里的串行节流，避免封面/详情预载、
+/// 收藏夹同步、阅读器预取等多条链路并发把 IP 打进临时封禁。
+class _ExPagePacer {
+  Future<void> _tail = Future<void>.value();
+  DateTime _lastStarted = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 两次页面请求的最小间隔。JHenTai 正常翻页时通常远低于此频率，1.2 秒
+  /// 既能保证阅读预取不卡顿，也能避免被原站判定为自动化抓取。
+  static const Duration minGap = Duration(milliseconds: 1200);
+
+  Future<T> run<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _tail = _tail.then((_) async {
+      final wait = _lastStarted.add(minGap).difference(DateTime.now());
+      if (wait > Duration.zero) {
+        await Future<void>.delayed(wait);
+      }
+      _lastStarted = DateTime.now();
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+}
+
 class EhClient {
   EhClient._();
 
@@ -30,6 +60,8 @@ class EhClient {
 
   MangaSettingsSnapshot? _snap;
   DateTime _snapAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final _ExPagePacer _pagePacer = _ExPagePacer();
+  Future<String>? _refreshInFlight;
   final Map<String, Dio> _dioPool = {};
   final Map<String, ({MangaDetail detail, DateTime at})> _detailCache = {};
   final Map<String, Future<MangaDetail>> _detailInFlight = {};
@@ -272,71 +304,85 @@ class EhClient {
         proxy.isEmpty ? 'DIRECT' : proxyDirectiveFor(proxy, snap, uri.host);
     try {
       final uri = Uri.parse(normalizeExhentaiUrl(url));
-      final req = await client
-          .getUrl(uri)
-          .timeout(
-            Duration(milliseconds: snap.connectTimeoutMs.clamp(3000, 60000)),
-          );
-      req.headers.set(
-        HttpHeaders.userAgentHeader,
-        _defaultPageHeaders['User-Agent']!,
-      );
-      req.headers.set(HttpHeaders.acceptHeader, _defaultPageHeaders['Accept']!);
-      req.headers.set(
-        HttpHeaders.acceptLanguageHeader,
-        _defaultPageHeaders['Accept-Language']!,
-      );
-      req.headers.set(HttpHeaders.refererHeader, 'https://exhentai.org/');
-      final rawCookieHeader = cookies.entries
-          .map((e) => '${e.key}=${e.value}')
-          .join('; ');
-      req.headers.set(
-        HttpHeaders.cookieHeader,
-        includeCookieDefaults
-            ? cookieHeaderWithDefaults(rawCookieHeader)
-            : rawCookieHeader,
-      );
-      final resp = await req.close().timeout(
-        Duration(milliseconds: snap.receiveTimeoutMs.clamp(5000, 120000)),
-      );
-      final redirectedToEh = resp.redirects.any((r) {
-        final host = r.location.host.toLowerCase();
-        return host == 'e-hentai.org' || host.endsWith('.e-hentai.org');
-      });
-      if (redirectedToEh) {
-        throw MangaException(
-          'ExHentai 将请求重定向到了 E-Hentai 表站：当前 Cookie / igneous 无效，或该账号没有 ExHentai（里站）访问权限。',
+      final result = await _pagePacer.run(() async {
+        final req = await client
+            .getUrl(uri)
+            .timeout(
+              Duration(milliseconds: snap.connectTimeoutMs.clamp(3000, 60000)),
+            );
+        req.headers.set(
+          HttpHeaders.userAgentHeader,
+          _defaultPageHeaders['User-Agent']!,
         );
-      }
-      final bytes = await resp.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
-      final body = utf8.decode(bytes, allowMalformed: true);
-      final setCookies = <String, String>{};
-      final rawSetCookies =
-          resp.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
-      for (final header in rawSetCookies) {
-        for (final line in header.split(RegExp(r',\s*(?=[A-Za-z0-9_\-]+=)'))) {
-          final first = line.split(';').first.trim();
-          final eq = first.indexOf('=');
-          if (eq <= 0) continue;
-          final name = first.substring(0, eq).trim();
-          final value = first.substring(eq + 1).trim();
-          if (_isCookieName(name) && name != '__utmp') {
-            if (name != 'igneous' || value.isNotEmpty) {
-              setCookies[name] = value;
+        req.headers.set(
+          HttpHeaders.acceptHeader,
+          _defaultPageHeaders['Accept']!,
+        );
+        req.headers.set(
+          HttpHeaders.acceptLanguageHeader,
+          _defaultPageHeaders['Accept-Language']!,
+        );
+        req.headers.set(HttpHeaders.refererHeader, 'https://exhentai.org/');
+        final rawCookieHeader = cookies.entries
+            .map((e) => '${e.key}=${e.value}')
+            .join('; ');
+        req.headers.set(
+          HttpHeaders.cookieHeader,
+          includeCookieDefaults
+              ? cookieHeaderWithDefaults(rawCookieHeader)
+              : rawCookieHeader,
+        );
+        final resp = await req.close().timeout(
+          Duration(milliseconds: snap.receiveTimeoutMs.clamp(5000, 120000)),
+        );
+        final redirectedToEh = resp.redirects.any((r) {
+          final host = r.location.host.toLowerCase();
+          return host == 'e-hentai.org' || host.endsWith('.e-hentai.org');
+        });
+        if (redirectedToEh) {
+          throw MangaException(
+            'ExHentai 将请求重定向到了 E-Hentai 表站：当前 Cookie / igneous 无效，或该账号没有 ExHentai（里站）访问权限。',
+          );
+        }
+        final bytes = await resp.fold<List<int>>(
+          <int>[],
+          (a, b) => a..addAll(b),
+        );
+        final body = utf8.decode(bytes, allowMalformed: true);
+        final setCookies = <String, String>{};
+        final rawSetCookies =
+            resp.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
+        for (final header in rawSetCookies) {
+          for (final line in header.split(
+            RegExp(r',\s*(?=[A-Za-z0-9_\-]+=)'),
+          )) {
+            final first = line.split(';').first.trim();
+            final eq = first.indexOf('=');
+            if (eq <= 0) continue;
+            final name = first.substring(0, eq).trim();
+            final value = first.substring(eq + 1).trim();
+            if (_isCookieName(name) && name != '__utmp') {
+              if (name != 'igneous' || value.isNotEmpty) {
+                setCookies[name] = value;
+              }
             }
           }
         }
-      }
-      final wrappedHeaders = Headers();
-      for (final entry in setCookies.entries) {
-        wrappedHeaders.add('set-cookie', '${entry.key}=${entry.value}; Path=/');
-      }
-      return (
-        status: resp.statusCode,
-        body: body,
-        setCookies: setCookies,
-        headers: wrappedHeaders,
-      );
+        final wrappedHeaders = Headers();
+        for (final entry in setCookies.entries) {
+          wrappedHeaders.add(
+            'set-cookie',
+            '${entry.key}=${entry.value}; Path=/',
+          );
+        }
+        return (
+          status: resp.statusCode,
+          body: body,
+          setCookies: setCookies,
+          headers: wrappedHeaders,
+        );
+      });
+      return result;
     } finally {
       client.close(force: true);
     }
@@ -498,18 +544,20 @@ class EhClient {
       final direct = hasProxy && attempt == 1;
       final dio = await _makeDio(snap, direct: direct);
       try {
-        resp = await dio.get<String>(
-          url,
-          queryParameters: query,
-          options: Options(
-            responseType: ResponseType.plain,
-            validateStatus: (_) => true,
-            headers: bypassCache
-                ? const {
-                    'Cache-Control': 'no-cache, no-store, must-revalidate',
-                    'Pragma': 'no-cache',
-                  }
-                : null,
+        resp = await _pagePacer.run(
+          () => dio.get<String>(
+            url,
+            queryParameters: query,
+            options: Options(
+              responseType: ResponseType.plain,
+              validateStatus: (_) => true,
+              headers: bypassCache
+                  ? const {
+                      'Cache-Control': 'no-cache, no-store, must-revalidate',
+                      'Pragma': 'no-cache',
+                    }
+                  : null,
+            ),
           ),
         );
         break;
@@ -816,7 +864,18 @@ class EhClient {
 
   /// 用已保存的 Cookie 重新向 ExHentai 获取 igneous 并验证里站可用性。
   /// 设置页的“刷新凭证”按钮以及请求失败后的自动重试都会调用这里。
-  Future<String> refreshExSession({String? userName}) async {
+  /// 多个页面同时触发时合并为单次刷新，避免并发重复请求首页。
+  Future<String> refreshExSession({String? userName}) {
+    final running = _refreshInFlight;
+    if (running != null) return running;
+    final future = _refreshExSessionImpl(userName: userName);
+    _refreshInFlight = future;
+    return future.whenComplete(() {
+      if (identical(_refreshInFlight, future)) _refreshInFlight = null;
+    });
+  }
+
+  Future<String> _refreshExSessionImpl({String? userName}) async {
     final snap = await snapshot(force: true);
     if (!snap.isLoggedIn) {
       throw MangaException('请先登录 ExHentai 账户。');
@@ -1383,12 +1442,14 @@ class EhClient {
     final base = _baseFor(snap);
     final dio = await _makeDio(snap);
     try {
-      final resp = await dio.get<String>(
-        '$base/random',
-        options: Options(
-          followRedirects: false,
-          validateStatus: (_) => true,
-          responseType: ResponseType.plain,
+      final resp = await _pagePacer.run(
+        () => dio.get<String>(
+          '$base/random',
+          options: Options(
+            followRedirects: false,
+            validateStatus: (_) => true,
+            responseType: ResponseType.plain,
+          ),
         ),
       );
       var location = resp.headers.value('location') ?? '';

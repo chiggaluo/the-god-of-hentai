@@ -8,7 +8,6 @@ import '../ui/shell/floating_section_nav.dart';
 import '../ui/unified/capsule_refresh.dart';
 import 'manga_desktop.dart';
 import 'manga_detail_screen.dart';
-import 'manga_favorite_sync.dart';
 import 'manga_highlight.dart';
 import 'manga_pages.dart';
 import 'manga_quick_search.dart';
@@ -128,9 +127,8 @@ class _MangaModuleState extends State<MangaModule> {
       }
     } catch (_) {}
     if (mounted) setState(() => _bootReady = true);
-    // 每次启动后台自动执行一次“收藏夹快速识别新增”。
-    // 未登录 / 没有编号卡池 / 网络失败时会静默结束。
-    unawaited(MangaFavoriteSyncService.instance.autoQuickSyncOnStartup());
+    // 不在启动时后台自动扫描收藏夹：ExHentai 会把短时间内连续翻页识别为
+    // 自动化抓取并临时封禁 IP。收藏夹同步只保留设置页里的用户手动触发。
   }
 
   Future<void> _saveSection(int index) async {
