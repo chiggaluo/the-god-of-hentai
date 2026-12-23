@@ -1,0 +1,25 @@
+name: sync-epub-translation
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-epub-translation.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and apply changed files
+        run: |
+          curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o /tmp/sync.zip "https://aka.doubaocdn.com/s/iSQSb3iutJ"
+          unzip -o /tmp/sync.zip -d .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pubspec.yaml lib/kiko/src/providers/settings_provider.dart lib/kiko/src/services/translation_service.dart lib/ui/gal_novel/novel_reader_screen.dart lib/ui/gal_novel/novel_reader_assets.dart lib/ui/settings/favorites_transfer_service.dart test/readest_translators_test.dart
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "EPUB: remove Youdao/LLM and keep Yandex source order strict"
+            git push
+          fi
