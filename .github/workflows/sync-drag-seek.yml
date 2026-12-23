@@ -1,0 +1,38 @@
+name: Sync drag seek feature
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-drag-seek.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://aka.doubaocdn.com/s/GKQV8fqYoX" -o /tmp/sync.zip
+          unzip -o /tmp/sync.zip -d .
+
+      - name: Commit and push code files
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add pubspec.yaml lib/ui/player/drag_seek.dart lib/ui/player/mini_player.dart lib/ui/player/player_surface.dart lib/ui/player/swipe_controls.dart test/drag_seek_test.dart
+          if git diff --cached --quiet; then
+            echo 'no changes'
+            exit 0
+          fi
+          git commit -m 'feat: add horizontal drag seek on desktop and mini player window'
+          git push origin HEAD:main
