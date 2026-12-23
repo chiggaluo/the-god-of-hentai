@@ -19,6 +19,7 @@ import '../widgets/contained_slider.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'cast_page.dart';
 import 'danmaku_overlay.dart';
+import 'drag_seek.dart';
 import 'fade_presence.dart';
 import 'playback_handle.dart';
 import 'playback_sheets.dart';
@@ -80,6 +81,10 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   Timer? _streakTimer;
   int? _primaryPointer;
   Offset? _primaryDown;
+  bool _desktopSeekActive = false;
+  double _desktopSeekStartX = 0;
+  double _desktopSeekBaseMs = 0;
+  double? _desktopSeekTargetMs;
   int? _secondaryPointer;
   Offset? _secondaryDown;
   Offset? _lastDesktopTap;
@@ -303,6 +308,8 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   void _desktopPointerDown(PointerDownEvent event) {
     _pointerDown(event);
     if (event.buttons == kPrimaryMouseButton) {
+      _desktopSeekActive = false;
+      _desktopSeekTargetMs = null;
       _primaryPointer = event.pointer;
       _primaryDown = event.position;
     } else if (event.buttons == kSecondaryMouseButton) {
@@ -312,11 +319,45 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
   }
 
   void _desktopPointerMove(PointerMoveEvent event) {
-    if (event.pointer == _primaryPointer &&
-        _primaryDown != null &&
-        (event.position - _primaryDown!).distance > kTouchSlop) {
-      _primaryPointer = null;
-      _primaryDown = null;
+    if (event.pointer == _primaryPointer) {
+      if (_desktopSeekActive) {
+        final state = _session.player.state;
+        final target = dragSeekTarget(
+          baseMs: _desktopSeekBaseMs,
+          deltaX: event.position.dx - _desktopSeekStartX,
+          width: context.size?.width ?? 0,
+          durationMs: state.duration.inMilliseconds.toDouble(),
+        );
+        setState(() {
+          _desktopSeekTargetMs = target;
+          _seekValue = target;
+        });
+        return;
+      }
+      final down = _primaryDown;
+      if (down != null) {
+        final delta = event.position - down;
+        if (delta.distance > kTouchSlop) {
+          final state = _session.player.state;
+          final duration = state.duration.inMilliseconds;
+          final horizontal = delta.dx.abs() >= delta.dy.abs();
+          if (_session.ready && duration > 0 && horizontal) {
+            _desktopSeekActive = true;
+            _primaryDown = null;
+            _desktopSeekStartX = down.dx;
+            _desktopSeekBaseMs = state.position.inMilliseconds.toDouble();
+            _desktopSeekTargetMs = _desktopSeekBaseMs;
+            _seekTimer?.cancel();
+            _seekTarget = null;
+            _hideTimer?.cancel();
+            _show();
+            setState(() => _seekValue = _desktopSeekBaseMs);
+            return;
+          }
+          _primaryPointer = null;
+          _primaryDown = null;
+        }
+      }
     }
     if (event.pointer == _secondaryPointer &&
         _secondaryDown != null &&
@@ -326,8 +367,34 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     }
   }
 
+  void _finishDesktopSeek({required bool commit}) {
+    final target = _desktopSeekTargetMs;
+    _desktopSeekActive = false;
+    _desktopSeekTargetMs = null;
+    if (!mounted) return;
+    if (commit && target != null) {
+      _seekTarget = target;
+      _seekTimer?.cancel();
+      _seekTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(_endSeek);
+      });
+      unawaited(_session.seekTo(Duration(milliseconds: target.round())));
+      widget.onSurface();
+      _scheduleHide();
+      setState(() {});
+    } else {
+      setState(() => _seekValue = null);
+    }
+  }
+
   void _desktopPointerUp(PointerUpEvent event) {
     if (event.pointer == _primaryPointer) {
+      if (_desktopSeekActive) {
+        _primaryPointer = null;
+        _primaryDown = null;
+        _finishDesktopSeek(commit: true);
+        return;
+      }
       final down = _primaryDown;
       _primaryPointer = null;
       _primaryDown = null;
@@ -369,6 +436,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     if (event.pointer == _primaryPointer) {
       _primaryPointer = null;
       _primaryDown = null;
+      if (_desktopSeekActive) _finishDesktopSeek(commit: false);
     }
     if (event.pointer == _secondaryPointer) {
       _secondaryPointer = null;
@@ -498,7 +566,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                 onPointerDown: _pointerDown,
                 child: SwipeControls(
                   session: _session,
-                  enabled: widget.fullscreen && !locked,
+                  enabled: (widget.fullscreen || desktopPlatform) && !locked,
                   levels: _session.store.playbackPreferences.swipeLevels,
                   episodes: _session.store.playbackPreferences.swipeEpisodes,
                   child: LayoutBuilder(
@@ -552,6 +620,32 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               scaleFrom: .9,
               child: _streak != 0 ? _streakBadge() : null,
             ),
+            if (_desktopSeekActive && _desktopSeekTargetMs != null)
+              IgnorePointer(
+                child: Align(
+                  alignment: const Alignment(0, -.4),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: .55),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '${formatClock(Duration(milliseconds: _desktopSeekTargetMs!.round()))} / '
+                      '${formatClock(state.duration)}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             RepaintBoundary(
               child: IgnorePointer(
                 ignoring: !visible,

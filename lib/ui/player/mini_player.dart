@@ -10,6 +10,7 @@ import '../../picture_in_picture.dart';
 import '../../desktop_player_bindings.dart';
 import '../../playback_session.dart';
 import '../widgets/contained_slider.dart';
+import 'drag_seek.dart';
 import '../widgets/focus_ring.dart';
 import 'playback_handle.dart';
 import 'player_surface.dart';
@@ -83,6 +84,10 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   bool _hover = false;
   double? _seekValue;
   bool _passthrough = PictureInPicture.instance.windowPassthrough;
+  bool _dragSeeking = false;
+  double _dragSeekStartX = 0;
+  double _dragSeekBaseMs = 0;
+  double? _dragSeekTargetMs;
 
   PlaybackSession get _session => widget.handle.session;
 
@@ -106,6 +111,56 @@ class _MiniWindowViewState extends State<MiniWindowView> {
     setState(() {
       _passthrough = passthrough;
       _hover = false;
+      _seekValue = null;
+      _dragSeeking = false;
+      _dragSeekTargetMs = null;
+    });
+  }
+
+  void _seekDragStart(DragStartDetails details) {
+    final state = _session.player.state;
+    final duration = state.duration.inMilliseconds;
+    if (!_session.ready || duration <= 0) return;
+    setState(() {
+      _dragSeeking = true;
+      _dragSeekStartX = details.localPosition.dx;
+      _dragSeekBaseMs = state.position.inMilliseconds.toDouble();
+      _dragSeekTargetMs = _dragSeekBaseMs;
+      _seekValue = _dragSeekBaseMs;
+    });
+  }
+
+  void _seekDragUpdate(DragUpdateDetails details) {
+    if (!_dragSeeking) return;
+    final state = _session.player.state;
+    final target = dragSeekTarget(
+      baseMs: _dragSeekBaseMs,
+      deltaX: details.localPosition.dx - _dragSeekStartX,
+      width: context.size?.width ?? 0,
+      durationMs: state.duration.inMilliseconds.toDouble(),
+    );
+    setState(() {
+      _dragSeekTargetMs = target;
+      _seekValue = target;
+    });
+  }
+
+  void _seekDragEnd(DragEndDetails _) {
+    final target = _dragSeekTargetMs;
+    if (!_dragSeeking || target == null) return;
+    setState(() {
+      _dragSeeking = false;
+      _dragSeekTargetMs = null;
+      _seekValue = null;
+    });
+    unawaited(_session.seekTo(Duration(milliseconds: target.round())));
+  }
+
+  void _seekDragCancel() {
+    if (!_dragSeeking) return;
+    setState(() {
+      _dragSeeking = false;
+      _dragSeekTargetMs = null;
       _seekValue = null;
     });
   }
@@ -168,7 +223,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   Widget _bodyContent(BuildContext context, {required bool playing}) {
     final session = _session;
     final visible =
-        !_passthrough && (_hover || session.paused || _seekValue != null);
+        !_passthrough &&
+        (_hover || session.paused || _seekValue != null || _dragSeeking);
     return Material(
       color: Colors.black,
       child: Stack(
@@ -178,7 +234,12 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           if (!_passthrough)
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPanStart: (_) => unawaited(windowManager.startDragging()),
+              onHorizontalDragStart: _seekDragStart,
+              onHorizontalDragUpdate: _seekDragUpdate,
+              onHorizontalDragEnd: _seekDragEnd,
+              onHorizontalDragCancel: _seekDragCancel,
+              onVerticalDragStart: (_) =>
+                  unawaited(windowManager.startDragging()),
               onDoubleTap: widget.onRestore,
             ),
           if (session.loading || session.ready && session.stalled) _spinner,
@@ -188,6 +249,32 @@ class _MiniWindowViewState extends State<MiniWindowView> {
                 child: Text(
                   tr('暂时无法播放'),
                   style: TextStyle(color: Colors.white, fontSize: 14),
+                ),
+              ),
+            ),
+          if (!_passthrough && _dragSeeking && _dragSeekTargetMs != null)
+            IgnorePointer(
+              child: Align(
+                alignment: const Alignment(0, -.35),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: .62),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${formatClock(Duration(milliseconds: _dragSeekTargetMs!.round()))} / '
+                    '${formatClock(session.player.state.duration)}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               ),
             ),

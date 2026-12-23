@@ -159,12 +159,12 @@ class _SwipeControlsState extends State<SwipeControls> {
 
   @override
   Widget build(BuildContext context) {
-    final seek =
-        widget.enabled &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS);
-    final levels = seek && widget.levels;
-    final episodes = seek && !levels && widget.episodes;
+    final touch =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final seek = widget.enabled;
+    final levels = seek && touch && widget.levels;
+    final episodes = seek && touch && !levels && widget.episodes;
     final episodeLabel = _episodeLabel();
     final level = _level;
     final value = _value;
