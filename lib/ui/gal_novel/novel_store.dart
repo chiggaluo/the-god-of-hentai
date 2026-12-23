@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'novel_models.dart';
 
 const String _kBooksKey = 'gal_novels_books_v1';
+const String _kLibrariesKey = 'gal_novels_libraries_v1';
 const String _kAnnotationsKey = 'gal_novels_annotations_v1';
 const String _kReviewsKey = 'gal_novels_reviews_v1';
 
@@ -117,8 +118,35 @@ class NovelBooksNotifier extends StateNotifier<List<NovelBook>> {
     await _persist();
   }
 
+  /// 批量新增（文件夹书库扫描时一次写入，避免每本书都磁盘持久化一次）。
+  Future<void> addBooks(Iterable<NovelBook> books) async {
+    final incoming = books.toList();
+    if (incoming.isEmpty) return;
+    final ids = incoming.map((e) => e.id).toSet();
+    final next = [...incoming, ...state.where((e) => !ids.contains(e.id))];
+    state = next;
+    await _persist();
+  }
+
+  Future<void> replaceBooks(Iterable<NovelBook> updated) async {
+    final changes = {for (final b in updated) b.id: b};
+    if (changes.isEmpty) return;
+    final next = [
+      for (final book in state) changes.remove(book.id) ?? book,
+      ...changes.values,
+    ];
+    state = next;
+    await _persist();
+  }
+
   Future<void> removeBook(String id) async {
     state = state.where((e) => e.id != id).toList();
+    await _persist();
+  }
+
+  Future<void> removeBooks(Set<String> ids) async {
+    if (ids.isEmpty) return;
+    state = state.where((e) => !ids.contains(e.id)).toList();
     await _persist();
   }
 
@@ -156,6 +184,87 @@ class NovelBooksNotifier extends StateNotifier<List<NovelBook>> {
     final next = [...state];
     next[idx] = next[idx].copyWith(title: title, author: author);
     state = next;
+    await _persist();
+  }
+}
+
+class NovelLibrariesNotifier extends StateNotifier<List<NovelLibrary>> {
+  NovelLibrariesNotifier() : super(const []) {
+    _load();
+  }
+
+  bool _loaded = false;
+  bool get loaded => _loaded;
+
+  Future<void> reload() => _load();
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kLibrariesKey);
+      if (raw != null && raw.isNotEmpty) {
+        final list = (jsonDecode(raw) as List)
+            .whereType<Map>()
+            .map((e) => NovelLibrary.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        list.sort((a, b) => a.addedAt.compareTo(b.addedAt));
+        state = list;
+      } else {
+        state = const [];
+      }
+    } catch (_) {
+      state = const [];
+    }
+    _loaded = true;
+    state = [...state];
+  }
+
+  Future<void> _persist() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kLibrariesKey,
+      jsonEncode(state.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> addLibrary(NovelLibrary library) async {
+    final next = state.where((e) => e.id != library.id).toList()..add(library);
+    state = next;
+    await _persist();
+  }
+
+  Future<void> updateLibrary(NovelLibrary library) async {
+    final idx = state.indexWhere((e) => e.id == library.id);
+    if (idx < 0) {
+      await addLibrary(library);
+      return;
+    }
+    final next = [...state];
+    next[idx] = library;
+    state = next;
+    await _persist();
+  }
+
+  Future<void> hideSource(String libraryId, String sourceKey) =>
+      hideSources(libraryId, [sourceKey]);
+
+  Future<void> hideSources(
+    String libraryId,
+    Iterable<String> sourceKeys,
+  ) async {
+    final idx = state.indexWhere((e) => e.id == libraryId);
+    if (idx < 0) return;
+    final lib = state[idx];
+    final nextHidden = {...lib.hiddenSourceKeys, ...sourceKeys};
+    if (nextHidden.length == lib.hiddenSourceKeys.length) return;
+    final next = [...state];
+    next[idx] = lib.copyWith(hiddenSourceKeys: nextHidden);
+    state = next;
+    await _persist();
+  }
+
+  Future<void> removeLibrary(String id) async {
+    state = state.where((e) => e.id != id).toList();
     await _persist();
   }
 }
@@ -261,6 +370,11 @@ final novelBooksProvider =
       (ref) => NovelBooksNotifier(),
     );
 
+final novelLibrariesProvider =
+    StateNotifierProvider<NovelLibrariesNotifier, List<NovelLibrary>>(
+      (ref) => NovelLibrariesNotifier(),
+    );
+
 final novelAnnotationsProvider =
     StateNotifierProvider<NovelAnnotationsNotifier, List<NovelAnnotation>>(
       (ref) => NovelAnnotationsNotifier(),
@@ -361,8 +475,7 @@ class NovelReaderSettings {
       fontSize: (json['fontSize'] as num?)?.toDouble() ?? 19,
       lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.85,
       translationEnabled: json['translationEnabled'] as bool? ?? false,
-      translationColor:
-          json['translationColor'] as String? ?? '#2B6CB0',
+      translationColor: json['translationColor'] as String? ?? '#2B6CB0',
       translationFont:
           json['translationFont'] as String? ??
           NovelTranslationFonts.inheritKey,

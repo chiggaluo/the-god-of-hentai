@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+const Object _novelUnset = Object();
+
 /// EPUB 书架里的一本书。
 class NovelBook {
   const NovelBook({
@@ -14,11 +16,17 @@ class NovelBook {
     this.currentPage = 1,
     this.totalPages = 1,
     this.favorite = false,
+    this.groupId,
+    this.sourcePath,
+    this.inPlace = false,
   });
 
   final String id;
   final String title;
   final String author;
+
+  /// 实际读取的 EPUB 路径。原位读取的外部书库里指向外部文件；
+  /// 普通导入 / 复制到书库后指向应用自己的 books 目录。
   final String filePath;
   final String? coverPath;
   final DateTime addedAt;
@@ -30,21 +38,35 @@ class NovelBook {
   /// 是否被收藏到「我的喜欢」。
   final bool favorite;
 
+  /// 所属的文件夹书库分组；null 表示未分组的普通书籍。
+  final String? groupId;
+
+  /// 来源文件夹里的原始文件路径（仅文件夹书库导入的书有值）。
+  /// 即使之后取消原位读取并复制回书库，也保留它用于去重。
+  final String? sourcePath;
+
+  /// 是否正在原位读取外部文件（不从应用书库目录读取）。
+  final bool inPlace;
+
   NovelBook copyWith({
     String? title,
     String? author,
     String? coverPath,
+    String? filePath,
+    String? sourcePath,
     DateTime? lastReadAt,
     double? progress,
     int? currentPage,
     int? totalPages,
     bool? favorite,
+    bool? inPlace,
+    Object? groupId = _novelUnset,
   }) {
     return NovelBook(
       id: id,
       title: title ?? this.title,
       author: author ?? this.author,
-      filePath: filePath,
+      filePath: filePath ?? this.filePath,
       coverPath: coverPath ?? this.coverPath,
       addedAt: addedAt,
       lastReadAt: lastReadAt ?? this.lastReadAt,
@@ -52,6 +74,11 @@ class NovelBook {
       currentPage: currentPage ?? this.currentPage,
       totalPages: totalPages ?? this.totalPages,
       favorite: favorite ?? this.favorite,
+      groupId: identical(groupId, _novelUnset)
+          ? this.groupId
+          : groupId as String?,
+      sourcePath: sourcePath ?? this.sourcePath,
+      inPlace: inPlace ?? this.inPlace,
     );
   }
 
@@ -67,6 +94,9 @@ class NovelBook {
     'currentPage': currentPage,
     'totalPages': totalPages,
     'favorite': favorite,
+    'groupId': groupId,
+    'sourcePath': sourcePath,
+    'inPlace': inPlace,
   };
 
   factory NovelBook.fromJson(Map<String, dynamic> json) {
@@ -77,13 +107,91 @@ class NovelBook {
       filePath: json['filePath'] as String? ?? '',
       coverPath: json['coverPath'] as String?,
       addedAt:
-          DateTime.tryParse(json['addedAt'] as String? ?? '') ??
-          DateTime.now(),
+          DateTime.tryParse(json['addedAt'] as String? ?? '') ?? DateTime.now(),
       lastReadAt: DateTime.tryParse(json['lastReadAt'] as String? ?? ''),
       progress: (json['progress'] as num?)?.toDouble() ?? 0,
       currentPage: (json['currentPage'] as num?)?.toInt() ?? 1,
       totalPages: (json['totalPages'] as num?)?.toInt() ?? 1,
       favorite: json['favorite'] as bool? ?? false,
+      groupId: json['groupId'] as String?,
+      sourcePath: json['sourcePath'] as String?,
+      inPlace: json['inPlace'] as bool? ?? false,
+    );
+  }
+}
+
+/// 外部文件夹书库分组。
+class NovelLibrary {
+  const NovelLibrary({
+    required this.id,
+    required this.name,
+    required this.path,
+    required this.addedAt,
+    this.inPlace = true,
+    this.bookmark,
+    this.hiddenSourceKeys = const <String>{},
+  });
+
+  final String id;
+  final String name;
+
+  /// 外部文件夹的绝对路径。
+  final String path;
+  final DateTime addedAt;
+
+  /// 是否原位读取：true 时直接读外部文件并自动识别新增 EPUB；
+  /// false 时不再自动扫描，后续从该文件夹导入的书籍会复制到应用书库。
+  final bool inPlace;
+
+  /// iOS 安全作用域书签（base64），用于重启后继续访问外部文件夹。
+  final String? bookmark;
+
+  /// 用户主动从该分组移除的原始文件路径键；后续自动扫描不再把它加回来。
+  final Set<String> hiddenSourceKeys;
+
+  NovelLibrary copyWith({
+    String? name,
+    String? path,
+    bool? inPlace,
+    String? bookmark,
+    Set<String>? hiddenSourceKeys,
+  }) {
+    return NovelLibrary(
+      id: id,
+      name: name ?? this.name,
+      path: path ?? this.path,
+      addedAt: addedAt,
+      inPlace: inPlace ?? this.inPlace,
+      bookmark: bookmark ?? this.bookmark,
+      hiddenSourceKeys: hiddenSourceKeys ?? this.hiddenSourceKeys,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'path': path,
+    'addedAt': addedAt.toIso8601String(),
+    'inPlace': inPlace,
+    'bookmark': bookmark,
+    'hiddenSourceKeys': hiddenSourceKeys.toList(),
+  };
+
+  factory NovelLibrary.fromJson(Map<String, dynamic> json) {
+    return NovelLibrary(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '未命名文件夹',
+      path: json['path'] as String? ?? '',
+      addedAt:
+          DateTime.tryParse(json['addedAt'] as String? ?? '') ?? DateTime.now(),
+      inPlace: json['inPlace'] as bool? ?? true,
+      bookmark: json['bookmark'] as String?,
+      hiddenSourceKeys:
+          (json['hiddenSourceKeys'] as List?)
+              ?.whereType<Object>()
+              .map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
     );
   }
 }

@@ -157,15 +157,15 @@ body {
 .epub-audio-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   max-width: 560px;
-  margin: 14px auto;
-  padding: 11px 13px;
-  border-radius: 16px;
+  margin: 12px auto;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: rgba(128, 128, 128, 0.14);
   border: 1px solid rgba(128, 128, 128, 0.24);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   color: var(--reader-fg);
   text-align: left;
   vertical-align: middle;
@@ -179,8 +179,8 @@ body {
 }
 .epub-audio-play {
   flex: 0 0 auto;
-  width: 48px;
-  height: 48px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 0;
   padding: 0;
@@ -190,7 +190,7 @@ body {
   justify-content: center;
   background: linear-gradient(135deg, #45b886, #2c8a60);
   color: #fff;
-  box-shadow: 0 4px 12px rgba(44, 138, 96, 0.32);
+  box-shadow: 0 2px 6px rgba(44, 138, 96, 0.24);
   cursor: pointer;
   font-family: inherit;
   transition: transform 0.12s ease;
@@ -201,22 +201,22 @@ body {
   width: 0;
   height: 0;
   border-style: solid;
-  border-width: 8px 0 8px 13px;
+  border-width: 6px 0 6px 9px;
   border-color: transparent transparent transparent #fff;
-  margin-left: 3px;
+  margin-left: 2px;
 }
 .epub-audio-icon-pause {
   display: none;
-  width: 13px;
-  height: 16px;
-  border-left: 4px solid #fff;
-  border-right: 4px solid #fff;
+  width: 9px;
+  height: 12px;
+  border-left: 3px solid #fff;
+  border-right: 3px solid #fff;
   box-sizing: border-box;
 }
 .epub-audio-spinner {
   display: none;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   box-sizing: border-box;
   border: 2px solid rgba(255, 255, 255, 0.38);
   border-top-color: #fff;
@@ -333,8 +333,8 @@ body {
 }
 .epub-audio-card.is-error .epub-audio-state { color: #c0392b; opacity: 1; }
 @media (max-width: 420px) {
-  .epub-audio-card { gap: 10px; padding: 10px 11px; }
-  .epub-audio-play { width: 46px; height: 46px; }
+  .epub-audio-card { gap: 8px; padding: 8px 9px; }
+  .epub-audio-play { width: 30px; height: 30px; }
 }
 ''';
 

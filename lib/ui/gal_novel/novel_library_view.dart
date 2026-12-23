@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,9 +9,15 @@ import '../../kiko/src/utils/file_picker_compat.dart';
 import '../shell/floating_section_nav.dart';
 
 import 'epub_service.dart';
-import 'novel_book_editor_screen.dart';
+import 'novel_book_actions.dart';
+import 'novel_book_card.dart';
+import 'novel_folder_group_actions.dart';
+import 'novel_folder_group_screen.dart';
+import 'novel_folder_library.dart';
 import 'novel_models.dart';
 import 'novel_reader_screen.dart';
+import 'novel_shelf_preferences.dart';
+import 'novel_shelf_settings_sheet.dart';
 import 'novel_store.dart';
 
 class NovelLibraryView extends ConsumerStatefulWidget {
@@ -20,16 +27,85 @@ class NovelLibraryView extends ConsumerStatefulWidget {
   ConsumerState<NovelLibraryView> createState() => _NovelLibraryViewState();
 }
 
-class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
+class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
+    with WidgetsBindingObserver {
   bool _importing = false;
+  bool _folderBusy = false;
   int _importDone = 0;
   int _importTotal = 0;
+  bool _scanning = false;
+  Timer? _autoScanTimer;
 
   String get _importLabel =>
       _importTotal > 1 ? '导入中 $_importDone/$_importTotal' : '导入中';
 
+  bool get _busy => _importing || _folderBusy;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bootstrapAutoScan();
+    });
+    _autoScanTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _autoScanLibraries();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoScanTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _autoScanLibraries();
+    }
+  }
+
+  Future<void> _bootstrapAutoScan() async {
+    for (var i = 0; i < 12; i++) {
+      if (!mounted) return;
+      if (ref.read(novelLibrariesProvider.notifier).loaded) break;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (mounted) await _autoScanLibraries();
+  }
+
+  /// 原位读取分组会定时检查文件夹；新增 EPUB 自动登记到书架。
+  Future<void> _autoScanLibraries({bool showSnackBar = true}) async {
+    if (_scanning || !mounted) return;
+    final libraries = ref
+        .read(novelLibrariesProvider)
+        .where((e) => e.inPlace)
+        .toList();
+    if (libraries.isEmpty) return;
+    _scanning = true;
+    try {
+      var added = 0;
+      for (final library in libraries) {
+        if (!mounted) break;
+        final summary = await scanNovelLibraryFolder(ref, library);
+        added += summary.added;
+      }
+      if (added > 0 && mounted && showSnackBar) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(SnackBar(content: Text('已自动识别 $added 本新书')));
+      }
+    } finally {
+      _scanning = false;
+    }
+  }
+
   Future<void> _refresh() async {
+    await ref.read(novelLibrariesProvider.notifier).reload();
     await ref.read(novelBooksProvider.notifier).reload();
+    await _autoScanLibraries();
   }
 
   /// 文件选择器没有给出本地路径时（部分平台只给 content URI / 内存流），
@@ -41,6 +117,73 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
       await sink.flush();
     } finally {
       await sink.close();
+    }
+  }
+
+  Future<void> _showImportSheet() async {
+    if (_busy) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF121821),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.file_open_rounded,
+                  color: Color(0xFFB9C6FF),
+                ),
+                title: const Text(
+                  '选择 EPUB 文件',
+                  style: TextStyle(color: Colors.white, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  '一本或多本导入，文件会复制到应用书库',
+                  style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                ),
+                onTap: () => Navigator.pop(ctx, 'epub'),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.drive_folder_upload_rounded,
+                  color: Color(0xFF9BE7C4),
+                ),
+                title: const Text(
+                  '从文件夹导入',
+                  style: TextStyle(color: Colors.white, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  '绑定为分组书库，默认原位读取并自动识别新增 EPUB',
+                  style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                ),
+                onTap: () => Navigator.pop(ctx, 'folder'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'epub') {
+      await _importEpub();
+    } else if (choice == 'folder') {
+      await _importFolder();
     }
   }
 
@@ -152,140 +295,153 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
     }
   }
 
-  Future<void> _showBookActions(NovelBook book) async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: const Color(0xFF121821),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.menu_book_rounded,
-                  color: Colors.white,
-                ),
-                title: Text(
-                  book.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                ),
-                subtitle: Text(
-                  book.author.isEmpty ? '未知作者' : book.author,
-                  style: const TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.edit_note_rounded,
-                  color: Color(0xFFB9C6FF),
-                ),
-                title: const Text(
-                  '编辑书本 · 全部笔记与书评',
-                  style: TextStyle(color: Colors.white, fontSize: 14),
-                ),
-                subtitle: const Text(
-                  '查看并全选高亮句子、剧情总结、笔记与点评',
-                  style: TextStyle(color: Colors.white54, fontSize: 11.5),
-                ),
-                onTap: () => Navigator.pop(ctx, 'edit_book'),
-              ),
-              ListTile(
-                leading: Icon(
-                  book.favorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  color: const Color(0xFFFF5C7A),
-                ),
-                title: Text(
-                  book.favorite ? '取消收藏' : '收藏到我的喜欢',
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                ),
-                onTap: () => Navigator.pop(ctx, 'favorite'),
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: Color(0xFFFF6B6B),
-                ),
-                title: const Text(
-                  '从书架删除',
-                  style: TextStyle(color: Color(0xFFFF6B6B), fontSize: 14),
-                ),
-                onTap: () => Navigator.pop(ctx, 'delete'),
-              ),
-            ],
+  Future<void> _importFolder() async {
+    if (_busy) return;
+    final picked = await NovelFolderAccess.pickFolder();
+    if (picked == null || !mounted) return;
+    final folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+    if (!await Directory(folderPath).exists()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('无法访问这个文件夹，请重新选择')));
+      return;
+    }
+    if (!mounted) return;
+    var defaultName = p.basename(folderPath);
+    if (defaultName.trim().isEmpty) defaultName = '外部书库';
+    final config = await showNovelFolderDialog(
+      context,
+      title: '从文件夹导入',
+      folderPath: folderPath,
+      initialName: defaultName,
+      initialInPlace: true,
+      confirmLabel: '确定导入',
+    );
+    if (config == null || !mounted) return;
+
+    setState(() => _folderBusy = true);
+    final id = 'novel_lib_${DateTime.now().microsecondsSinceEpoch}';
+    try {
+      final library = NovelLibrary(
+        id: id,
+        name: config.name,
+        path: folderPath,
+        addedAt: DateTime.now(),
+        inPlace: config.inPlace,
+        bookmark: picked.bookmark,
+      );
+      await ref.read(novelLibrariesProvider.notifier).addLibrary(library);
+      final summary = await scanNovelLibraryFolder(ref, library);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      final mode = config.inPlace ? '原位读取' : '已复制到书库';
+      if (summary.added > 0) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '已绑定书库「${config.name}」（$mode），发现 ${summary.added} 本 EPUB',
+            ),
           ),
-        ),
+        );
+      } else if (summary.errors > 0) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('已绑定书库「${config.name}」，有 ${summary.errors} 本读取失败'),
+          ),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: Text('已绑定书库「${config.name}」（$mode），当前文件夹里没有 EPUB')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _folderBusy = false);
+    }
+  }
+
+  Future<void> _openGroup(NovelLibrary library) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NovelFolderGroupScreen(libraryId: library.id),
       ),
     );
-    if (!mounted || action == null) return;
-    if (action == 'edit_book') {
-      final books = ref.read(novelBooksProvider);
-      final matches = books.where((b) => b.id == book.id).toList();
-      final latest = matches.isEmpty ? book : matches.first;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => NovelBookEditorScreen(book: latest),
+  }
+
+  Widget _buildBookSliver({
+    required List<NovelBook> books,
+    required NovelShelfLayout layout,
+    required int crossCount,
+  }) {
+    if (layout == NovelShelfLayout.list) {
+      return SliverPadding(
+        padding: const EdgeInsets.fromLTRB(6, 0, 14, 0),
+        sliver: SliverList(
+          delegate: SliverChildBuilderDelegate((context, index) {
+            if (index.isOdd) return const SizedBox(height: 8);
+            final book = books[index ~/ 2];
+            return NovelBookListTile(
+              book: book,
+              onTap: () => openNovelReader(context, book),
+              onLongPress: () => showNovelBookActions(context, ref, book),
+              onFavorite: () async {
+                await ref
+                    .read(novelBooksProvider.notifier)
+                    .setFavorite(book.id, !book.favorite);
+              },
+            );
+          }, childCount: books.length * 2 - 1),
         ),
       );
-    } else if (action == 'favorite') {
-      await ref
-          .read(novelBooksProvider.notifier)
-          .setFavorite(book.id, !book.favorite);
-    } else if (action == 'delete') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF121821),
-          title: const Text('删除这本书？', style: TextStyle(color: Colors.white)),
-          content: const Text(
-            '会从书架移除 EPUB 文件，但已经写下的书评与高亮笔记仍会保留在「我的喜欢」。',
-            style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFB71C1C),
-              ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-      await ref.read(novelBooksProvider.notifier).removeBook(book.id);
-      try {
-        final f = File(book.filePath);
-        if (await f.exists()) await f.delete();
-      } catch (_) {}
     }
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 14, 0),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: crossCount,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 14,
+          childAspectRatio: 0.58,
+        ),
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final book = books[index];
+          return NovelBookCard(
+            book: book,
+            onTap: () => openNovelReader(context, book),
+            onLongPress: () => showNovelBookActions(context, ref, book),
+            onFavorite: () async {
+              await ref
+                  .read(novelBooksProvider.notifier)
+                  .setFavorite(book.id, !book.favorite);
+            },
+          );
+        }, childCount: books.length),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final books = ref.watch(novelBooksProvider);
+    final libraries = ref.watch(novelLibrariesProvider);
+    final shelfSettings = ref.watch(novelShelfSettingsProvider);
+    final libraryIds = libraries.map((e) => e.id).toSet();
+    final grouped = <String, List<NovelBook>>{
+      for (final library in libraries) library.id: <NovelBook>[],
+    };
+    final ungrouped = <NovelBook>[];
+    for (final book in books) {
+      final groupId = book.groupId;
+      if (groupId != null && libraryIds.contains(groupId)) {
+        grouped[groupId]!.add(book);
+      } else {
+        ungrouped.add(book);
+      }
+    }
+    final sortedUngrouped = sortNovelBooks(ungrouped, shelfSettings);
+    final isEmpty = books.isEmpty && libraries.isEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -307,29 +463,45 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      '导入 EPUB 后即可阅读；选中文字可高亮、划线、写笔记与书评，全部同步到「我的喜欢」。',
+                      '导入 EPUB 或从文件夹建立原位书库；长按分组可改名、取消原位读取或删除。',
                       style: TextStyle(color: Colors.white54, fontSize: 11.5),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 10),
+              IconButton(
+                tooltip: '书架设置',
+                onPressed: () => showNovelShelfSettingsSheet(context),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.08),
+                  foregroundColor: Colors.white70,
+                ),
+                icon: const Icon(Icons.tune_rounded, size: 19),
+              ),
+              const SizedBox(width: 6),
               FilledButton.icon(
-                onPressed: _importing ? null : _importEpub,
-                icon: _importing
+                onPressed: _busy ? null : _showImportSheet,
+                icon: _busy
                     ? const SizedBox(
                         width: 15,
                         height: 15,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.add_rounded, size: 18),
-                label: Text(_importing ? _importLabel : '导入 EPUB'),
+                label: Text(
+                  _importing
+                      ? _importLabel
+                      : _folderBusy
+                      ? '读取中'
+                      : '导入书籍',
+                ),
               ),
             ],
           ),
         ),
         Expanded(
-          child: books.isEmpty
+          child: isEmpty
               ? RefreshIndicator(
                   onRefresh: _refresh,
                   child: LayoutBuilder(
@@ -365,7 +537,7 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
                                   ),
                                   const SizedBox(height: 7),
                                   const Text(
-                                    '点击「导入 EPUB」选择本地小说文件。\n支持外文/中文双语 EPUB，会自动跳过中文行只翻译外文行。',
+                                    '可以单本导入 EPUB，也可以从文件夹建立书库：\n勾选「原位读取」后不复制文件，并自动识别文件夹里新增的书籍。',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: Colors.white54,
@@ -374,13 +546,30 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  FilledButton.icon(
-                                    onPressed: _importing ? null : _importEpub,
-                                    icon: const Icon(
-                                      Icons.file_open_rounded,
-                                      size: 18,
-                                    ),
-                                    label: const Text('选择 EPUB 文件'),
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      FilledButton.icon(
+                                        onPressed: _busy ? null : _importFolder,
+                                        icon: const Icon(
+                                          Icons.drive_folder_upload_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text('从文件夹导入'),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : _showImportSheet,
+                                        icon: const Icon(
+                                          Icons.file_open_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text('选择 EPUB 文件'),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -394,44 +583,149 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
-                    final crossCount = width < 560
+                    final bookCrossCount = width < 560
                         ? 2
                         : width < 860
                         ? 3
                         : width < 1200
                         ? 4
                         : 5;
+                    final groupCrossCount = width < 560
+                        ? 1
+                        : width < 1040
+                        ? 2
+                        : 3;
                     return RefreshIndicator(
                       onRefresh: _refresh,
-                      child: GridView.builder(
+                      child: CustomScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(6, 4, 14, 130)
-                            .copyWith(
-                              bottom: floatingSectionBottomInset(
-                                context,
-                                minimum: 130,
+                        slivers: [
+                          if (libraries.isNotEmpty) ...[
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(8, 2, 14, 8),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.folder_copy_rounded,
+                                      size: 16,
+                                      color: Color(0xFF9BE7C4),
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      '书库分组',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '点击进入 · 长按编辑',
+                                        style: TextStyle(
+                                          color: Colors.white38,
+                                          fontSize: 10.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: crossCount,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 14,
-                          childAspectRatio: 0.58,
-                        ),
-                        itemCount: books.length,
-                        itemBuilder: (context, index) {
-                          final book = books[index];
-                          return _BookCard(
-                            book: book,
-                            onTap: () => openNovelReader(context, book),
-                            onLongPress: () => _showBookActions(book),
-                            onFavorite: () async {
-                              await ref
-                                  .read(novelBooksProvider.notifier)
-                                  .setFavorite(book.id, !book.favorite);
-                            },
-                          );
-                        },
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(6, 0, 14, 4),
+                              sliver: SliverGrid(
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: groupCrossCount,
+                                      crossAxisSpacing: 10,
+                                      mainAxisSpacing: 10,
+                                      mainAxisExtent: 90,
+                                    ),
+                                delegate: SliverChildBuilderDelegate((
+                                  context,
+                                  index,
+                                ) {
+                                  final library = libraries[index];
+                                  return _LibraryGroupCard(
+                                    library: library,
+                                    bookCount: grouped[library.id]?.length ?? 0,
+                                    onTap: () => _openGroup(library),
+                                    onLongPress: () => showNovelLibraryActions(
+                                      context,
+                                      ref,
+                                      library,
+                                    ),
+                                  );
+                                }, childCount: libraries.length),
+                              ),
+                            ),
+                          ],
+                          if (ungrouped.isNotEmpty) ...[
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  8,
+                                  libraries.isEmpty ? 2 : 12,
+                                  14,
+                                  8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.book_rounded,
+                                      size: 15,
+                                      color: Color(0xFFB9C6FF),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    const Text(
+                                      '书架',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '${sortedUngrouped.length} 本',
+                                      style: const TextStyle(
+                                        color: Colors.white38,
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      '${shelfSettings.sort.label} · '
+                                      '${shelfSettings.ascending ? '升序' : '降序'}',
+                                      style: const TextStyle(
+                                        color: Colors.white38,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            _buildBookSliver(
+                              books: sortedUngrouped,
+                              layout: shelfSettings.layout,
+                              crossCount: bookCrossCount,
+                            ),
+                          ],
+                          SliverToBoxAdapter(
+                            child: SizedBox(
+                              height:
+                                  floatingSectionBottomInset(
+                                    context,
+                                    minimum: 130,
+                                  ) +
+                                  14,
+                            ),
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -442,158 +736,123 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView> {
   }
 }
 
-class _BookCard extends StatelessWidget {
-  const _BookCard({
-    required this.book,
+class _LibraryGroupCard extends StatelessWidget {
+  const _LibraryGroupCard({
+    required this.library,
+    required this.bookCount,
     required this.onTap,
     required this.onLongPress,
-    required this.onFavorite,
   });
 
-  final NovelBook book;
+  final NovelLibrary library;
+  final int bookCount;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
-  final VoidCallback onFavorite;
 
   @override
   Widget build(BuildContext context) {
-    final coverFile = book.coverPath != null ? File(book.coverPath!) : null;
-    final hasCover = coverFile != null && coverFile.existsSync();
-    final percent = (book.progress.clamp(0.0, 1.0) * 100).round();
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         onLongPress: onLongPress,
         onSecondaryTap: onLongPress,
         child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(16),
+            color: Colors.white.withValues(alpha: 0.055),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (hasCover)
-                      Image.file(
-                        coverFile,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const _CoverPlaceholder(),
-                      )
-                    else
-                      const _CoverPlaceholder(),
-                    Positioned(
-                      right: 4,
-                      top: 4,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: onFavorite,
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.42),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            book.favorite
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            size: 17,
-                            color: book.favorite
-                                ? const Color(0xFFFF5C7A)
-                                : Colors.white70,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (book.progress > 0.004)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: LinearProgressIndicator(
-                          value: book.progress.clamp(0.0, 1.0),
-                          minHeight: 4,
-                          backgroundColor: Colors.black38,
-                          color: const Color(0xFF7CFFB2),
-                        ),
-                      ),
-                  ],
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF9BE7C4).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(
+                  Icons.folder_special_rounded,
+                  color: Color(0xFF9BE7C4),
+                  size: 23,
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+              const SizedBox(width: 11),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      book.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      book.author.isEmpty ? '未知作者' : book.author,
+                      library.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 10.5,
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: library.inPlace
+                                ? const Color(
+                                    0xFF7CFFB2,
+                                  ).withValues(alpha: 0.16)
+                                : Colors.white.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            library.inPlace ? '原位读取' : '已复制',
+                            style: TextStyle(
+                              color: library.inPlace
+                                  ? const Color(0xFF9BE7C4)
+                                  : Colors.white60,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '$bookCount 本',
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 10.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
                     Text(
-                      book.progress > 0.004 ? '上次读到这里 $percent%' : '尚未阅读',
-                      style: TextStyle(
-                        color: book.progress > 0.004
-                            ? const Color(0xFFFFD54F)
-                            : Colors.white38,
+                      library.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white38,
                         fontSize: 10,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
               ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white38,
+                size: 20,
+              ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CoverPlaceholder extends StatelessWidget {
-  const _CoverPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF23344D), Color(0xFF111827)],
-        ),
-      ),
-      child: const Center(
-        child: Icon(
-          Icons.auto_stories_rounded,
-          size: 40,
-          color: Colors.white24,
         ),
       ),
     );

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app_device.dart';
@@ -15,6 +16,7 @@ import '../../kiko/src/services/translation_service.dart';
 import '../unified/unified_chrome.dart';
 import 'epub_audio_settings.dart';
 import 'epub_service.dart';
+import 'novel_folder_library.dart';
 import 'novel_models.dart';
 import 'novel_store.dart';
 
@@ -228,9 +230,33 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       _error = null;
     });
     try {
+      var epubPath = widget.book.filePath;
+      final groupId = widget.book.groupId;
+      if (groupId != null && widget.book.inPlace) {
+        final libraries = ref.read(novelLibrariesProvider);
+        NovelLibrary? library;
+        for (final item in libraries) {
+          if (item.id == groupId) {
+            library = item;
+            break;
+          }
+        }
+        if (library != null) {
+          final resolved = await NovelFolderAccess.resolveFolderPath(
+            library.path,
+            bookmark: library.bookmark,
+          );
+          if (resolved.isNotEmpty && resolved != library.path) {
+            epubPath = p.join(
+              resolved,
+              p.relative(epubPath, from: library.path),
+            );
+          }
+        }
+      }
       final result = await EpubService.prepareBook(
         bookId: widget.book.id,
-        epubPath: widget.book.filePath,
+        epubPath: epubPath,
       );
       if (!mounted) return;
       // 如果解析出了新的标题/作者，顺手同步到书架。
@@ -614,9 +640,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       final opened = await AppDevice.systemTranslate(text);
       if (!mounted) return;
       if (!opened) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('系统翻译需要 iOS 17.4 及以上版本')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(const SnackBar(content: Text('系统翻译需要 iOS 17.4 及以上版本')));
       }
       return;
     }
@@ -632,8 +658,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       _SelectionAction.underline => NovelAnnotationType.underline,
       _SelectionAction.summary => NovelAnnotationType.summary,
       _SelectionAction.note => NovelAnnotationType.note,
-      _SelectionAction.systemTranslate =>
-        throw StateError('systemTranslate handled above'),
+      _SelectionAction.systemTranslate => throw StateError(
+        'systemTranslate handled above',
+      ),
     };
     final now = DateTime.now();
     final annotation = NovelAnnotation(

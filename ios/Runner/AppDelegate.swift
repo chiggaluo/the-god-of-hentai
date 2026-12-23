@@ -6,6 +6,7 @@ import DuanjuCore
 import CFNetwork
 import AVFoundation
 import MediaPlayer
+import UniformTypeIdentifiers
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -14,6 +15,8 @@ import MediaPlayer
   private var mediaControls: MediaControls?
   private var systemTranslationHost: UIViewController?
   private var backgroundKeepAlive: BackgroundKeepAlive?
+  private var novelFolderPickerDelegate: NovelFolderPickerDelegate?
+  private var activeNovelFolderURLs: [URL] = []
 
   private var keyWindow: UIWindow? {
     UIApplication.shared.connectedScenes
@@ -40,6 +43,12 @@ import MediaPlayer
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MediaControls") {
       mediaControls = MediaControls(messenger: registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "NovelFolderAccess") {
+      let channel = FlutterMethodChannel(name: "duanju/novel_folder", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { [weak self] call, result in
+        self?.handleNovelFolderCall(call, result: result)
+      }
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DeviceSettings") {
       let channel = FlutterMethodChannel(name: "duanju/device", binaryMessenger: registrar.messenger())
@@ -111,6 +120,63 @@ import MediaPlayer
                 "bypass": settings["ExceptionsList"] as? [String] ?? [],
                 "pac": (settings["ProxyAutoConfigEnable"] as? NSNumber)?.boolValue == true])
       }
+    }
+  }
+
+  private func handleNovelFolderCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any]
+    switch call.method {
+    case "pickFolder":
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, let presenter = self.currentTopViewController() else {
+          result(nil)
+          return
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.allowsMultipleSelection = false
+        let delegate = NovelFolderPickerDelegate { [weak self] url in
+          guard let self = self else { result(nil); return }
+          self.novelFolderPickerDelegate = nil
+          guard let url = url else { result(nil); return }
+          _ = url.startAccessingSecurityScopedResource()
+          if !self.activeNovelFolderURLs.contains(where: { $0.path == url.path }) {
+            self.activeNovelFolderURLs.append(url)
+          }
+          let bookmark = (try? url.bookmarkData(options: .minimalBookmark,
+                                                includingResourceValuesForKeys: nil,
+                                                relativeTo: nil))?.base64EncodedString() ?? ""
+          result(["path": url.path, "bookmark": bookmark])
+        }
+        self.novelFolderPickerDelegate = delegate
+        picker.delegate = delegate
+        presenter.present(picker, animated: true)
+      }
+    case "resolveFolder":
+      let bookmark = args?["bookmark"] as? String ?? ""
+      let fallbackPath = args?["path"] as? String ?? ""
+      guard !bookmark.isEmpty, let data = Data(base64Encoded: bookmark) else {
+        result(["path": fallbackPath, "bookmark": bookmark])
+        return
+      }
+      var stale = false
+      do {
+        let url = try URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+        _ = url.startAccessingSecurityScopedResource()
+        if !activeNovelFolderURLs.contains(where: { $0.path == url.path }) {
+          activeNovelFolderURLs.append(url)
+        }
+        var nextBookmark = bookmark
+        if stale, let data2 = try? url.bookmarkData(options: .minimalBookmark,
+                                                     includingResourceValuesForKeys: nil,
+                                                     relativeTo: nil) {
+          nextBookmark = data2.base64EncodedString()
+        }
+        result(["path": url.path, "bookmark": nextBookmark])
+      } catch {
+        result(["path": fallbackPath, "bookmark": bookmark])
+      }
+    default:
+      result(FlutterMethodNotImplemented)
     }
   }
 
@@ -374,6 +440,22 @@ final class BackgroundKeepAlive {
     if player?.isPlaying != true {
       _ = player?.play()
     }
+  }
+}
+
+private final class NovelFolderPickerDelegate: NSObject, UIDocumentPickerDelegate {
+  private let onPick: (URL?) -> Void
+
+  init(onPick: @escaping (URL?) -> Void) {
+    self.onPick = onPick
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    onPick(urls.first)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    onPick(nil)
   }
 }
 
