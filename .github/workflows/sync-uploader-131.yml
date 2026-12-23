@@ -1,0 +1,24 @@
+name: sync-uploader-131
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-uploader-131.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract
+        run: |
+          curl -L -o /tmp/sync.zip "https://aka.doubaocdn.com/s/tL4SrCcBW6"
+          unzip -o /tmp/sync.zip -d .
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lib/manga/manga_block_rules.dart lib/manga/manga_store.dart lib/manga/manga_detail_screen.dart test/manga_block_rules_test.dart pubspec.yaml
+          git commit -m "支持上传者屏蔽（uploader 标签 + 详情页入口）" || echo "no changes"
+          git push
