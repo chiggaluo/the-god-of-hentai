@@ -15,6 +15,15 @@ class MangaBlockRules {
     revision.value = revision.value + 1;
   }
 
+  /// 上传者在 E-Hentai/JHenTai 的标签体系里写作 `uploader:名称`。
+  static String normalizeUploader(String raw) {
+    var value = raw.trim();
+    if (value.toLowerCase().startsWith('uploader:')) {
+      value = value.substring('uploader:'.length).trim();
+    }
+    return value;
+  }
+
   static bool isBlocked(
     MangaGallery gallery,
     List<Map<String, dynamic>> rules, {
@@ -24,7 +33,18 @@ class MangaBlockRules {
   }) {
     if (rules.isEmpty && builtInBlockedUsers.isEmpty) return false;
     final title = gallery.title;
-    final uploader = gallery.uploader ?? '';
+    var uploader = (gallery.uploader ?? '').trim();
+    if (uploader.isEmpty) {
+      for (final t in gallery.tags) {
+        if (t.namespace.trim().toLowerCase() == 'uploader') {
+          final key = t.key.trim();
+          if (key.isNotEmpty) {
+            uploader = key;
+            break;
+          }
+        }
+      }
+    }
     final tagValues = <String>[];
     for (final t in gallery.tags) {
       final ns = t.namespace.trim();
@@ -32,6 +52,10 @@ class MangaBlockRules {
       if (ns.isNotEmpty) tagValues.add(ns);
       if (key.isNotEmpty) tagValues.add(key);
       if (ns.isNotEmpty && key.isNotEmpty) tagValues.add('$ns:$key');
+    }
+    if (uploader.isNotEmpty) {
+      // 上传者同时以 tag 形式暴露，兼容 `attribute=10, uploader:xxx` 规则。
+      tagValues.add('uploader:$uploader');
     }
 
     if (useBuiltInBlockedUsers && builtInBlockedUsers.isNotEmpty) {
@@ -49,19 +73,24 @@ class MangaBlockRules {
       if (target != 0) continue; // 评论区规则不作用于画廊列表
       final attribute = _int(raw['attribute'], 0);
       final pattern = _int(raw['pattern'], 50);
-      final expr = (raw['expression'] ?? '').toString();
+      final expr = (raw['expression'] ?? '').toString().trim();
       if (expr.isEmpty) continue;
 
       final candidates = switch (attribute) {
         0 => [title],
         10 => tagValues,
-        20 => [uploader],
+        20 => uploader.isEmpty ? const <String>[] : [uploader],
         30 => [gallery.gid.toString()],
         _ => const <String>[],
       };
       if (candidates.isEmpty) continue;
 
-      final lowerExpr = expr.toLowerCase();
+      var lowerExpr = expr.toLowerCase();
+      // 兼容把上传者写成标签格式的规则：`uploader:名称`。
+      if (attribute == 20 && lowerExpr.startsWith('uploader:')) {
+        lowerExpr = lowerExpr.substring('uploader:'.length).trim();
+      }
+      if (lowerExpr.isEmpty) continue;
       final matched = switch (pattern) {
         0 => candidates.any((v) => v.toLowerCase() == lowerExpr),
         // 标题 / 标签的包含与排除统一忽略大小写，避免用户手动填 Translated

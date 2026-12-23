@@ -7,6 +7,7 @@ import 'eh_client.dart';
 import 'manga_block_rules.dart';
 import 'manga_desktop.dart';
 import 'manga_favorite_state.dart';
+import 'manga_image_loader.dart';
 import 'manga_models.dart';
 import 'manga_search_query.dart';
 import 'manga_store.dart';
@@ -327,6 +328,9 @@ class _MangaFeedPageState extends State<MangaFeedPage> {
       if (widget.trackLastSeen) {
         unawaited(_recordHomeBoundary(result.galleries));
       }
+      // 对齐 JHenTai：列表一返回就把本页封面全部加入预载队列，
+      // 不等待卡片滚入视口，打开列表/翻页时封面能尽快出来。
+      unawaited(MangaImageLoader.instance.prefetchGalleries(result.galleries));
       _restoreSavedOffsetIfReady();
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;

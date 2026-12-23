@@ -105,6 +105,7 @@ class MangaImage extends StatefulWidget {
 
 class _MangaImageState extends State<MangaImage> {
   late Future<Uint8List> _future;
+  Uint8List? _initialBytes;
 
   @override
   void initState() {
@@ -123,9 +124,15 @@ class _MangaImageState extends State<MangaImage> {
   void _load({bool force = false}) {
     final url = widget.url.trim();
     if (url.isEmpty) {
+      _initialBytes = null;
       _future = Future<Uint8List>.value(Uint8List(0));
       return;
     }
+    // 列表预载 / 返回上一页时，内存里已有字节就直接作为首帧数据，
+    // 避免 FutureBuilder 第一帧先画转圈占位再切图。
+    _initialBytes = (widget.maxBytes == null || widget.maxBytes! <= 0) && !force
+        ? MangaImageLoader.instance.peekMemory(url)
+        : null;
     _future = MangaImageLoader.instance
         .load(url, headers: widget.headers, force: force)
         .then(_maybeCompress);
@@ -180,6 +187,7 @@ class _MangaImageState extends State<MangaImage> {
       child = FutureBuilder<Uint8List>(
         key: ValueKey('${widget.url}|${widget.maxBytes ?? ''}'),
         future: _future,
+        initialData: _initialBytes,
         builder: (context, snap) {
           if (snap.hasError) {
             return _retryPlaceholder();
@@ -205,7 +213,7 @@ class _MangaImageState extends State<MangaImage> {
           return Image.memory(
             bytes,
             fit: widget.fit,
-            gaplessPlayback: false,
+            gaplessPlayback: true,
             filterQuality: FilterQuality.low,
             cacheWidth: widget.decodeWidth,
             width: double.infinity,
@@ -932,135 +940,157 @@ class _MangaGalleryCardState extends State<MangaGalleryCard> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Stack(
-                              fit: StackFit.passthrough,
-                              children: [
-                                MangaImage(
-                                  url: g.coverUrl,
-                                  radius: 0,
-                                  fit: BoxFit.fitWidth,
-                                  decodeWidth: 420,
-                                  expand: false,
-                                ),
-                                  Positioned.fill(
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                          colors: [
-                                            Colors.black.withValues(
-                                              alpha: 0.18,
-                                            ),
-                                            Colors.transparent,
-                                            Colors.black.withValues(
-                                              alpha: 0.58,
-                                            ),
-                                          ],
-                                          stops: const [0, 0.5, 1],
-                                        ),
+                            // 对齐 JHenTai 瀑布流卡片：先用封面元数据里的原始宽高
+                            // 算出固定占位高度，图片加载完成后卡片高度不再变化，
+                            // Masonry 也就不会整体重排闪烁。
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final ratioWidth =
+                                    g.coverWidth != null && g.coverWidth! > 0
+                                    ? g.coverWidth!
+                                    : 150.0;
+                                final ratioHeight =
+                                    g.coverHeight != null && g.coverHeight! > 0
+                                    ? g.coverHeight!
+                                    : 200.0;
+                                final fitted = applyBoxFit(
+                                  BoxFit.fitWidth,
+                                  Size(ratioWidth, ratioHeight),
+                                  Size(constraints.maxWidth, double.infinity),
+                                );
+                                return SizedBox(
+                                  height: fitted.destination.height,
+                                  width: double.infinity,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      MangaImage(
+                                        url: g.coverUrl,
+                                        radius: 0,
+                                        fit: BoxFit.contain,
+                                        decodeWidth: 420,
+                                        expand: true,
                                       ),
-                                    ),
-                                  ),
-                                  if (g.category.isNotEmpty)
-                                    Positioned(
-                                      left: 8,
-                                      top: 8,
-                                      child: MangaTagPill(
-                                        text: g.category,
-                                        compact: true,
-                                      ),
-                                    ),
-                                  if (g.pageCount != null)
-                                    Positioned(
-                                      right: 8,
-                                      top: 8,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.58,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            999,
-                                          ),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.16,
-                                            ),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          '${g.pageCount}P',
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (widget.footer != null)
-                                    Positioned(
-                                      left: 8,
-                                      bottom: 8,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.55,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            999,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          widget.footer!,
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.82,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  if (widget.selecting || widget.selected)
-                                    Positioned(
-                                      left: 8,
-                                      bottom: 8,
-                                      child: Container(
-                                        width: 24,
-                                        height: 24,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: widget.selected
-                                              ? const Color(0xFF4DA6FF)
-                                              : Colors.black.withValues(
-                                                  alpha: 0.48,
+                                      Positioned.fill(
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: [
+                                                Colors.black.withValues(
+                                                  alpha: 0.18,
                                                 ),
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 1.4,
+                                                Colors.transparent,
+                                                Colors.black.withValues(
+                                                  alpha: 0.58,
+                                                ),
+                                              ],
+                                              stops: const [0, 0.5, 1],
+                                            ),
                                           ),
                                         ),
-                                        child: widget.selected
-                                            ? const Icon(
-                                                Icons.check_rounded,
-                                                size: 16,
-                                                color: Colors.white,
-                                              )
-                                            : null,
                                       ),
-                                    ),
-                                ],
-                              ),
+                                      if (g.category.isNotEmpty)
+                                        Positioned(
+                                          left: 8,
+                                          top: 8,
+                                          child: MangaTagPill(
+                                            text: g.category,
+                                            compact: true,
+                                          ),
+                                        ),
+                                      if (g.pageCount != null)
+                                        Positioned(
+                                          right: 8,
+                                          top: 8,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.58,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.16,
+                                                ),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              '${g.pageCount}P',
+                                              style: const TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (widget.footer != null)
+                                        Positioned(
+                                          left: 8,
+                                          bottom: 8,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              widget.footer!,
+                                              style: TextStyle(
+                                                fontSize: 9.5,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.82,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (widget.selecting || widget.selected)
+                                        Positioned(
+                                          left: 8,
+                                          bottom: 8,
+                                          child: Container(
+                                            width: 24,
+                                            height: 24,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: widget.selected
+                                                  ? const Color(0xFF4DA6FF)
+                                                  : Colors.black.withValues(
+                                                      alpha: 0.48,
+                                                    ),
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 1.4,
+                                              ),
+                                            ),
+                                            child: widget.selected
+                                                ? const Icon(
+                                                    Icons.check_rounded,
+                                                    size: 16,
+                                                    color: Colors.white,
+                                                  )
+                                                : null,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
                               child: Column(
@@ -1082,6 +1112,9 @@ class _MangaGalleryCardState extends State<MangaGalleryCard> {
                                                 : const [],
                                           ),
                                     ),
+                                    // 对齐 JHenTai：最多 3 行，超出直接省略号。
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 6),
                                   Row(

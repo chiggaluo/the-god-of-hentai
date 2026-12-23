@@ -136,7 +136,8 @@ class MangaImageLoader {
     if (old != null) _memoryBytes -= old.length;
     _memory[key] = bytes;
     _memoryBytes += bytes.length;
-    while (_memory.length > _maxMemoryEntries || _memoryBytes > _maxMemoryBytes) {
+    while (_memory.length > _maxMemoryEntries ||
+        _memoryBytes > _maxMemoryBytes) {
       final firstKey = _memory.keys.first;
       final removed = _memory.remove(firstKey)!;
       _memoryBytes -= removed.length;
@@ -148,6 +149,13 @@ class MangaImageLoader {
     if (v == null) return null;
     _memory[key] = v;
     return v;
+  }
+
+  /// 同步读取已缓存的图片字节，供列表卡片首帧直接出图，避免先闪一下占位。
+  Uint8List? peekMemory(String rawUrl) {
+    final url = normalizeUrl(rawUrl);
+    if (url.isEmpty) return null;
+    return _getMemory(url);
   }
 
   int _hashUrl(String s) {
@@ -163,7 +171,9 @@ class MangaImageLoader {
     if (_cacheDir != null) return Directory(_cacheDir!);
     try {
       final base = await getTemporaryDirectory();
-      final dir = Directory('${base.path}${Platform.pathSeparator}manga_image_cache');
+      final dir = Directory(
+        '${base.path}${Platform.pathSeparator}manga_image_cache',
+      );
       if (!dir.existsSync()) dir.createSync(recursive: true);
       _cacheDir = dir.path;
       return dir;
@@ -172,10 +182,16 @@ class MangaImageLoader {
     }
   }
 
-  Future<Uint8List?> _readDisk(String key, String normalizedUrl, int expireMs) async {
+  Future<Uint8List?> _readDisk(
+    String key,
+    String normalizedUrl,
+    int expireMs,
+  ) async {
     final dir = await _getCacheDir();
     if (dir == null) return null;
-    final f = File('${dir.path}${Platform.pathSeparator}${_hashUrl(key).toRadixString(16)}_${normalizedUrl.length}.img');
+    final f = File(
+      '${dir.path}${Platform.pathSeparator}${_hashUrl(key).toRadixString(16)}_${normalizedUrl.length}.img',
+    );
     try {
       if (!f.existsSync()) return null;
       final stat = f.statSync();
@@ -191,10 +207,16 @@ class MangaImageLoader {
     }
   }
 
-  Future<void> _writeDisk(String key, String normalizedUrl, Uint8List bytes) async {
+  Future<void> _writeDisk(
+    String key,
+    String normalizedUrl,
+    Uint8List bytes,
+  ) async {
     final dir = await _getCacheDir();
     if (dir == null) return;
-    final f = File('${dir.path}${Platform.pathSeparator}${_hashUrl(key).toRadixString(16)}_${normalizedUrl.length}.img');
+    final f = File(
+      '${dir.path}${Platform.pathSeparator}${_hashUrl(key).toRadixString(16)}_${normalizedUrl.length}.img',
+    );
     try {
       await f.writeAsBytes(bytes, flush: false);
     } catch (_) {}
@@ -214,6 +236,30 @@ class MangaImageLoader {
       if (_waiters.isNotEmpty) {
         _waiters.removeFirst().complete();
       }
+    }
+  }
+
+  /// 对齐 JHenTai `BasePageLogic.postHandleNewGalleries`：
+  /// 列表返回后不等待，立刻把该页所有封面加入加载队列（内存 + 磁盘缓存）。
+  /// 这样即使卡片还没滚进视口，图片也已经下载/解码好；真正显示时
+  /// `peekMemory` 能直接取到字节，不再逐个转圈加载。
+  Future<void> prefetchGalleries(Iterable<MangaGallery> galleries) async {
+    final snap =
+        JhentaiStore.instance.cachedSnapshot ??
+        await JhentaiStore.instance.loadSnapshot();
+    if (!snap.preloadGalleryCover) return;
+    final urls = <String>[];
+    final seen = <String>{};
+    for (final gallery in galleries) {
+      final url = normalizeUrl(gallery.coverUrl);
+      if (url.isEmpty) continue;
+      if (seen.add(url)) urls.add(url);
+    }
+    for (final url in urls) {
+      // 与 JHenTai 相同：不 await，让所有封面并行排队（并发数由
+      // MangaImageLoader 的信号量 / 网络设置控制），失败静默忽略，
+      // 卡片真正显示时仍会自行重试。
+      load(url).then<void>((_) {}, onError: (Object _, StackTrace __) {});
     }
   }
 
@@ -254,7 +300,10 @@ class MangaImageLoader {
     } catch (_) {}
   }
 
-  Future<Uint8List> _loadInternal(String url, {Map<String, String>? headers}) async {
+  Future<Uint8List> _loadInternal(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
     final snap =
         JhentaiStore.instance.cachedSnapshot ??
         await JhentaiStore.instance.loadSnapshot();
@@ -263,7 +312,10 @@ class MangaImageLoader {
       _putMemory(url, disk);
       return disk;
     }
-    final bytes = await _limited(() => _download(url, headers, snap), snap.imageConcurrency);
+    final bytes = await _limited(
+      () => _download(url, headers, snap),
+      snap.imageConcurrency,
+    );
     _putMemory(url, bytes);
     unawaited(_writeDisk(url, url, bytes));
     return bytes;
@@ -282,7 +334,8 @@ class MangaImageLoader {
       final client = _pooledClient(snap, proxy: proxy, direct: forceDirect);
       try {
         final req = await client.getUrl(Uri.parse(url));
-        final h = headers ??
+        final h =
+            headers ??
             (JhentaiStore.instance.cachedSnapshot?.imageHeadersForUrl(url) ??
                 const <String, String>{});
         h.forEach((k, v) => req.headers.set(k, v));
@@ -300,7 +353,8 @@ class MangaImageLoader {
           throw HttpException('HTTP ${resp.statusCode}', uri: Uri.parse(url));
         }
         final bytes = await consolidateHttpClientResponseBytes(resp);
-        if (bytes.isEmpty) throw HttpException('empty image', uri: Uri.parse(url));
+        if (bytes.isEmpty)
+          throw HttpException('empty image', uri: Uri.parse(url));
         return bytes;
       } on HttpException catch (e) {
         final status = e.message.startsWith('HTTP ')
@@ -343,9 +397,12 @@ class MangaImageLoader {
     while (_decoded.length > _maxDecodedEntries) {
       _decoded.remove(_decoded.keys.first);
     }
-    future.then<void>((_) {}, onError: (Object _, StackTrace __) {
-      if (identical(_decoded[url], future)) _decoded.remove(url);
-    });
+    future.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {
+        if (identical(_decoded[url], future)) _decoded.remove(url);
+      },
+    );
     return future;
   }
 

@@ -971,6 +971,45 @@ class JhentaiStore {
     return true;
   }
 
+  /// 把上传者加入本地屏蔽规则。上传者在标签体系里是 `uploader:名称`，
+  /// 因此按 tag / equal（attribute=10）保存；同时兼容旧的 attribute=20 规则。
+  Future<bool> addUploaderBlockRule(String uploader) async {
+    final name = MangaBlockRules.normalizeUploader(uploader);
+    if (name.isEmpty) return false;
+    final tagExpr = 'uploader:$name';
+    final normalizedTag = tagExpr.toLowerCase();
+    final normalizedName = name.toLowerCase();
+    final snap = await loadSnapshot();
+    final exists = snap.blockRules.any((r) {
+      final target = r['target'] is num ? (r['target'] as num).toInt() : 0;
+      final attribute = r['attribute'] is num
+          ? (r['attribute'] as num).toInt()
+          : 0;
+      final pattern = r['pattern'] is num ? (r['pattern'] as num).toInt() : 50;
+      final existing = (r['expression'] ?? '').toString().trim().toLowerCase();
+      if (target != 0 || (pattern != 0 && pattern != 50)) return false;
+      if (attribute == 20) {
+        final existingName = MangaBlockRules.normalizeUploader(
+          existing,
+        ).toLowerCase();
+        return existingName == normalizedName;
+      }
+      return attribute == 10 &&
+          (existing == normalizedTag || existing == normalizedName);
+    });
+    if (exists) return false;
+    final groupId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+    await upsertBlockRule({
+      'group_id': groupId,
+      'target': 0,
+      'attribute': 10,
+      'pattern': 0,
+      'expression': tagExpr,
+    });
+    await bumpBlockRuleVersion();
+    return true;
+  }
+
   Future<List<Map<String, dynamic>>> loadBlockRules() async {
     await _ensureDb();
     if (_db == null) return const [];

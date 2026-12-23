@@ -6,6 +6,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 import 'eh_client.dart';
 import 'eh_parser.dart';
+import 'manga_block_rules.dart';
 import 'manga_favorite_state.dart';
 import 'manga_models.dart';
 import 'manga_pages.dart';
@@ -49,6 +50,14 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   String? _error;
   int? _readIndex;
   MangaSettingsSnapshot? _snap;
+
+  MangaDetail get _displayDetail =>
+      _detail ??
+      MangaDetail(
+        gallery: widget.gallery,
+        favoriteTagIndex: widget.gallery.favoriteTagIndex,
+        favoriteTagName: widget.gallery.favoriteTagName,
+      );
 
   @override
   void initState() {
@@ -273,10 +282,20 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         categoryName: categoryName,
       );
       if (!mounted) return;
+      setState(() {
+        final current = _detail;
+        if (current != null && current.gallery.gid == detail.gallery.gid) {
+          _detail = current.copyWithFavorite(
+            categoryIndex: categoryIndex,
+            categoryName: categoryName,
+          );
+        }
+      });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
-      await _loadAll(showSpinner: false, forceRefresh: true);
+      // 收藏状态已经在本地立即更新；不再强制重新下载整页详情，
+      // 避免原站限流或网络抖动把已经成功的收藏误报成“刷新失败”。
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -585,6 +604,79 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     );
   }
 
+  Future<void> _blockUploader(String uploader) async {
+    final name = MangaBlockRules.normalizeUploader(uploader);
+    if (name.isEmpty) return;
+    final added = await JhentaiStore.instance.addUploaderBlockRule(name);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(added ? '已加入本地屏蔽上传者：$name' : '这个上传者已经在本地屏蔽规则中')),
+    );
+  }
+
+  Future<void> _showUploaderContextMenu(
+    String uploader,
+    Offset globalPosition,
+  ) async {
+    final name = MangaBlockRules.normalizeUploader(uploader);
+    if (name.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      useSafeArea: false,
+      barrierColor: Colors.transparent,
+      builder: (dialogContext) {
+        void closeThen(VoidCallback action) {
+          Navigator.of(dialogContext).pop();
+          action();
+        }
+
+        final items = <ContextMenuButtonItem>[
+          ContextMenuButtonItem(
+            type: ContextMenuButtonType.copy,
+            onPressed: () => closeThen(() async {
+              await Clipboard.setData(ClipboardData(text: name));
+              if (!mounted) return;
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text('已复制上传者：$name')));
+            }),
+          ),
+          ContextMenuButtonItem(
+            label: '在软件内搜索上传者',
+            onPressed: () => closeThen(() => _searchSelected('uploader:$name')),
+          ),
+          ContextMenuButtonItem(
+            label: '本地屏蔽上传者',
+            onPressed: () => closeThen(() => _blockUploader(name)),
+          ),
+        ];
+        return Material(
+          type: MaterialType.transparency,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(dialogContext).maybePop(),
+                  onSecondaryTap: () => Navigator.of(dialogContext).maybePop(),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              Positioned.fill(
+                child: AdaptiveTextSelectionToolbar.buttonItems(
+                  anchors: TextSelectionToolbarAnchors(
+                    primaryAnchor: globalPosition,
+                  ),
+                  buttonItems: items,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   /// 把选中的标题片段新增到快速搜索（名称和关键词都使用选中的文本）。
   Future<void> _addQuickSearchSelected(String text) async {
     final expr = text.trim();
@@ -687,11 +779,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: _loading && _detail == null
-                      ? const Center(child: CircularProgressIndicator())
-                      : _error != null && _detail == null
+                  // 对齐 JHenTai：列表传入的 gallery 本身已有标题、封面、上传者等
+                  // 信息，进入详情后立即先渲染页面头部，再在后台补齐标签、评论
+                  // 与缩略图，不再整页转圈等待网络返回。
+                  child: _error != null && _detail == null
                       ? _buildRefreshableError()
-                      : _buildContent(context),
+                      : _buildContent(context, _displayDetail),
                 ),
                 if (_detail != null)
                   Positioned(
@@ -754,8 +847,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     );
   }
 
-  Widget _buildContent(BuildContext context) {
-    final detail = _detail!;
+  Widget _buildContent(BuildContext context, MangaDetail detail) {
     final pageCount = detail.gallery.pageCount ?? _thumbs.length;
     return RefreshIndicator(
       onRefresh: () => _loadAll(
@@ -831,7 +923,33 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               ),
             ),
           ),
-          if (_thumbs.isEmpty)
+          if (_thumbs.isEmpty && _loading && _detail == null && _error == null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 18, 24, 36),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '正在加载详情与缩略图…',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Colors.white.withValues(alpha: 0.56),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (_thumbs.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -971,58 +1089,112 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           ),
           ('画廊种类', category.isEmpty ? '—' : category),
         ];
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: coverWidth, child: _buildCover(g, pageCount)),
-            SizedBox(width: compact ? 14 : 20),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _selectableTitle(
-                    title,
-                    style: TextStyle(
-                      fontSize: compact ? 16 : 19,
-                      fontWeight: FontWeight.w800,
-                      height: 1.28,
-                    ),
-                    maxLines: 3,
-                  ),
-                  if (jpTitle.isNotEmpty && jpTitle != g.title) ...[
-                    const SizedBox(height: 4),
-                    _selectableTitle(
-                      jpTitle,
-                      style: TextStyle(
-                        fontSize: compact ? 11 : 12.5,
-                        height: 1.35,
-                        color: Colors.white.withValues(alpha: 0.46),
-                      ),
-                      maxLines: 1,
-                    ),
-                  ],
-                  const SizedBox(height: 7),
-                  Text(
-                    '上传者：${uploader.isEmpty ? '未知' : uploader}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: compact ? 11.5 : 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.62),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  for (final row in metaRows)
-                    _buildMetaRow(
-                      label: row.$1,
-                      value: row.$2,
-                      compact: compact,
-                    ),
-                ],
+        final coverRatioW = g.coverWidth;
+        final coverRatioH = g.coverHeight;
+        final reservedCoverHeight =
+            coverRatioW != null &&
+                coverRatioH != null &&
+                coverRatioW > 0 &&
+                coverRatioH > 0
+            ? coverWidth * coverRatioH / coverRatioW
+            : null;
+        // 注意：不能用 DefaultTextStyle.merge(maxLines: null)，因为 merge 的
+        // null 表示沿用父级限制。必须用 DefaultTextStyle 构造器把 maxLines
+        // 显式重置为 null，并指定 overflow: visible / softWrap: true，
+        // 否则“上传时间”等字段会继承外层 maxLines:1 + ellipsis 变成
+        // `2026-12-23...`，把小时和分钟藏起来。
+        final parentTextStyle = DefaultTextStyle.of(context);
+        return DefaultTextStyle(
+          style: parentTextStyle.style.copyWith(overflow: TextOverflow.visible),
+          textAlign: parentTextStyle.textAlign ?? TextAlign.start,
+          softWrap: true,
+          overflow: TextOverflow.visible,
+          maxLines: null,
+          textWidthBasis: parentTextStyle.textWidthBasis,
+          textHeightBehavior: parentTextStyle.textHeightBehavior,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: coverWidth,
+                height: reservedCoverHeight,
+                child: _buildCover(
+                  g,
+                  pageCount,
+                  fillReserved: reservedCoverHeight != null,
+                ),
               ),
-            ),
-          ],
+              SizedBox(width: compact ? 14 : 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _selectableTitle(
+                      title,
+                      style: TextStyle(
+                        fontSize: compact ? 16 : 19,
+                        fontWeight: FontWeight.w800,
+                        height: 1.28,
+                      ),
+                    ),
+                    if (jpTitle.isNotEmpty && jpTitle != g.title) ...[
+                      const SizedBox(height: 4),
+                      _selectableTitle(
+                        jpTitle,
+                        style: TextStyle(
+                          fontSize: compact ? 11 : 12.5,
+                          height: 1.35,
+                          color: Colors.white.withValues(alpha: 0.46),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 7),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: uploader.isEmpty
+                          ? null
+                          : () => _searchSelected('uploader:$uploader'),
+                      onSecondaryTapDown: uploader.isEmpty
+                          ? null
+                          : (details) => _showUploaderContextMenu(
+                              uploader,
+                              details.globalPosition,
+                            ),
+                      onLongPressStart: uploader.isEmpty
+                          ? null
+                          : (details) => _showUploaderContextMenu(
+                              uploader,
+                              details.globalPosition,
+                            ),
+                      child: MouseRegion(
+                        cursor: uploader.isEmpty
+                            ? SystemMouseCursors.basic
+                            : SystemMouseCursors.click,
+                        child: Text(
+                          '上传者：${uploader.isEmpty ? '未知' : uploader}',
+                          maxLines: null,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
+                          style: TextStyle(
+                            fontSize: compact ? 11.5 : 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withValues(alpha: 0.62),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    for (final row in metaRows)
+                      _buildMetaRow(
+                        label: row.$1,
+                        value: row.$2,
+                        compact: compact,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -1042,6 +1214,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             width: compact ? 66 : 76,
             child: Text(
               label,
+              maxLines: null,
+              softWrap: true,
+              overflow: TextOverflow.visible,
               style: TextStyle(
                 fontSize: compact ? 11 : 11.5,
                 height: 1.3,
@@ -1052,8 +1227,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           Expanded(
             child: Text(
               value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: null,
+              softWrap: true,
+              overflow: TextOverflow.visible,
               style: TextStyle(
                 fontSize: compact ? 11.5 : 12,
                 height: 1.3,
@@ -1082,7 +1258,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     );
   }
 
-  Widget _buildCover(MangaGallery g, int pageCount) {
+  Widget _buildCover(
+    MangaGallery g,
+    int pageCount, {
+    bool fillReserved = false,
+  }) {
     final progress = pageCount > 0 && _readIndex != null
         ? ((_readIndex! + 1) / pageCount).clamp(0.0, 1.0)
         : 0.0;
@@ -1094,8 +1274,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           MangaImage(
             url: g.coverUrl,
             radius: 0,
-            fit: BoxFit.fitWidth,
-            expand: false,
+            fit: fillReserved ? BoxFit.contain : BoxFit.fitWidth,
+            expand: fillReserved,
             backgroundColor: Colors.black.withValues(alpha: 0.22),
           ),
           Positioned.fill(

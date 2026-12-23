@@ -31,9 +31,10 @@ class _ExPagePacer {
   Future<void> _tail = Future<void>.value();
   DateTime _lastStarted = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// 两次页面请求的最小间隔。JHenTai 正常翻页时通常远低于此频率，1.2 秒
-  /// 既能保证阅读预取不卡顿，也能避免被原站判定为自动化抓取。
-  static const Duration minGap = Duration(milliseconds: 1200);
+  /// 两次页面请求的最小间隔。JHenTai 本身没有 1.2 秒级别的强制等待，
+  /// 这里保留一个很短的串行间隔防止连续翻页/阅读预取把 IP 打进临时封禁，
+  /// 同时避免打开详情页时被明显卡住。
+  static const Duration minGap = Duration(milliseconds: 350);
 
   Future<T> run<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -81,6 +82,7 @@ class EhClient {
     MangaSettingsSnapshot snap, {
     String? proxyOverride,
     bool direct = false,
+    bool fresh = false,
   }) async {
     final connect = snap.connectTimeoutMs;
     final receive = snap.receiveTimeoutMs;
@@ -96,8 +98,10 @@ class EhClient {
       snap.receiveTimeoutMs,
       snap.perHostProxyRouting,
     ].join('|');
-    final pooled = _dioPool[poolKey];
-    if (pooled != null) return pooled;
+    if (!fresh) {
+      final pooled = _dioPool[poolKey];
+      if (pooled != null) return pooled;
+    }
     final client = HttpClient()
       ..connectionTimeout = Duration(milliseconds: connect.clamp(3000, 60000))
       // 长期保留 Keep-Alive 连接，回看已浏览页面或连续分页时无需重复握手。
@@ -123,6 +127,7 @@ class EhClient {
         },
       ),
     )..httpClientAdapter = adapter;
+    if (fresh) return dio;
     if (_dioPool.length > 8) {
       final oldest = _dioPool.keys.first;
       try {
@@ -917,6 +922,23 @@ class EhClient {
     }
   }
 
+  Future<MangaDetail> _parseDetailPageOffThread(
+    String body,
+    MangaGallery base,
+    String baseUrl,
+  ) async {
+    if (body.length < 6000) {
+      return EhParser.parseDetailPage(body, base: base, baseUrl: baseUrl);
+    }
+    try {
+      return await Isolate.run(
+        () => EhParser.parseDetailPage(body, base: base, baseUrl: baseUrl),
+      );
+    } catch (_) {
+      return EhParser.parseDetailPage(body, base: base, baseUrl: baseUrl);
+    }
+  }
+
   Future<MangaPageResult> _cachedGalleryPage({
     required String rawCacheKey,
     required String base,
@@ -1163,11 +1185,7 @@ class EhClient {
       if (running != null) return running;
       final disk = await AudioHttpCache.readText(diskKey, ttl);
       if (disk != null) {
-        final parsed = EhParser.parseDetailPage(
-          disk,
-          base: gallery,
-          baseUrl: base,
-        );
+        final parsed = await _parseDetailPageOffThread(disk, gallery, base);
         _detailCache[memKey] = (detail: parsed, at: DateTime.now());
         return parsed;
       }
@@ -1187,11 +1205,7 @@ class EhClient {
           if (thumbPage == 0) 'hc': '1',
         },
       );
-      final detail = EhParser.parseDetailPage(
-        r.body,
-        base: gallery,
-        baseUrl: r.base,
-      );
+      final detail = await _parseDetailPageOffThread(r.body, gallery, r.base);
       await AudioHttpCache.writeText(diskKey, r.body);
       _detailCache[memKey] = (detail: detail, at: DateTime.now());
       if (_detailCache.length > 80) {
@@ -1211,11 +1225,7 @@ class EhClient {
           allowStale: true,
         );
         if (stale != null) {
-          final parsed = EhParser.parseDetailPage(
-            stale,
-            base: gallery,
-            baseUrl: base,
-          );
+          final parsed = await _parseDetailPageOffThread(stale, gallery, base);
           _detailCache[memKey] = (detail: parsed, at: DateTime.now());
           return parsed;
         }
@@ -1280,44 +1290,143 @@ class EhClient {
       snap = await snapshot(force: true);
     }
     final base = _baseFor(snap);
-    final dio = await _makeDio(snap);
     final removing = categoryIndex == null;
-    try {
-      final resp = await dio.post<String>(
-        '$base/gallerypopups.php',
-        queryParameters: {
-          'gid': gallery.gid,
-          't': gallery.token,
-          'act': 'addfav',
-        },
-        data: removing
-            ? {
-                'favcat': 'favdel',
-                'favnote': '',
-                'apply': 'Apply Changes',
-                'update': '1',
-              }
-            : {
-                'favcat': '$categoryIndex',
-                'favnote': '',
-                'apply': 'Add to Favorites',
-                'update': '1',
-              },
-        options: Options(
-          contentType: Headers.formUrlEncodedContentType,
-          responseType: ResponseType.plain,
-          validateStatus: (_) => true,
-        ),
-      );
-      if ((resp.statusCode ?? 500) >= 400) {
-        throw MangaException('修改收藏失败：HTTP ${resp.statusCode}');
+    const maxAttempts = 3;
+    String? lastFailure;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      // 收藏是写操作，必须使用全新的连接，不能复用可能已被代理/服务器
+      // 静默关闭的 Keep-Alive 连接；失败时自动重试（同一收藏夹重复提交是幂等的）。
+      final dio = await _makeDio(snap, fresh: true);
+      try {
+        final resp = await dio.post<String>(
+          '$base/gallerypopups.php',
+          queryParameters: {
+            'gid': gallery.gid,
+            't': gallery.token,
+            'act': 'addfav',
+          },
+          data: removing
+              ? {
+                  'favcat': 'favdel',
+                  'favnote': '',
+                  'apply': 'Apply Changes',
+                  'update': '1',
+                }
+              : {
+                  'favcat': '$categoryIndex',
+                  'favnote': '',
+                  'apply': 'Add to Favorites',
+                  'update': '1',
+                },
+          options: Options(
+            contentType: Headers.formUrlEncodedContentType,
+            responseType: ResponseType.plain,
+            validateStatus: (_) => true,
+            followRedirects: false,
+            sendTimeout: const Duration(seconds: 20),
+            receiveTimeout: Duration(
+              milliseconds: snap.receiveTimeoutMs.clamp(15000, 45000),
+            ),
+          ),
+        );
+        final status = resp.statusCode ?? 0;
+        final body = resp.data ?? '';
+        if (status >= 300 && status < 400) {
+          final location = (resp.headers.value('location') ?? '').trim();
+          final host = Uri.tryParse(location)?.host.toLowerCase() ?? '';
+          if (host == 'exhentai.org' || host.endsWith('.exhentai.org')) {
+            // 原站有时以站内跳转作为成功结果；不继续下载整页，避免误报超时。
+          } else if (location.toLowerCase().contains('login') ||
+              host == 'e-hentai.org' ||
+              host.endsWith('.e-hentai.org')) {
+            throw MangaException('修改收藏失败：ExHentai 登录状态已失效，请重新登录。');
+          } else {
+            throw MangaException('修改收藏失败：原站返回了异常跳转（HTTP $status）。');
+          }
+        } else if (status >= 400) {
+          if (status >= 500 && attempt < maxAttempts) {
+            lastFailure = '服务器暂时不可用（HTTP $status）';
+            await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+            continue;
+          }
+          throw MangaException('修改收藏失败：HTTP $status');
+        } else {
+          final failReason = _favoriteResponseError(body);
+          if (failReason != null) {
+            throw MangaException('修改收藏失败：$failReason');
+          }
+        }
+        if (!removing && snap.autoAddFavorite) {
+          await _appendToCurrentPoolIfNeeded(gallery);
+        }
+        invalidateDetailCache(gallery.gid);
+        return;
+      } on DioException catch (e) {
+        lastFailure = _describeDioFailure(e);
+        if (attempt < maxAttempts) {
+          await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+          continue;
+        }
+      } finally {
+        try {
+          dio.close(force: true);
+        } catch (_) {}
       }
-      if (!removing && snap.autoAddFavorite) {
-        await _appendToCurrentPoolIfNeeded(gallery);
+    }
+    throw MangaException('修改收藏失败：${lastFailure ?? '请稍后重试。'}');
+  }
+
+  String? _favoriteResponseError(String body) {
+    final lower = body.toLowerCase();
+    if (lower.contains('no gallery specified') ||
+        lower.contains('invalid gallery')) {
+      return '没有找到这个画廊（链接或令牌可能已失效）';
+    }
+    if (lower.contains('not logged in') ||
+        lower.contains('must be logged in') ||
+        lower.contains('you are not logged in')) {
+      return 'ExHentai 登录状态已失效，请重新登录';
+    }
+    if (lower.contains('temporarily banned') ||
+        lower.contains('excessive pageloads')) {
+      return '当前 IP 被 ExHentai 临时限制访问，请稍后再试';
+    }
+    if (lower.contains('this gallery does not exist') ||
+        lower.contains('gallery not found')) {
+      return '画廊不存在或已被删除';
+    }
+    return null;
+  }
+
+  String _describeDioFailure(DioException e) {
+    String detail(Object? value) {
+      var s = (value ?? '').toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (s.startsWith('HttpException: ')) {
+        s = s.substring('HttpException: '.length);
       }
-      invalidateDetailCache(gallery.gid);
-    } on DioException catch (e) {
-      throw MangaException('修改收藏失败：${e.message ?? e.type.name}');
+      if (s.startsWith('SocketException: ')) {
+        s = s.substring('SocketException: '.length);
+      }
+      if (s.length > 140) s = '${s.substring(0, 140)}…';
+      return s;
+    }
+
+    switch (e.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return '请求超时，请检查网络或代理后重试';
+      case DioExceptionType.connectionError:
+        final d = detail(e.error);
+        return d.isEmpty ? '无法连接 ExHentai，请检查网络或代理' : '无法连接 ExHentai：$d';
+      case DioExceptionType.badCertificate:
+        return 'HTTPS 证书校验失败';
+      case DioExceptionType.cancel:
+        return '请求已取消';
+      default:
+        final d = detail(e.error ?? e.message);
+        return d.isEmpty ? '连接异常，请稍后重试' : '连接异常：$d';
     }
   }
 

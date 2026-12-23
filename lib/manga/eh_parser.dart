@@ -88,12 +88,43 @@ class EhParser {
     return (gid: gid, token: m.group(2)!);
   }
 
-  static String _parseCover(dom.Element? img) {
-    if (img == null) return '';
+  /// 对齐 JHenTai `_parseCompactGalleryCover`：列表封面 img 的 style 里带有
+  /// `height:296px;width:250px`，解析出来交给瀑布流提前预留封面尺寸。
+  static ({double? width, double? height}) _parseCoverSize(String? style) {
+    if (style == null || style.isEmpty) return (width: null, height: null);
+    final width = double.tryParse(
+      RegExp(
+            r'(?:^|[;\s])width\s*:\s*(\d+(?:\.\d+)?)px',
+            caseSensitive: false,
+          ).firstMatch(style)?.group(1) ??
+          '',
+    );
+    final height = double.tryParse(
+      RegExp(
+            r'(?:^|[;\s])height\s*:\s*(\d+(?:\.\d+)?)px',
+            caseSensitive: false,
+          ).firstMatch(style)?.group(1) ??
+          '',
+    );
+    return (width: width, height: height);
+  }
+
+  static ({String url, double? width, double? height}) _parseCover(
+    dom.Element? img,
+  ) {
+    if (img == null) return (url: '', width: null, height: null);
     var url = img.attributes['data-src'] ?? img.attributes['src'] ?? '';
     if (url.startsWith('data:')) url = img.attributes['data-src'] ?? '';
     if (url.startsWith('//')) url = 'https:$url';
-    return url.replaceAll(r'\/', '/');
+    final size = _parseCoverSize(img.attributes['style']);
+    final width = size.width ?? double.tryParse(img.attributes['width'] ?? '');
+    final height =
+        size.height ?? double.tryParse(img.attributes['height'] ?? '');
+    return (
+      url: url.replaceAll(r'\/', '/'),
+      width: width != null && width > 0 ? width : null,
+      height: height != null && height > 0 ? height : null,
+    );
   }
 
   static String _parseBackgroundUrl(String style) {
@@ -416,7 +447,9 @@ class EhParser {
       token: parsed.token,
       title: title.trim(),
       category: _category(row, mode),
-      coverUrl: cover,
+      coverUrl: cover.url,
+      coverWidth: cover.width,
+      coverHeight: cover.height,
       pageCount: _pageCount(row, mode),
       rating: _ratingFrom(row.querySelector('.ir')?.parent ?? row),
       favoriteTagIndex: favIndex,
@@ -457,6 +490,7 @@ class EhParser {
       cover = meta?.attributes['content'] ?? '';
     }
     if (cover.startsWith('//')) cover = 'https:$cover';
+    final detailCoverSize = _parseCoverSize(coverStyle);
 
     // E-Hentai 的真实 HTML 里 `#gdd` 表格没有显式 tbody，按标签解析信息行。
     final info = <String, String>{};
@@ -625,6 +659,8 @@ class EhParser {
       title: title.isEmpty ? base.title : title,
       category: category.isEmpty ? base.category : category,
       coverUrl: cover.isEmpty ? base.coverUrl : cover,
+      coverWidth: detailCoverSize.width ?? base.coverWidth,
+      coverHeight: detailCoverSize.height ?? base.coverHeight,
       pageCount: pageCount,
       rating: rating == 0 ? base.rating : rating,
       favoriteTagIndex: favoriteTagIndex,

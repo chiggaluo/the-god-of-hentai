@@ -56,6 +56,8 @@ class MangaGallery {
     required this.title,
     this.category = '',
     this.coverUrl = '',
+    this.coverWidth,
+    this.coverHeight,
     this.pageCount,
     this.rating = 0,
     this.favoriteTagIndex,
@@ -72,6 +74,12 @@ class MangaGallery {
   final String title;
   final String category;
   final String coverUrl;
+
+  /// 封面在列表页样式中的原始显示宽高（对齐 JHenTai 的 GalleryImage.width/height）。
+  /// 瀑布流卡片在图片下载前用它们先算出固定占位尺寸，避免封面加载完成后
+  /// 撑高卡片导致整个 Masonry 列表重排闪烁。
+  final double? coverWidth;
+  final double? coverHeight;
   final int? pageCount;
   final double rating;
   final int? favoriteTagIndex;
@@ -107,11 +115,17 @@ class MangaGallery {
     final match = RegExp(r'/g/(\d+)/([0-9A-Za-z]+)').firstMatch(url);
     final gid = int.tryParse(match?.group(1) ?? '') ?? fallbackGid ?? 0;
     final token = match?.group(2) ?? (map['token'] ?? '').toString();
-    final rawCover = map['coverUrl'] ?? '';
+    final rawCover = map['coverUrl'] ?? map['cover'] ?? '';
     String coverUrl = rawCover.toString();
+    double? coverWidth;
+    double? coverHeight;
     if (rawCover is Map) {
       coverUrl = (rawCover['url'] ?? '').toString();
+      coverWidth = (rawCover['width'] as num?)?.toDouble();
+      coverHeight = (rawCover['height'] as num?)?.toDouble();
     }
+    coverWidth ??= (map['coverWidth'] as num?)?.toDouble();
+    coverHeight ??= (map['coverHeight'] as num?)?.toDouble();
     final rawTags = map['tags'];
     final tags = <MangaTag>[];
     if (rawTags is List) {
@@ -145,6 +159,8 @@ class MangaGallery {
       title: (map['title'] ?? '').toString(),
       category: (map['category'] ?? '').toString(),
       coverUrl: coverUrl,
+      coverWidth: coverWidth,
+      coverHeight: coverHeight,
       pageCount: (map['pageCount'] as num?)?.toInt(),
       rating: (map['rating'] as num?)?.toDouble() ?? 0,
       favoriteTagIndex: (map['favoriteTagIndex'] as num?)?.toInt(),
@@ -163,6 +179,8 @@ class MangaGallery {
       'title': title,
       'category': category,
       'coverUrl': coverUrl,
+      'coverWidth': coverWidth,
+      'coverHeight': coverHeight,
       'pageCount': pageCount,
       'rating': rating,
       'language': language.isEmpty ? null : language,
@@ -180,6 +198,8 @@ class MangaGallery {
       title: title,
       category: category,
       coverUrl: coverUrl,
+      coverWidth: coverWidth,
+      coverHeight: coverHeight,
       pageCount: pageCount,
       rating: rating,
       favoriteTagIndex: categoryIndex,
@@ -196,6 +216,8 @@ class MangaGallery {
     String? title,
     String? category,
     String? coverUrl,
+    double? coverWidth,
+    double? coverHeight,
     int? pageCount,
     double? rating,
     int? favoriteTagIndex,
@@ -210,6 +232,8 @@ class MangaGallery {
       title: title ?? this.title,
       category: category ?? this.category,
       coverUrl: coverUrl ?? this.coverUrl,
+      coverWidth: coverWidth ?? this.coverWidth,
+      coverHeight: coverHeight ?? this.coverHeight,
       pageCount: pageCount ?? this.pageCount,
       rating: rating ?? this.rating,
       favoriteTagIndex: favoriteTagIndex ?? this.favoriteTagIndex,
@@ -333,6 +357,38 @@ class MangaDetail {
       favoriteTagName: favoriteTagName,
       realRating: averageRating ?? realRating,
       favoriteCount: favoriteCount,
+      size: size,
+      ratingCount: ratingCount,
+      hasRated: hasRated,
+      apiKey: apiKey,
+      comments: comments,
+    );
+  }
+
+  /// 收藏/移出收藏夹成功后立即更新本地详情，不依赖重新抓取整页详情。
+  MangaDetail copyWithFavorite({int? categoryIndex, String? categoryName}) {
+    final wasFavorite =
+        favoriteTagIndex != null ||
+        favoriteTagName != null ||
+        gallery.isFavorite;
+    final nowFavorite = categoryIndex != null || categoryName != null;
+    final nextCount = !wasFavorite && nowFavorite
+        ? favoriteCount + 1
+        : wasFavorite && !nowFavorite && favoriteCount > 0
+        ? favoriteCount - 1
+        : favoriteCount;
+    return MangaDetail(
+      gallery: gallery.copyWithFavorite(
+        categoryIndex: categoryIndex,
+        categoryName: categoryName,
+      ),
+      japaneseTitle: japaneseTitle,
+      thumbnails: thumbnails,
+      thumbsPageCount: thumbsPageCount,
+      favoriteTagIndex: categoryIndex,
+      favoriteTagName: categoryName,
+      realRating: realRating,
+      favoriteCount: nextCount,
       size: size,
       ratingCount: ratingCount,
       hasRated: hasRated,
@@ -555,6 +611,11 @@ class MangaSettingsSnapshot {
     'enableQuickSearchDrawerGesture',
     fallback: true,
   );
+
+  /// 对齐 JHenTai 的 `preloadGalleryCover`：列表返回后立刻预载所有封面，
+  /// 滚动到卡片时可以直接从内存/磁盘缓存出图。
+  bool get preloadGalleryCover =>
+      boolOf('preferenceSetting', 'preloadGalleryCover', fallback: true);
 
   bool get preferJapaneseTitle => boolOf('siteSetting', 'preferJapaneseTitle');
   bool get isLargeThumbnail => boolOf('siteSetting', 'isLargeThumbnail');
