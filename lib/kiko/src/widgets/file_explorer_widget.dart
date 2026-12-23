@@ -120,7 +120,7 @@ class _FileExplorerWidgetState extends ConsumerState<FileExplorerWidget> {
 
   final SubtitleMatchLoader _subtitleMatchLoader = const SubtitleMatchLoader();
   final FileExplorerTapResolver _tapResolver = const FileExplorerTapResolver(
-    videoBeforeAudio: true,
+    videoBeforeAudio: false,
   );
   final AudioPlaybackPlanBuilder _audioPlaybackPlanBuilder =
       const AudioPlaybackPlanBuilder();

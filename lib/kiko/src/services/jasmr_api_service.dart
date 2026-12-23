@@ -135,7 +135,7 @@ class JasmrApiService {
 
   /// 关键词搜索。站点搜索路由为 `/search/{keyword}/`；若被拦截则回退到 `?s=`。
   /// 清理各页面带过来的搜索词：去掉「RJ号:」「声优:」「标签:」等条件前缀，
-/// 否则会拼出 `/search/RJ号: RJ01234567/` 这种查不到东西的地址。
+  /// 否则会拼出 `/search/RJ号: RJ01234567/` 这种查不到东西的地址。
   String _sanitizeSearchQuery(String raw) {
     var q = raw.trim();
     q = q.replaceAll(
@@ -213,10 +213,7 @@ class JasmrApiService {
     final pageUrl = work.pageUrl;
     if (pageUrl == null || pageUrl.isEmpty) return work;
 
-    final body = await _getHtml(
-      pageUrl,
-      ttl: const Duration(hours: 2),
-    );
+    final body = await _getHtml(pageUrl, ttl: const Duration(hours: 2));
     if (_isChallengeBody(body)) {
       throw const JasmrApiException(challengeRequiredMessage, statusCode: 403);
     }
@@ -268,8 +265,12 @@ class JasmrApiService {
     if (audioUrl == null && rjCode != null && rjCode.isNotEmpty) {
       audioUrl = await _resolveFallbackAudio(rjCode);
     }
+    // 以实际媒体地址的扩展名为准：页面可能用 <video> 标签承载 MP3/WAV
+    // 等纯音频；这类资源必须保持走音频播放器。
+    final audioOnly = VideoUrlUtils.isAudioUrl(audioUrl);
     final isVideo =
-        videoFromPage != null || VideoUrlUtils.isVideoUrl(audioUrl);
+        !audioOnly &&
+        (videoFromPage != null || VideoUrlUtils.isVideoUrl(audioUrl));
 
     final chapters = _parseChapters(doc);
     final meta = _parseCommentMetadata(body);
@@ -373,7 +374,9 @@ class JasmrApiService {
         body.trim().isNotEmpty &&
         !_isChallengeBody(body) &&
         !_isCfMitigated(response)) {
-      JasmrWebBridge.diag('warmUp ok url=$url status=$status len=${body.length}');
+      JasmrWebBridge.diag(
+        'warmUp ok url=$url status=$status len=${body.length}',
+      );
       await AudioHttpCache.writeText(cacheKey, body);
       return body;
     }
@@ -425,11 +428,7 @@ class JasmrApiService {
         await AudioHttpCache.writeText(key, body);
         return body;
       } catch (_) {
-        final stale = await AudioHttpCache.readText(
-          key,
-          ttl,
-          allowStale: true,
-        );
+        final stale = await AudioHttpCache.readText(key, ttl, allowStale: true);
         if (stale != null) return stale;
         rethrow;
       }

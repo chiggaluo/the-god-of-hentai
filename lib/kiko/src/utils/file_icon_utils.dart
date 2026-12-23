@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/work.dart';
+import 'video_url_utils.dart';
 
 /// 文件图标工具类
 /// 用于根据文件类型返回对应的图标和颜色
@@ -151,16 +152,7 @@ class FileIconUtils {
   // ========== 文件类型判断方法 ==========
 
   /// 判断是否是视频文件
-  static bool _isVideoFile(String title) {
-    return title.endsWith('.mp4') ||
-        title.endsWith('.mkv') ||
-        title.endsWith('.avi') ||
-        title.endsWith('.mov') ||
-        title.endsWith('.wmv') ||
-        title.endsWith('.flv') ||
-        title.endsWith('.webm') ||
-        title.endsWith('.m4v');
-  }
+  static bool _isVideoFile(String title) => VideoUrlUtils.isVideoUrl(title);
 
   /// 判断是否是图片文件
   static bool _isImageFile(String title) {
@@ -190,17 +182,7 @@ class FileIconUtils {
   }
 
   /// 判断是否是音频文件
-  static bool _isAudioFile(String title) {
-    return title.endsWith('.mp3') ||
-        title.endsWith('.wav') ||
-        title.endsWith('.flac') ||
-        title.endsWith('.m4a') ||
-        title.endsWith('.aac') ||
-        title.endsWith('.ogg') ||
-        title.endsWith('.wma') ||
-        title.endsWith('.opus') ||
-        title.endsWith('.m4b');
-  }
+  static bool _isAudioFile(String title) => VideoUrlUtils.isAudioUrl(title);
 
   /// 判断是否是字幕文件
   static bool isLyricFile(String title) {
@@ -240,18 +222,29 @@ class FileIconUtils {
   }
 
   /// 判断是否是视频文件（公开方法 - 用于 file_explorer_widget）
+  ///
+  /// 扩展名优先：MP3/WAV 等音频文件即使被接口误标成 video 也仍按音频处理。
   static bool isVideoFile(Map<String, dynamic> file) {
     final type = file['type'] ?? '';
-    final title = (file['title'] ?? file['name'] ?? '').toLowerCase();
-    return type == 'video' || _isVideoFile(title);
+    final title = (file['title'] ?? file['name'] ?? '')
+        .toString()
+        .toLowerCase();
+    if (_isAudioFile(title)) return false;
+    return _isVideoFile(title) || type == 'video';
   }
 
-  /// 判断是否是音频文件（公开方法 - 用于 offline_file_explorer_widget）
+  /// 判断是否是音频文件（公开方法 - 用于 file_explorer_widget）
+  ///
+  /// 扩展名优先：纯音频文件即使接口 type 为 video 也必须走音频播放器；
+  /// 视频扩展名文件即使 type 为 audio 也交给视频播放器。
   static bool isAudioFile(Map<String, dynamic> file) {
     final type = file['type'] ?? '';
-    final title = (file['title'] ?? file['name'] ?? '').toLowerCase();
-    final isAudio = type == 'audio' || _isAudioFile(title);
-    return isAudio;
+    final title = (file['title'] ?? file['name'] ?? '')
+        .toString()
+        .toLowerCase();
+    if (_isAudioFile(title)) return true;
+    if (_isVideoFile(title)) return false;
+    return type == 'audio';
   }
 
   /// 根据文件名推断文件类型

@@ -71,7 +71,10 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
     final result = async.valueOrNull;
     if (result == null) {
       if (async.hasError) {
-        SnackBarUtil.showError(context, async.error?.toString() ?? 'ASMR.one 检测失败');
+        SnackBarUtil.showError(
+          context,
+          async.error?.toString() ?? 'ASMR.one 检测失败',
+        );
       }
       return;
     }
@@ -84,8 +87,7 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
       return;
     }
     final auth = ref.read(authProvider);
-    if ((auth.host ?? '').trim().isEmpty ||
-        (auth.token ?? '').trim().isEmpty) {
+    if ((auth.host ?? '').trim().isEmpty || (auth.token ?? '').trim().isEmpty) {
       SnackBarUtil.showError(context, '尚未登录 ASMR.one，无法转存收藏');
       return;
     }
@@ -182,10 +184,14 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
         }
       }
 
-      // 音声板块偶尔会返回视频作品（页面使用 <video> 或 MP4 直链）：
-      // 这类资源必须交给全软件统一的内置视频播放器，而不是音频播放队列。
+      // MP3/WAV/FLAC 等纯音频文件始终走音频播放器；MP4 等视频或没有
+      // 扩展名的媒体再按上游标记交给内置视频播放器。
       final mediaSource = playable.audioUrl!;
-      if (playable.isVideo || VideoUrlUtils.isVideoUrl(mediaSource)) {
+      final useVideoPlayer = VideoUrlUtils.shouldUseVideoPlayer(
+        mediaSource,
+        fallbackIsVideo: playable.isVideo,
+      );
+      if (useVideoPlayer) {
         try {
           await ref.read(jasmrDatabaseProvider).recordPlayStart(playable.id);
         } catch (_) {
@@ -232,9 +238,7 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
       }
 
       if (!mounted) return;
-      await Navigator.of(
-        context,
-      ).push(
+      await Navigator.of(context).push(
         MaterialPageRoute(
           settings: const RouteSettings(name: AudioPlayerScreen.routeName),
           builder: (_) => const AudioPlayerScreen(),
@@ -331,7 +335,6 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
     }
   }
 
-  
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -345,9 +348,9 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
     final rjId = work == null
         ? null
         : (RjCodeUtils.extract(work.id) ??
-            RjCodeUtils.extract(widget.workId) ??
-            RjCodeUtils.extract(work.title) ??
-            RjCodeUtils.extract(work.displayId));
+              RjCodeUtils.extract(widget.workId) ??
+              RjCodeUtils.extract(work.title) ??
+              RjCodeUtils.extract(work.displayId));
     final dlAsync = rjId == null
         ? null
         : ref.watch(dlsiteDetailByIdProvider(rjId));
@@ -456,7 +459,7 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
       );
     }
 
-final bottomPadding = MediaQuery.paddingOf(context).bottom + 32;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom + 32;
     final resumePosition = state?.positionMs ?? 0;
     final hasResume = resumePosition > 1000;
     final hasDlId =
@@ -481,8 +484,7 @@ final bottomPadding = MediaQuery.paddingOf(context).bottom + 32;
     final dlAge = dl?.info['年齢指定']?.trim() ?? '';
     final ageRating = dlAge.isNotEmpty ? dlAge : work.ageRating;
     final description = dl?.description.trim() ?? '';
-    final rjForAsmr =
-        (dl != null && dl.id.trim().isNotEmpty)
+    final rjForAsmr = (dl != null && dl.id.trim().isNotEmpty)
         ? dl.id.trim()
         : (RjCodeUtils.extract(work.id) ??
               RjCodeUtils.extract(widget.workId) ??
@@ -497,9 +499,7 @@ final bottomPadding = MediaQuery.paddingOf(context).bottom + 32;
               ),
             ),
           )
-        : const AsyncData(
-            DlsiteSourceSearchResult.empty(error: '无法识别 RJ 号'),
-          );
+        : const AsyncData(DlsiteSourceSearchResult.empty(error: '无法识别 RJ 号'));
 
     final infoWidget = Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPadding),
@@ -604,8 +604,9 @@ final bottomPadding = MediaQuery.paddingOf(context).bottom + 32;
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer
-                          .withValues(alpha: 0.65),
+                      color: theme.colorScheme.secondaryContainer.withValues(
+                        alpha: 0.65,
+                      ),
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Text(
@@ -1002,7 +1003,8 @@ class _AsmrOneTransferButton extends StatelessWidget {
     final errorText = async.hasError
         ? (async.error?.toString() ?? '')
         : (result?.error ?? '');
-    final found = !busy &&
+    final found =
+        !busy &&
         errorText.isEmpty &&
         result?.found == true &&
         result!.asmrWorks.isNotEmpty;
