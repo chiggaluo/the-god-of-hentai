@@ -174,6 +174,7 @@ class FavoritesTransferService {
     'seriesCandidates.',
     'webdav.',
     'translation_cache_v3_',
+    'translation_cache_v4_',
     'jav_page_cache_v1_',
     'audio_cache_meta_',
     'file_cache_meta_',

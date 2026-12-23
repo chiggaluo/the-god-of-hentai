@@ -16,6 +16,11 @@ import '../providers/settings_provider.dart';
 
 final _log = LogService.instance;
 
+/// EPUB 正文中出现假名即按日语显式传给翻译接口，避免短句被自动识别成中文。
+String? detectReaderSourceLanguage(String text) {
+  return RegExp(r'[\u3040-\u30ff\u31f0-\u31ff]').hasMatch(text) ? 'ja' : null;
+}
+
 class TranslationService {
   static final TranslationService _instance = TranslationService._internal();
   factory TranslationService() => _instance;
@@ -36,8 +41,8 @@ class TranslationService {
   final YoudaoTranslator _youdaoTranslator = YoudaoTranslator();
   final MicrosoftTranslator _microsoftTranslator = MicrosoftTranslator();
   final LLMTranslator _llmTranslator = LLMTranslator();
-  // v3：Google 翻译已切换为 Google2（translateHtml），旧缓存不再复用。
-  static const String _cachePrefix = 'translation_cache_v3_';
+  // v4：阅读器 Yandex 不再与 Google/Bing 竞速，旧缓存中可能混入的意译结果作废。
+  static const String _cachePrefix = 'translation_cache_v4_';
 
   Locale _getEffectiveLocaleFromPreferences(SharedPreferences prefs) {
     final language = prefs.getString('locale_language');
@@ -297,12 +302,20 @@ class TranslationService {
     if (_customTranslate != null) {
       return _customTranslate(text);
     }
-    // 对照 Readest：只使用当前选中的翻译源，失败立即返回错误，
-    // 不再串行尝试 Google2 → 有道 → Microsoft（旧接口超时会让 UI 长时间卡在“正在翻译”）。
+    // 阅读器里选 Yandex 时必须严格使用 Yandex：它的从句/修饰顺序更接近
+    // 日语原文；若与 Google/Bing 竞速，较慢的 Yandex 会被意译结果替换并写入
+    // 缓存，用户就会误以为 Yandex 的语序变了。
+    if (fastMode && source == 'readest_yandex') {
+      return _translateSingleTimed(
+        text,
+        sourceLang,
+        source,
+        config,
+        fastMode: true,
+      );
+    }
     if (fastMode &&
-        (source == 'readest_google' ||
-            source == 'readest_azure' ||
-            source == 'readest_yandex')) {
+        (source == 'readest_google' || source == 'readest_azure')) {
       return _raceReaderFast(text, sourceLang, source, config);
     }
     return _translateSingleTimed(text, sourceLang, source, config);

@@ -266,11 +266,24 @@ enum TranslationSource {
   /// 默认使用 Readest Yandex 免费接口。
   static const TranslationSource defaultSource = TranslationSource.readestYandex;
 
+  /// EPUB 阅读器只保留免费网页接口；有道与 LLM 翻译不在阅读器内提供。
+  static const Set<String> epubExcludedValues = {'youdao', 'llm'};
+
+  static List<TranslationSource> get epubSources => TranslationSource.values
+      .where((source) => !epubExcludedValues.contains(source.value))
+      .toList(growable: false);
+
   static TranslationSource fromValue(String? value) {
     return TranslationSource.values.firstWhere(
       (source) => source.value == value,
       orElse: () => defaultSource,
     );
+  }
+
+  /// 读取 EPUB 阅读器保存的翻译源；若旧配置是有道/LLM，则回落到默认 Yandex。
+  static TranslationSource fromEpubValue(String? value) {
+    final source = fromValue(value);
+    return epubExcludedValues.contains(source.value) ? defaultSource : source;
   }
 }
 

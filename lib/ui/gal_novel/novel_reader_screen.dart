@@ -425,7 +425,11 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     try {
       // 阅读器逐段直译：保留上一版的低延迟首屏回填，
       // 预取页由 JS 端用低优先级并发槽在后台完成，不阻塞当前页。
-      final result = await TranslationService().translate(text, fastMode: true);
+      final result = await TranslationService().translate(
+        text,
+        sourceLang: detectReaderSourceLanguage(text),
+        fastMode: true,
+      );
       if (!mounted || !_webReady) return;
       _queueReaderTranslation({'id': reqId, 'text': result, 'error': null});
     } catch (e) {
@@ -1776,7 +1780,7 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
 
   Future<void> _loadTranslationSource() async {
     final prefs = await SharedPreferences.getInstance();
-    final source = TranslationSource.fromValue(
+    final source = TranslationSource.fromEpubValue(
       prefs.getString('translation_source'),
     ).value;
     if (mounted) setState(() => _translationSource = source);
@@ -1909,7 +1913,7 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                         ),
                         SizedBox(height: 3),
                         Text(
-                          '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex），所选引擎失败时自动回退其余可用引擎。',
+                          '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex）。Yandex 更贴近日语原文语序，选中时会严格使用 Yandex，不再自动替换为其他引擎。',
                           style: TextStyle(
                             color: Colors.white54,
                             fontSize: 11.5,
@@ -1925,7 +1929,7 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                     dropdownColor: const Color(0xFF1A2330),
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                     items: [
-                      for (final s in TranslationSource.values)
+                      for (final s in TranslationSource.epubSources)
                         DropdownMenuItem(
                           value: s.value,
                           child: Text(s.displayName),
