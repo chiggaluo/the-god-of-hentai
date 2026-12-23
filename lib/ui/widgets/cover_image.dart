@@ -47,6 +47,7 @@ class DramaCover extends StatelessWidget {
     this.showScore = false,
     this.exploreBlur = false,
     this.naturalAspect = false,
+    this.preserveImage = false,
     this.decodeWidth = CoverImage.defaultDecodeWidth,
   });
   final Drama drama;
@@ -54,6 +55,9 @@ class DramaCover extends StatelessWidget {
   final bool details;
   final bool exploreBlur;
   final bool naturalAspect;
+
+  /// 固定比例外框内完整显示封面（BoxFit.contain），不裁剪原图。
+  final bool preserveImage;
   final bool showScore;
   final int? rank;
   final int decodeWidth;
@@ -82,7 +86,9 @@ class DramaCover extends StatelessWidget {
             repository: AppScope.of(context).repository,
             placeholder: placeholder,
             decodeWidth: decodeWidth,
-            fit: naturalAspect ? BoxFit.fitWidth : BoxFit.cover,
+            fit: naturalAspect
+                ? BoxFit.fitWidth
+                : (preserveImage ? BoxFit.contain : BoxFit.cover),
           )
         : placeholder;
     final blurred =

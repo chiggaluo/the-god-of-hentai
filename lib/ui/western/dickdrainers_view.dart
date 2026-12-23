@@ -464,7 +464,7 @@ class _DdNetworkImage extends StatelessWidget {
       child = Image.network(
         url,
         headers: headers,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorBuilder: (_, _, _) => _placeholder(),
         loadingBuilder: (context, imageChild, progress) {
           if (progress == null) return imageChild;

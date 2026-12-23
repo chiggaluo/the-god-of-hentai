@@ -263,9 +263,8 @@ enum TranslationSource {
   final String value;
   const TranslationSource(this.displayName, this.value);
 
-  /// 默认使用实测最快的 Readest Google 免费接口（与 Readest 默认体验一致）；
-  /// 不做串行回退，失败会直接返回错误，由用户或阅读器快速路径处理。
-  static const TranslationSource defaultSource = TranslationSource.readestGoogle;
+  /// 默认使用 Readest Yandex 免费接口。
+  static const TranslationSource defaultSource = TranslationSource.readestYandex;
 
   static TranslationSource fromValue(String? value) {
     return TranslationSource.values.firstWhere(

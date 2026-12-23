@@ -934,7 +934,7 @@ class _IdjItemCard extends StatelessWidget {
           )
         : Image.network(
             cover,
-            fit: poster ? BoxFit.contain : BoxFit.cover,
+            fit: BoxFit.contain,
             headers: poster ? const {'Referer': 'https://javdb.com/'} : null,
             errorBuilder: (_, __, ___) => Container(
               color: _kIdjPanel,
@@ -1437,9 +1437,7 @@ class _IdjDetailScreenState extends State<IdjDetailScreen> {
           )
         : Image.network(
             _cover,
-            fit: widget.source.adapter == 'javdb'
-                ? BoxFit.contain
-                : BoxFit.cover,
+            fit: BoxFit.contain,
             headers: widget.source.adapter == 'javdb'
                 ? const {'Referer': 'https://javdb.com/'}
                 : null,

@@ -261,7 +261,7 @@ class _RecommendationCard extends ConsumerWidget {
           memCacheWidth:
               (120 * MediaQuery.of(context).devicePixelRatio).round(),
           fadeInDuration: const Duration(milliseconds: 120),
-          fit: BoxFit.cover,
+          fit: BoxFit.contain,
           placeholder: (context, _) => _buildPlaceholder(context),
           errorWidget: (context, _, __) => _buildPlaceholder(context),
         ),

@@ -38,6 +38,7 @@ import '../shell/dock_glass.dart';
 import 'app_identity.dart';
 import 'custom_background.dart';
 import 'unified_chrome.dart';
+import 'capsule_refresh.dart';
 
 /// 统一客户端的第一阶段外观原型。
 ///
@@ -132,7 +133,8 @@ const _modules = <_ModuleSpec>[
   ),
 ];
 
-class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
+class _UnifiedShellPreviewState extends State<UnifiedShellPreview>
+    with WidgetsBindingObserver {
   late int _index;
   late final Set<int> _visitedModules = {_index};
   static const _lastModuleIndex = 4;
@@ -140,6 +142,7 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _index =
         (int.tryParse(Platform.environment['UNIFIED_INITIAL_TAB'] ?? '') ?? 0)
             .clamp(0, _lastModuleIndex);
@@ -161,9 +164,28 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unifiedSelectedModuleIndex.removeListener(_onSelectedModuleChanged);
     super.dispose();
   }
+
+  void _trimImageCache() {
+    final cache = PaintingBinding.instance.imageCache;
+    cache.clear();
+    cache.clearLiveImages();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // iOS 进入后台后的内存上限更紧，及时释放已离屏的封面/插画解码缓存，
+    // 避免保留全部板块状态时因内存压力被系统直接回收。
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _trimImageCache();
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() => _trimImageCache();
 
   void _onSelectedModuleChanged() {
     final next = unifiedSelectedModuleIndex.value.clamp(0, _lastModuleIndex);
@@ -219,6 +241,7 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview> {
             return _UnifiedBottomBar(
               selectedIndex: _index,
               onSelected: _select,
+              onItemDoubleTap: UnifiedCapsuleRefreshBus.trigger,
             );
           },
         ),
@@ -253,7 +276,11 @@ class _PersistentModuleStack extends StatelessWidget {
             key: ValueKey('unified-module-$i'),
             child: TickerMode(
               enabled: i == index,
-              child: _ModuleBody(index: i, spec: modules[i]),
+              child: _ModuleBody(
+                index: i,
+                spec: modules[i],
+                active: i == index,
+              ),
             ),
           ),
       ],
@@ -295,10 +322,12 @@ class _UnifiedBottomBar extends StatelessWidget {
   const _UnifiedBottomBar({
     required this.selectedIndex,
     required this.onSelected,
+    this.onItemDoubleTap,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final VoidCallback? onItemDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -310,6 +339,7 @@ class _UnifiedBottomBar extends StatelessWidget {
         child: _UnifiedDockCapsule(
           selectedIndex: selectedIndex,
           onSelected: onSelected,
+          onItemDoubleTap: onItemDoubleTap,
         ),
       ),
     );
@@ -322,10 +352,12 @@ class _UnifiedDockCapsule extends StatelessWidget {
   const _UnifiedDockCapsule({
     required this.selectedIndex,
     required this.onSelected,
+    this.onItemDoubleTap,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final VoidCallback? onItemDoubleTap;
 
   static const _height = 64.0;
   static const _inset = 4.0;
@@ -377,6 +409,7 @@ class _UnifiedDockCapsule extends StatelessWidget {
                           selected: selectedIndex == i,
                           accent: _modules[i].accent,
                           onTap: () => onSelected(i),
+                          onDoubleTap: onItemDoubleTap,
                         ),
                       ),
                     Expanded(
@@ -390,6 +423,7 @@ class _UnifiedDockCapsule extends StatelessWidget {
                         showDot: true,
                         tooltip: '我的 · 账号与本地收藏',
                         onTap: () => onSelected(4),
+                        onDoubleTap: onItemDoubleTap,
                       ),
                     ),
                     Expanded(
@@ -418,6 +452,7 @@ class _UnifiedDockItem extends StatefulWidget {
     required this.selected,
     required this.accent,
     required this.onTap,
+    this.onDoubleTap,
     this.tooltip,
     this.showDot = false,
   });
@@ -428,6 +463,7 @@ class _UnifiedDockItem extends StatefulWidget {
   final bool selected;
   final Color accent;
   final VoidCallback onTap;
+  final VoidCallback? onDoubleTap;
   final String? tooltip;
   final bool showDot;
 
@@ -438,6 +474,23 @@ class _UnifiedDockItem extends StatefulWidget {
 class _UnifiedDockItemState extends State<_UnifiedDockItem> {
   bool _hover = false;
   bool _focus = false;
+  DateTime? _lastTapAt;
+
+  void _handleTap() {
+    widget.onTap();
+    final onDoubleTap = widget.onDoubleTap;
+    if (onDoubleTap == null) return;
+    final now = DateTime.now();
+    final last = _lastTapAt;
+    if (last != null &&
+        now.difference(last) <= const Duration(milliseconds: 360)) {
+      _lastTapAt = null;
+      // 连续点击两下底部大胶囊：回到当前页面顶部并刷新。
+      onDoubleTap();
+    } else {
+      _lastTapAt = now;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -456,14 +509,14 @@ class _UnifiedDockItemState extends State<_UnifiedDockItem> {
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
-              widget.onTap();
+              _handleTap();
               return null;
             },
           ),
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
+          onTap: _handleTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
@@ -958,55 +1011,63 @@ class _Avatar extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _ModuleBody extends StatelessWidget {
-  const _ModuleBody({required this.index, required this.spec});
+  const _ModuleBody({
+    required this.index,
+    required this.spec,
+    required this.active,
+  });
 
   final int index;
   final _ModuleSpec spec;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
     // 音频、漫画、视频、gal和小说直接使用真实页面；「我的」是二级设置入口。
-    if (index == 0) return const KikoAudioModule();
-    if (index == 1) return const MangaModule();
-    if (index == 2) return const VideoModule();
-    if (index == 3) return const GalNovelModule();
-    if (index == 4) return const _GlobalMineHub();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final width = box.maxWidth;
-        final h = width >= 1180
-            ? (width - 1160) / 2 + 36
-            : width >= 760
-            ? 36.0
-            : 22.0;
-        return SingleChildScrollView(
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          padding: EdgeInsets.fromLTRB(h, 98, h, 140),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1160),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PageIntro(spec: spec),
-                  const SizedBox(height: 26),
-                  switch (index) {
-                    1 => const _MangaPage(),
-                    2 => const _NijigenPage(),
-                    3 => const _GalGamePage(),
-                    4 => const _JavPage(),
-                    5 => const _WesternPage(),
-                    _ => const SizedBox.shrink(),
-                  },
-                ],
+    final Widget content = switch (index) {
+      0 => const KikoAudioModule(),
+      1 => const MangaModule(),
+      2 => const VideoModule(),
+      3 => const GalNovelModule(),
+      4 => const _GlobalMineHub(),
+      _ => LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth;
+          final h = width >= 1180
+              ? (width - 1160) / 2 + 36
+              : width >= 760
+              ? 36.0
+              : 22.0;
+          return SingleChildScrollView(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            padding: EdgeInsets.fromLTRB(h, 98, h, 140),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1160),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _PageIntro(spec: spec),
+                    const SizedBox(height: 26),
+                    switch (index) {
+                      1 => const _MangaPage(),
+                      2 => const _NijigenPage(),
+                      3 => const _GalGamePage(),
+                      4 => const _JavPage(),
+                      5 => const _WesternPage(),
+                      _ => const SizedBox.shrink(),
+                    },
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-      },
-    );
+          );
+        },
+      ),
+    };
+    return UnifiedCapsuleRefreshActive(active: active, child: content);
   }
 }
 
@@ -3271,73 +3332,231 @@ class _MinePage extends StatelessWidget {
   }
 }
 
-class _GlobalMineHub extends ConsumerWidget {
+class _GlobalMineHub extends ConsumerStatefulWidget {
   const _GlobalMineHub();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_GlobalMineHub> createState() => _GlobalMineHubState();
+}
+
+class _GlobalMineHubState extends ConsumerState<_GlobalMineHub> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted) return;
+    setState(() {});
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final identity = ref.watch(customAppIdentityProvider);
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(28, 34, 28, 148),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+    return UnifiedCapsuleRefreshScope(
+      child: RefreshIndicator(
+        onRefresh: _refresh,
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          padding: const EdgeInsets.fromLTRB(28, 34, 28, 148),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.26),
-                        width: 1.2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(
-                            0xFF8B7CFF,
-                          ).withValues(alpha: 0.28),
-                          blurRadius: 18,
-                          spreadRadius: 1,
+                  Row(
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.26),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(
+                                0xFF8B7CFF,
+                              ).withValues(alpha: 0.28),
+                              blurRadius: 18,
+                              spreadRadius: 1,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.asset(
-                      'assets/icon/hentai_god.png',
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.high,
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset(
+                          'assets/icon/hentai_god.png',
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.high,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '我的',
+                              style: TextStyle(
+                                fontSize: 28,
+                                height: 1.08,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '${identity.displayName} · 二级入口：音声设置、漫画设置、视频设置与软件本身的设置都在这里。',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.white.withValues(alpha: 0.55),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 26),
+                  _MineSectionLabel(label: '音声模块', accent: Color(0xFF6DF2D2)),
+                  const SizedBox(height: 10),
+                  _MineEntryCard(
+                    icon: Icons.headphones_rounded,
+                    accent: const Color(0xFF6DF2D2),
+                    title: '音声设置',
+                    subtitle: '账户、下载目录、播放器、音质、代理、主题、隐私模式、我的标签页等 KikoFlu 原版设置',
+                    onTap: () => openKikoAudioSettings(context),
+                  ),
+                  const SizedBox(height: 26),
+                  const _MineSectionLabel(
+                    label: '漫画模块',
+                    accent: Color(0xFFD1A2FF),
+                  ),
+                  const SizedBox(height: 10),
+                  _MineEntryCard(
+                    icon: Icons.auto_stories_rounded,
+                    accent: const Color(0xFFD1A2FF),
+                    title: '漫画设置',
+                    subtitle:
+                        '独立数据库与完整原版设置：账户 / EH / 样式 / 阅读 / 网络代理与缓存 / 偏好与屏蔽 / 导入导出（兼容 JHenTai）',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const MangaSettingsScreen(),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 26),
+                  const _MineSectionLabel(
+                    label: '视频模块',
+                    accent: Color(0xFFFF8A7A),
+                  ),
+                  const SizedBox(height: 10),
+                  _MineEntryCard(
+                    icon: Icons.video_library_rounded,
+                    accent: const Color(0xFFB79CFF),
+                    title: '片源（里番与 3D）设置',
+                    subtitle: '站源管理、界面模式、历史记录、下载管理、播放、弹幕、存储、备份与网络设置',
+                    onTap: () => openHanimeSettings(context),
+                  ),
+                  const SizedBox(height: 10),
+                  _MineEntryCard(
+                    icon: Icons.storage_rounded,
+                    accent: const Color(0xFFFFB454),
+                    title: 'JAVDB / JAVLib 设置与我的',
+                    subtitle:
+                        'JavDB 登录与 Cookie 会话 / JavLib 验证 / 本地收藏与播放历史 / 诊断',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const JavMineScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _MineEntryCard(
+                    icon: Icons.public_rounded,
+                    accent: const Color(0xFF6CB8FF),
+                    title: 'Dick Drainer 设置与我的',
+                    subtitle: '默认清晰度、封面模糊 / 我的喜欢、标记与历史',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const WesternMineScreen(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  const _MineSectionLabel(
+                    label: 'gal和小说模块',
+                    accent: Color(0xFFFFC46B),
+                  ),
+                  const SizedBox(height: 10),
+                  const _EpubAudioSpeedSettingCard(),
+                  const SizedBox(height: 26),
+                  const _MineSectionLabel(
+                    label: '软件设置',
+                    accent: Color(0xFF8B7CFF),
+                  ),
+                  const SizedBox(height: 10),
+                  const _AppIdentitySettingCard(),
+                  const SizedBox(height: 14),
+                  const _FavoritesTransferCard(),
+                  const SizedBox(height: 14),
+                  const _BackgroundSettingCard(),
+                  const SizedBox(height: 14),
+                  _GlassPanel(
+                    padding: const EdgeInsets.all(18),
+                    radius: 22,
+                    child: Row(
                       children: [
-                        const Text(
-                          '我的',
-                          style: TextStyle(
-                            fontSize: 28,
-                            height: 1.08,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.4,
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            color: Colors.white.withValues(alpha: 0.06),
+                          ),
+                          child: Icon(
+                            Icons.tune_rounded,
+                            color: Colors.white.withValues(alpha: 0.62),
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '原软件设置',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '视频、二次元等模块的设置，接入对应模块后会陆续出现在这里。',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.white.withValues(alpha: 0.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         Text(
-                          '${identity.displayName} · 二级入口：音声设置、漫画设置、视频设置与软件本身的设置都在这里。',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          '待接入',
                           style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.white.withValues(alpha: 0.55),
+                            fontSize: 11,
+                            color: Colors.white.withValues(alpha: 0.40),
                           ),
                         ),
                       ],
@@ -3345,128 +3564,7 @@ class _GlobalMineHub extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 26),
-              _MineSectionLabel(label: '音声模块', accent: Color(0xFF6DF2D2)),
-              const SizedBox(height: 10),
-              _MineEntryCard(
-                icon: Icons.headphones_rounded,
-                accent: const Color(0xFF6DF2D2),
-                title: '音声设置',
-                subtitle: '账户、下载目录、播放器、音质、代理、主题、隐私模式、我的标签页等 KikoFlu 原版设置',
-                onTap: () => openKikoAudioSettings(context),
-              ),
-              const SizedBox(height: 26),
-              const _MineSectionLabel(label: '漫画模块', accent: Color(0xFFD1A2FF)),
-              const SizedBox(height: 10),
-              _MineEntryCard(
-                icon: Icons.auto_stories_rounded,
-                accent: const Color(0xFFD1A2FF),
-                title: '漫画设置',
-                subtitle:
-                    '独立数据库与完整原版设置：账户 / EH / 样式 / 阅读 / 网络代理与缓存 / 偏好与屏蔽 / 导入导出（兼容 JHenTai）',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const MangaSettingsScreen(),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 26),
-              const _MineSectionLabel(label: '视频模块', accent: Color(0xFFFF8A7A)),
-              const SizedBox(height: 10),
-              _MineEntryCard(
-                icon: Icons.video_library_rounded,
-                accent: const Color(0xFFB79CFF),
-                title: '片源（里番与 3D）设置',
-                subtitle: '站源管理、界面模式、历史记录、下载管理、播放、弹幕、存储、备份与网络设置',
-                onTap: () => openHanimeSettings(context),
-              ),
-              const SizedBox(height: 10),
-              _MineEntryCard(
-                icon: Icons.storage_rounded,
-                accent: const Color(0xFFFFB454),
-                title: 'JAVDB / JAVLib 设置与我的',
-                subtitle: 'JavDB 登录与 Cookie 会话 / JavLib 验证 / 本地收藏与播放历史 / 诊断',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const JavMineScreen()),
-                ),
-              ),
-              const SizedBox(height: 10),
-              _MineEntryCard(
-                icon: Icons.public_rounded,
-                accent: const Color(0xFF6CB8FF),
-                title: 'Dick Drainer 设置与我的',
-                subtitle: '默认清晰度、封面模糊 / 我的喜欢、标记与历史',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const WesternMineScreen()),
-                ),
-              ),
-              const SizedBox(height: 26),
-              const _MineSectionLabel(
-                label: 'gal和小说模块',
-                accent: Color(0xFFFFC46B),
-              ),
-              const SizedBox(height: 10),
-              const _EpubAudioSpeedSettingCard(),
-              const SizedBox(height: 26),
-              const _MineSectionLabel(label: '软件设置', accent: Color(0xFF8B7CFF)),
-              const SizedBox(height: 10),
-              const _AppIdentitySettingCard(),
-              const SizedBox(height: 14),
-              const _FavoritesTransferCard(),
-              const SizedBox(height: 14),
-              const _BackgroundSettingCard(),
-              const SizedBox(height: 14),
-              _GlassPanel(
-                padding: const EdgeInsets.all(18),
-                radius: 22,
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        color: Colors.white.withValues(alpha: 0.06),
-                      ),
-                      child: Icon(
-                        Icons.tune_rounded,
-                        color: Colors.white.withValues(alpha: 0.62),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            '原软件设置',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '视频、二次元等模块的设置，接入对应模块后会陆续出现在这里。',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: Colors.white.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      '待接入',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white.withValues(alpha: 0.40),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -3905,7 +4003,7 @@ class _FavoritesTransferCardState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '把软件整体设置/开关、音频（在线收藏与播放列表）、漫画（随机池、阅读进度、快速搜索、屏蔽规则、设置）、视频（我的喜爱、2D/3D 列表、历史）和 Gal（本地标签/社团/CV 喜爱、游戏收藏、小说）打包成一个 zip 文件，在电脑和手机之间互相迁移；导入按条目合并去重，不删除本机已有内容。',
+                      '把软件整体设置/开关、音频（在线收藏、播放列表、本地屏蔽标签/声优/社团）、漫画（随机池、阅读进度、快速搜索、本地屏蔽规则、设置）、视频（我的喜爱、2D/3D 列表、历史）和 Gal（本地标签/社团/CV 喜爱、游戏收藏、小说）打包成一个 zip 文件，在电脑和手机之间互相迁移；导入按条目合并去重，不删除本机已有内容。',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.5,

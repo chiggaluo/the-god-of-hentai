@@ -810,7 +810,7 @@ class _IrmNetworkImage extends StatelessWidget {
       child = Image.network(
         url.trim(),
         headers: headers,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorBuilder: (_, _, _) => _placeholder(),
         loadingBuilder: (context, imageChild, progress) {
           if (progress == null) return imageChild;

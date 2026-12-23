@@ -515,8 +515,8 @@ class _DlsiteSearchCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: SizedBox(
-                  width: 96,
-                  height: 96,
+                  width: 120,
+                  height: 90,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -630,7 +630,7 @@ class _DlsiteSearchCard extends StatelessWidget {
     return SafeModeBlur(
       child: CachedNetworkImage(
         imageUrl: url,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         httpHeaders: const {
           'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '

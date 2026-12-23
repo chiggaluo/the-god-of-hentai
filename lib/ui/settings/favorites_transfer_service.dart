@@ -1342,7 +1342,7 @@ class FavoritesTransferService {
         '漫画：${v('mangaPools')} 个随机池（${v('mangaGalleries')} 个画廊）、'
         '${v('mangaReadProgress')} 条阅读进度、${v('mangaHistory')} 条历史、'
         '${v('mangaQuickSearch')} 个快速搜索（${v('mangaQuickSearchCategories')} 个分类）、${v('mangaSearchHistory')} 条搜索历史、'
-        '${v('mangaBlockRules')} 条屏蔽规则、${v('mangaConfigs')} 项设置；\n'
+        '${v('mangaBlockRules')} 条本地屏蔽规则、${v('mangaConfigs')} 项设置；\n'
         '视频：里番 ${v('hanimeFavorites')} 部喜爱、${v('hanimePlaylists')} 个列表，'
         'JAVDB ${v('javFavorites')} 部喜爱、欧美 ${v('westernFavorites')} 部喜爱、'
         '观看历史 ${v('videoHistory')} 条，本地收藏数据 ${v('videoMeta')} 项；\n'

@@ -215,6 +215,7 @@ class DramaTile extends StatelessWidget {
       showScore: showScore,
       exploreBlur: exploreBlur,
       naturalAspect: naturalCoverAspect,
+      preserveImage: true,
     ),
     naturalCoverAspect: naturalCoverAspect,
     label: [
@@ -328,7 +329,12 @@ class ProgressPoster extends StatelessWidget {
       cover: Stack(
         fit: StackFit.expand,
         children: [
-          DramaCover(drama: drama, radius: _coverRadius, details: false),
+          DramaCover(
+            drama: drama,
+            radius: _coverRadius,
+            details: false,
+            preserveImage: true,
+          ),
           if (tag case final tag?)
             Positioned(
               left: 8,

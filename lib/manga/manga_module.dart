@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../kiko/src/widgets/liquid_glass.dart';
 import '../ui/shell/floating_section_nav.dart';
+import '../ui/unified/capsule_refresh.dart';
 import 'manga_desktop.dart';
 import 'manga_detail_screen.dart';
 import 'manga_favorite_sync.dart';
@@ -25,14 +26,16 @@ class MangaModule extends StatefulWidget {
 }
 
 class _MangaModuleState extends State<MangaModule> {
-  int _index = (int.tryParse(Platform.environment['MANGA_INITIAL_SECTION'] ?? '') ?? 0).clamp(0, 5);
+  int _index =
+      (int.tryParse(Platform.environment['MANGA_INITIAL_SECTION'] ?? '') ?? 0)
+          .clamp(0, 5);
   final PageStorageBucket _bucket = PageStorageBucket();
   late final Set<int> _visited = {_index};
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final MangaDesktopDetailController _detailController = MangaDesktopDetailController();
-  final ValueNotifier<MangaSearchRequest?> _searchRequest = ValueNotifier<MangaSearchRequest?>(
-    null,
-  );
+  final MangaDesktopDetailController _detailController =
+      MangaDesktopDetailController();
+  final ValueNotifier<MangaSearchRequest?> _searchRequest =
+      ValueNotifier<MangaSearchRequest?>(null);
   int _searchSeq = 0;
   bool _drawerGesture = true;
   int? _quickSwipePointer;
@@ -72,7 +75,8 @@ class _MangaModuleState extends State<MangaModule> {
               .clamp(0.30, 0.70);
         });
       }
-      final hasInitialEnv = Platform.environment['MANGA_INITIAL_SECTION'] != null;
+      final hasInitialEnv =
+          Platform.environment['MANGA_INITIAL_SECTION'] != null;
       if (!hasInitialEnv && snap.resumeBrowsingPosition) {
         final session = await JhentaiStore.instance.loadBrowsingSession();
         final savedSection = (session['section'] is num)
@@ -81,7 +85,9 @@ class _MangaModuleState extends State<MangaModule> {
         final savedOffset = (session['offset'] is num)
             ? (session['offset'] as num).toDouble()
             : 0.0;
-        if (mounted && session.isNotEmpty && (savedSection != 0 || savedOffset > 0)) {
+        if (mounted &&
+            session.isNotEmpty &&
+            (savedSection != 0 || savedOffset > 0)) {
           final names = ['主页', '搜索', '收藏', '快速搜索', '历史', '随机抽'];
           final title = (session['title'] ?? '').toString();
           final choice = await showDialog<bool>(
@@ -101,7 +107,10 @@ class _MangaModuleState extends State<MangaModule> {
                   onPressed: () => Navigator.of(ctx).pop(false),
                   child: const Text('从头开始'),
                 ),
-                FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('回溯')),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('回溯'),
+                ),
               ],
             ),
           );
@@ -167,7 +176,11 @@ class _MangaModuleState extends State<MangaModule> {
 
   void _runQuickSearch(String name, String query) {
     _searchSeq++;
-    _searchRequest.value = MangaSearchRequest(query: query, name: name, seq: _searchSeq);
+    _searchRequest.value = MangaSearchRequest(
+      query: query,
+      name: name,
+      seq: _searchSeq,
+    );
     _select(1);
     _scaffoldKey.currentState?.closeEndDrawer();
   }
@@ -176,7 +189,11 @@ class _MangaModuleState extends State<MangaModule> {
     final q = text.trim();
     if (q.isEmpty) return;
     _searchSeq++;
-    _searchRequest.value = MangaSearchRequest(query: q, name: '选中文本', seq: _searchSeq);
+    _searchRequest.value = MangaSearchRequest(
+      query: q,
+      name: '选中文本',
+      seq: _searchSeq,
+    );
     _select(1);
   }
 
@@ -239,16 +256,42 @@ class _MangaModuleState extends State<MangaModule> {
       child: IndexedStack(
         index: _index,
         children: [
-          _visited.contains(0)
-              ? MangaHomePage(resumeSavedOffset: _resumeHomeOffset)
-              : const SizedBox.shrink(),
-          _visited.contains(1) ? MangaSearchPage(request: _searchRequest) : const SizedBox.shrink(),
-          _visited.contains(2) ? const MangaFavoritePage() : const SizedBox.shrink(),
-          _visited.contains(3)
-              ? MangaQuickSearchPage(onRun: _runQuickSearch)
-              : const SizedBox.shrink(),
-          _visited.contains(4) ? const MangaHistoryPage() : const SizedBox.shrink(),
-          _visited.contains(5) ? const MangaRandomPage() : const SizedBox.shrink(),
+          UnifiedCapsuleRefreshScope(
+            active: _index == 0,
+            child: _visited.contains(0)
+                ? MangaHomePage(resumeSavedOffset: _resumeHomeOffset)
+                : const SizedBox.shrink(),
+          ),
+          UnifiedCapsuleRefreshScope(
+            active: _index == 1,
+            child: _visited.contains(1)
+                ? MangaSearchPage(request: _searchRequest)
+                : const SizedBox.shrink(),
+          ),
+          UnifiedCapsuleRefreshScope(
+            active: _index == 2,
+            child: _visited.contains(2)
+                ? const MangaFavoritePage()
+                : const SizedBox.shrink(),
+          ),
+          UnifiedCapsuleRefreshScope(
+            active: _index == 3,
+            child: _visited.contains(3)
+                ? MangaQuickSearchPage(onRun: _runQuickSearch)
+                : const SizedBox.shrink(),
+          ),
+          UnifiedCapsuleRefreshScope(
+            active: _index == 4,
+            child: _visited.contains(4)
+                ? const MangaHistoryPage()
+                : const SizedBox.shrink(),
+          ),
+          UnifiedCapsuleRefreshScope(
+            active: _index == 5,
+            child: _visited.contains(5)
+                ? const MangaRandomPage()
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
@@ -319,8 +362,14 @@ class _MangaModuleState extends State<MangaModule> {
             mainContent = _wrapQuickSwipe(pages, constraints.maxWidth);
           } else {
             // 子导航已改为底部浮动胶囊，内容区域不再为左侧导航栏让出宽度。
-            final available = constraints.maxWidth.clamp(600.0, double.infinity);
-            final leftWidth = (available * _splitRatio).clamp(360.0, available - 380.0);
+            final available = constraints.maxWidth.clamp(
+              600.0,
+              double.infinity,
+            );
+            final leftWidth = (available * _splitRatio).clamp(
+              360.0,
+              available - 380.0,
+            );
             final dividerActive = _splitHover || _splitDragging;
             mainContent = MangaDesktopScope(
               controller: _detailController,
@@ -351,7 +400,9 @@ class _MangaModuleState extends State<MangaModule> {
                           setState(() => _splitDragging = true);
                         },
                         onHorizontalDragUpdate: (d) {
-                          _setSplitRatio(_splitRatio + (d.primaryDelta ?? 0) / available);
+                          _setSplitRatio(
+                            _splitRatio + (d.primaryDelta ?? 0) / available,
+                          );
                         },
                         onHorizontalDragEnd: (_) {
                           setState(() => _splitDragging = false);
@@ -367,7 +418,10 @@ class _MangaModuleState extends State<MangaModule> {
                           setState(() => _splitDragging = true);
                         },
                         onLongPressMoveUpdate: (d) {
-                          _setSplitRatio(_splitDragStartRatio + d.offsetFromOrigin.dx / available);
+                          _setSplitRatio(
+                            _splitDragStartRatio +
+                                d.offsetFromOrigin.dx / available,
+                          );
                         },
                         onLongPressEnd: (_) {
                           setState(() => _splitDragging = false);
@@ -389,7 +443,9 @@ class _MangaModuleState extends State<MangaModule> {
                                 boxShadow: dividerActive
                                     ? [
                                         BoxShadow(
-                                          color: mangaAccent.withValues(alpha: 0.55),
+                                          color: mangaAccent.withValues(
+                                            alpha: 0.55,
+                                          ),
                                           blurRadius: 14,
                                           spreadRadius: 1,
                                         ),
@@ -423,12 +479,17 @@ class _MangaModuleState extends State<MangaModule> {
                                     Icon(
                                       Icons.auto_stories_outlined,
                                       size: 54,
-                                      color: Colors.white.withValues(alpha: 0.22),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.22,
+                                      ),
                                     ),
                                     const SizedBox(height: 14),
                                     const Text(
                                       '选择一部作品查看详情',
-                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
@@ -437,7 +498,9 @@ class _MangaModuleState extends State<MangaModule> {
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         height: 1.55,
-                                        color: Colors.white.withValues(alpha: 0.50),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.50,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -446,7 +509,9 @@ class _MangaModuleState extends State<MangaModule> {
                             );
                           }
                           return MangaDetailScreen(
-                            key: ValueKey('desktop_${selected.gid}_${selected.token}'),
+                            key: ValueKey(
+                              'desktop_${selected.gid}_${selected.token}',
+                            ),
                             gallery: selected,
                             embedded: true,
                             onSearchText: _searchFromDetail,
@@ -460,7 +525,11 @@ class _MangaModuleState extends State<MangaModule> {
             );
           }
 
-          return FloatingSectionNav(accent: mangaAccent, items: navItems, child: mainContent);
+          return FloatingSectionNav(
+            accent: mangaAccent,
+            items: navItems,
+            child: mainContent,
+          );
         },
       ),
     );

@@ -285,213 +285,250 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
           bottom: false,
           child: Stack(
             children: [
-              CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(inset, phone ? 14 : 18, inset, 0),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+              RefreshIndicator(
+                onRefresh: () async {
+                  await widget.store.reload();
+                },
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        inset,
+                        phone ? 14 : 18,
+                        inset,
+                        0,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                Text(
-                                  tr('我的喜爱'),
-                                  style: TextStyle(
-                                    fontSize: phone ? 24 : 28,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.2,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        tr('我的喜爱'),
+                                        style: TextStyle(
+                                          fontSize: phone ? 24 : 28,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        tr('本地收藏与播放列表 · 无需登录 · 共 {0} 部', [
+                                          favorites.length,
+                                        ]),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  tr('本地收藏与播放列表 · 无需登录 · 共 {0} 部', [
-                                    favorites.length,
-                                  ]),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
+                                const SizedBox(width: 10),
+                                FilledButton.tonalIcon(
+                                  onPressed: _createPlaylist,
+                                  icon: const Icon(
+                                    Icons.playlist_add_rounded,
+                                    size: 19,
                                   ),
+                                  label: Text(phone ? tr('新建') : tr('新建播放列表')),
                                 ),
                               ],
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          FilledButton.tonalIcon(
-                            onPressed: _createPlaylist,
-                            icon: const Icon(
-                              Icons.playlist_add_rounded,
-                              size: 19,
+                            const SizedBox(height: 14),
+                            SearchField(
+                              hint: showingFavorites
+                                  ? tr('搜索我的喜爱')
+                                  : tr('搜索当前播放列表'),
+                              controller: _search,
+                              letterKeyboard: widget.store.televisionKeyboard,
+                              onChanged: (value) =>
+                                  setState(() => _query = value),
+                              onSubmitted: (_) {},
                             ),
-                            label: Text(phone ? tr('新建') : tr('新建播放列表')),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      SearchField(
-                        hint: showingFavorites ? tr('搜索我的喜爱') : tr('搜索当前播放列表'),
-                        controller: _search,
-                        letterKeyboard: widget.store.televisionKeyboard,
-                        onChanged: (value) => setState(() => _query = value),
-                        onSubmitted: (_) {},
-                      ),
-                      const SizedBox(height: 12),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _LibraryChip(
-                              key: const ValueKey(
-                                'hanime-library-chip-favorites',
+                            const SizedBox(height: 12),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _LibraryChip(
+                                    key: const ValueKey(
+                                      'hanime-library-chip-favorites',
+                                    ),
+                                    label: tr('我的喜爱'),
+                                    icon: Icons.favorite_rounded,
+                                    count: favorites.length,
+                                    selected: showingFavorites,
+                                    onTap: () => setState(
+                                      () => _selected = _favoritesKey,
+                                    ),
+                                  ),
+                                  for (final playlist in playlists) ...[
+                                    const SizedBox(width: 8),
+                                    _LibraryChip(
+                                      key: ValueKey(
+                                        'hanime-library-chip-${playlist.id}',
+                                      ),
+                                      label: playlist.name,
+                                      icon: Icons.playlist_play_rounded,
+                                      count: playlist.items.length,
+                                      selected:
+                                          selectedPlaylist?.id == playlist.id,
+                                      showManage:
+                                          selectedPlaylist?.id == playlist.id,
+                                      onTap: () => setState(
+                                        () => _selected = playlist.id,
+                                      ),
+                                      onActions: () =>
+                                          _openPlaylistActions(playlist),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              label: tr('我的喜爱'),
-                              icon: Icons.favorite_rounded,
-                              count: favorites.length,
-                              selected: showingFavorites,
-                              onTap: () =>
-                                  setState(() => _selected = _favoritesKey),
                             ),
-                            for (final playlist in playlists) ...[
-                              const SizedBox(width: 8),
-                              _LibraryChip(
-                                key: ValueKey(
-                                  'hanime-library-chip-${playlist.id}',
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    showingFavorites
+                                        ? filtered
+                                              ? tr(
+                                                  '我的喜爱 · 匹配 {0} / {1} 部 · 长按/右键作品可管理',
+                                                  [
+                                                    items.length,
+                                                    allItems.length,
+                                                  ],
+                                                )
+                                              : tr(
+                                                  '本地收藏 · 共 {0} 部 · 长按/右键作品可管理',
+                                                  [allItems.length],
+                                                )
+                                        : filtered
+                                        ? tr(
+                                            '播放列表「{0}」· 匹配 {1} / {2} 部 · 长按/右键可管理',
+                                            [
+                                              selectedPlaylist.name,
+                                              items.length,
+                                              allItems.length,
+                                            ],
+                                          )
+                                        : tr('播放列表「{0}」· 共 {1} 部 · 长按/右键可管理', [
+                                            selectedPlaylist.name,
+                                            allItems.length,
+                                          ]),
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                  ),
                                 ),
-                                label: playlist.name,
-                                icon: Icons.playlist_play_rounded,
-                                count: playlist.items.length,
-                                selected: selectedPlaylist?.id == playlist.id,
-                                showManage: selectedPlaylist?.id == playlist.id,
-                                onTap: () =>
-                                    setState(() => _selected = playlist.id),
-                                onActions: () => _openPlaylistActions(playlist),
-                              ),
-                            ],
+                                if (!showingFavorites) ...[
+                                  const SizedBox(width: 8),
+                                  TextButton.icon(
+                                    onPressed: () =>
+                                        _openPlaylistActions(selectedPlaylist!),
+                                    icon: const Icon(
+                                      Icons.tune_rounded,
+                                      size: 18,
+                                    ),
+                                    label: Text(tr('管理')),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              showingFavorites
-                                  ? filtered
-                                        ? tr(
-                                            '我的喜爱 · 匹配 {0} / {1} 部 · 长按/右键作品可管理',
-                                            [items.length, allItems.length],
-                                          )
-                                        : tr('本地收藏 · 共 {0} 部 · 长按/右键作品可管理', [
-                                            allItems.length,
-                                          ])
-                                  : filtered
-                                  ? tr('播放列表「{0}」· 匹配 {1} / {2} 部 · 长按/右键可管理', [
-                                      selectedPlaylist.name,
-                                      items.length,
-                                      allItems.length,
-                                    ])
-                                  : tr('播放列表「{0}」· 共 {1} 部 · 长按/右键可管理', [
-                                      selectedPlaylist.name,
-                                      allItems.length,
-                                    ]),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          if (!showingFavorites) ...[
-                            const SizedBox(width: 8),
-                            TextButton.icon(
-                              onPressed: () =>
-                                  _openPlaylistActions(selectedPlaylist!),
-                              icon: const Icon(Icons.tune_rounded, size: 18),
-                              label: Text(tr('管理')),
-                            ),
-                          ],
-                        ],
+                    ),
+                    if (items.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: StatusView(
+                          title: filtered
+                              ? tr('没有匹配的作品')
+                              : showingFavorites
+                              ? tr('还没有喜爱的作品')
+                              : tr('「{0}」还是空的', [selectedPlaylist.name]),
+                          message: filtered
+                              ? tr('换个关键词试试，或者切换到其他播放列表。')
+                              : showingFavorites
+                              ? tr(
+                                  '在作品详情页点「我的喜爱」；也可以长按/右键作品，把它加入「2D」或「3D」播放列表。',
+                                )
+                              : tr('在作品详情页点「添加到播放列表」，或长按/右键作品把它加入这里。'),
+                          icon: filtered
+                              ? Icons.search_off_rounded
+                              : showingFavorites
+                              ? Icons.favorite_border_rounded
+                              : Icons.playlist_add_rounded,
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          inset,
+                          4,
+                          inset,
+                          MediaQuery.paddingOf(context).bottom + 92,
+                        ),
+                        sliver: SliverLayoutBuilder(
+                          builder: (context, constraints) {
+                            final columns = naturalCoverColumns(
+                              context,
+                              constraints.crossAxisExtent,
+                              widget.store.coverScale,
+                            );
+                            _columns.value = columns;
+                            return SliverMasonryGrid.count(
+                              crossAxisCount: columns,
+                              mainAxisSpacing: 16,
+                              crossAxisSpacing: phone ? 10 : 14,
+                              childCount: items.length,
+                              itemBuilder: (context, index) {
+                                final drama = items[index];
+                                return Focus(
+                                  key: ValueKey('hanime-library-${drama.id}'),
+                                  canRequestFocus: false,
+                                  skipTraversal: true,
+                                  onKeyEvent: (_, event) => wrapGridRow(
+                                    index,
+                                    columns,
+                                    items.length,
+                                    event,
+                                  ),
+                                  child: DramaTile(
+                                    drama: drama,
+                                    naturalCoverAspect: true,
+                                    onTap: () => openDramaDetail(
+                                      context,
+                                      widget.store,
+                                      drama,
+                                    ),
+                                    onMore: () => _showItemActions(
+                                      drama,
+                                      currentPlaylist: showingFavorites
+                                          ? null
+                                          : selectedPlaylist,
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
-              if (items.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: StatusView(
-                    title: filtered
-                        ? tr('没有匹配的作品')
-                        : showingFavorites
-                        ? tr('还没有喜爱的作品')
-                        : tr('「{0}」还是空的', [selectedPlaylist.name]),
-                    message: filtered
-                        ? tr('换个关键词试试，或者切换到其他播放列表。')
-                        : showingFavorites
-                        ? tr('在作品详情页点「我的喜爱」；也可以长按/右键作品，把它加入「2D」或「3D」播放列表。')
-                        : tr('在作品详情页点「添加到播放列表」，或长按/右键作品把它加入这里。'),
-                    icon: filtered
-                        ? Icons.search_off_rounded
-                        : showingFavorites
-                        ? Icons.favorite_border_rounded
-                        : Icons.playlist_add_rounded,
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    inset,
-                    4,
-                    inset,
-                    MediaQuery.paddingOf(context).bottom + 92,
-                  ),
-                  sliver: SliverLayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = naturalCoverColumns(
-                        context,
-                        constraints.crossAxisExtent,
-                        widget.store.coverScale,
-                      );
-                      _columns.value = columns;
-                      return SliverMasonryGrid.count(
-                        crossAxisCount: columns,
-                        mainAxisSpacing: 16,
-                        crossAxisSpacing: phone ? 10 : 14,
-                        childCount: items.length,
-                        itemBuilder: (context, index) {
-                          final drama = items[index];
-                          return Focus(
-                            key: ValueKey('hanime-library-${drama.id}'),
-                            canRequestFocus: false,
-                            skipTraversal: true,
-                            onKeyEvent: (_, event) => wrapGridRow(
-                              index,
-                              columns,
-                              items.length,
-                              event,
-                            ),
-                            child: DramaTile(
-                              drama: drama,
-                              naturalCoverAspect: true,
-                              onTap: () =>
-                                  openDramaDetail(context, widget.store, drama),
-                              onMore: () => _showItemActions(
-                                drama,
-                                currentPlaylist: showingFavorites
-                                    ? null
-                                    : selectedPlaylist,
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
               CoverZoomControl(
                 store: widget.store,
                 right: inset + 2,

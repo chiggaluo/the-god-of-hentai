@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../kiko/src/screens/dlsite_browse_view.dart';
 import '../shell/floating_section_nav.dart';
+import '../unified/capsule_refresh.dart';
 import 'my_likes_view.dart';
 import 'novel_library_view.dart';
 import 'novel_reader_screen.dart';
@@ -62,13 +63,24 @@ class _GalNovelModuleState extends ConsumerState<GalNovelModule> {
         child: IndexedStack(
           index: _leftIndex,
           children: [
-            const DlsiteBrowseView(
-              key: PageStorageKey('gal-dlsite-games'),
-              games: true,
-              padding: EdgeInsets.only(bottom: 120),
+            UnifiedCapsuleRefreshScope(
+              active: _leftIndex == 0,
+              child: const DlsiteBrowseView(
+                key: PageStorageKey('gal-dlsite-games'),
+                games: true,
+                padding: EdgeInsets.only(bottom: 120),
+              ),
             ),
-            MyLikesView(onOpenBook: (book) => openNovelReader(context, book)),
-            const NovelLibraryView(),
+            UnifiedCapsuleRefreshScope(
+              active: _leftIndex == 1,
+              child: MyLikesView(
+                onOpenBook: (book) => openNovelReader(context, book),
+              ),
+            ),
+            UnifiedCapsuleRefreshScope(
+              active: _leftIndex == 2,
+              child: const NovelLibraryView(),
+            ),
           ],
         ),
       ),

@@ -484,7 +484,7 @@ class _BookCard extends StatelessWidget {
                     if (hasCover)
                       Image.file(
                         coverFile,
-                        fit: BoxFit.cover,
+                        fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => const _CoverPlaceholder(),
                       )
                     else

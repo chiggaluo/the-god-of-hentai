@@ -13,6 +13,7 @@ import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../shell/page_transition.dart';
+import '../unified/capsule_refresh.dart';
 import '../../page_animation.dart';
 import '../detail/detail_page.dart';
 import '../widgets/bar_button.dart';
@@ -44,7 +45,8 @@ class ExplorePage extends StatefulWidget {
   State<ExplorePage> createState() => ExplorePageState();
 }
 
-class ExplorePageState extends State<ExplorePage> {
+class ExplorePageState extends State<ExplorePage>
+    implements UnifiedCapsuleRefreshTarget {
   ExploreFeed? _explore;
   final _scroll = ScrollController();
   final _search = TextEditingController();
@@ -87,6 +89,16 @@ class ExplorePageState extends State<ExplorePage> {
     final scroll = _activeScroll;
     if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
     await _explore?.refresh();
+  }
+
+  @override
+  Future<void> refreshFromCapsule() async {
+    final indicator = _activeRefresh?.currentState;
+    if (indicator != null) {
+      await indicator.show();
+      return;
+    }
+    await refresh();
   }
 
   void reselect() {

@@ -347,7 +347,7 @@ class _FavoriteBookCard extends StatelessWidget {
                   child: hasCover
                       ? Image.file(
                           cover,
-                          fit: BoxFit.cover,
+                          fit: BoxFit.contain,
                           errorBuilder: (_, __, ___) =>
                               const _MiniCoverPlaceholder(),
                         )
@@ -691,13 +691,13 @@ class _LikedWorkRow extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: SizedBox(
-                width: 78,
+                width: 104,
                 height: 78,
                 child: SafeModeBlur(
                   child: CachedNetworkImage(
                     imageUrl: work.imageUrl,
                     httpHeaders: DlsiteDetailImage.networkHeaders,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     errorWidget: (_, __, ___) => Container(
                       color: Colors.white10,
                       child: const Icon(

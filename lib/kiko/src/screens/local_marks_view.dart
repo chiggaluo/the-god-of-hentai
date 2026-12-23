@@ -376,7 +376,7 @@ class _OnlineMarkCard extends ConsumerWidget {
           host: auth.host ?? '',
           token: auth.token ?? '',
         ),
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         gaplessPlayback: true,
       );
     } else {
@@ -416,7 +416,8 @@ class _OnlineMarkCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AspectRatio(
-              aspectRatio: 1,
+              // ASMR.one 封面原图为 4:3，完整显示不裁剪。
+              aspectRatio: 4 / 3,
               child: Stack(
                 fit: StackFit.expand,
                 children: [

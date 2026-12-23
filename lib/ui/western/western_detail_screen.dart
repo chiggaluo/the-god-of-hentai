@@ -434,7 +434,7 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
         : Image.network(
             _work.cover,
             headers: headers,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             errorBuilder: (_, _, _) => Container(
               color: kWesternPanel,
               alignment: Alignment.center,

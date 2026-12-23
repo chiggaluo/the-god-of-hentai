@@ -1074,7 +1074,7 @@ class _LocalDownloadsScreenState extends ConsumerState<LocalDownloadsScreen>
                     borderRadius: BorderRadius.circular(8),
                     child: Image.file(
                       File(localCoverPath),
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       width: double.infinity,
                     ),
                   ),
@@ -1098,7 +1098,7 @@ class _LocalDownloadsScreenState extends ConsumerState<LocalDownloadsScreen>
           child: CachedNetworkImage(
             imageUrl: work.getCoverImageUrl(host, token: token),
             httpHeaders: httpHeaders,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             errorWidget: (context, url, error) => _buildPlaceholder(),
           ),
         ),

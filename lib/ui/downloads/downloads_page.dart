@@ -881,6 +881,7 @@ class _JobRow extends StatelessWidget {
                       drama: job.drama,
                       radius: 8,
                       details: false,
+                      preserveImage: true,
                     ),
                   ),
                   Expanded(
@@ -1036,7 +1037,12 @@ class _MergeRow extends StatelessWidget {
               SizedBox(
                 width: 48,
                 height: 72,
-                child: DramaCover(drama: task.drama, radius: 8, details: false),
+                child: DramaCover(
+                  drama: task.drama,
+                  radius: 8,
+                  details: false,
+                  preserveImage: true,
+                ),
               ),
               Expanded(
                 child: ExcludeSemantics(

@@ -368,7 +368,7 @@ class _JavCoverCardState extends State<JavCoverCard> {
                     child: CachedNetworkImage(
                       imageUrl: work.cover,
                       httpHeaders: javCoverHeaders(work),
-                      fit: dynamicRatio ? BoxFit.cover : widget.coverFit,
+                      fit: dynamicRatio ? BoxFit.contain : widget.coverFit,
                       memCacheWidth: 520,
                       fadeInDuration: const Duration(milliseconds: 180),
                       placeholder: (_, _) => const _CoverPlaceholder(),
@@ -378,7 +378,7 @@ class _JavCoverCardState extends State<JavCoverCard> {
                               _rememberCoverRatio(imageProvider);
                               return Image(
                                 image: imageProvider,
-                                fit: BoxFit.cover,
+                                fit: BoxFit.contain,
                                 gaplessPlayback: true,
                               );
                             }
@@ -597,7 +597,7 @@ class JavCoverGrid extends StatelessWidget {
     this.coverFit = BoxFit.cover,
     this.showDate = false,
     this.childAspectRatio = 0.56,
-    this.dynamicCoverRatio = false,
+    this.dynamicCoverRatio = true,
   });
 
   final List<JavWork> works;

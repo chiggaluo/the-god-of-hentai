@@ -104,7 +104,7 @@ class DlsiteSavedScreen extends ConsumerWidget {
                           horizontal * 2 -
                           spacing * (crossCount - 1)) /
                       crossCount;
-                  final tileExtent = width + 142;
+                  final tileExtent = width * 3 / 4 + 142;
                   return GridView.builder(
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics(),
@@ -168,12 +168,12 @@ class _SavedWorkCard extends ConsumerWidget {
                 onTap: () =>
                     Navigator.of(context).push(DlsiteDetailScreen.route(work)),
                 child: AspectRatio(
-                  aspectRatio: 1,
+                  aspectRatio: 4 / 3,
                   child: SafeModeBlur(
                     child: CachedNetworkImage(
                       imageUrl: work.imageUrl,
                       httpHeaders: DlsiteDetailImage.networkHeaders,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       placeholder: (_, __) => Container(
                         color: theme.colorScheme.surfaceContainerHighest,
                       ),

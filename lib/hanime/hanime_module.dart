@@ -20,6 +20,7 @@ import '../ui/shell/page_transition.dart';
 import '../ui/theme/global_glass_theme.dart';
 import '../ui/theme/motion.dart';
 import '../kiko/src/widgets/liquid_glass.dart';
+import '../ui/unified/capsule_refresh.dart';
 import '../ui/unified/unified_chrome.dart';
 import '../ui/widgets/focus_ring.dart';
 import '../webdav_sync.dart';
@@ -492,8 +493,17 @@ class _HanimeHomeState extends State<_HanimeHome> {
     final pages = IndexedStack(
       index: _section,
       children: [
-        ExplorePage(store: widget.store, naturalCoverAspect: true),
-        HanimeLibraryPage(store: widget.store, library: widget.library),
+        UnifiedCapsuleRefreshScope(
+          active: _section == 0,
+          child: ExplorePage(store: widget.store, naturalCoverAspect: true),
+        ),
+        UnifiedCapsuleRefreshScope(
+          active: _section == 1,
+          child: HanimeLibraryPage(
+            store: widget.store,
+            library: widget.library,
+          ),
+        ),
       ],
     );
     if (!widget.showNavigation) return pages;
@@ -615,9 +625,7 @@ class _HanimeHomeState extends State<_HanimeHome> {
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(18),
             border: selected
-                ? Border.all(
-                    color: colors.primary.withValues(alpha: 0.34),
-                  )
+                ? Border.all(color: colors.primary.withValues(alpha: 0.34))
                 : null,
           ),
           child: Column(

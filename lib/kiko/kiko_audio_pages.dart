@@ -21,6 +21,7 @@ import '../ui/shell/floating_section_nav.dart';
 import '../ui/theme/global_glass_theme.dart';
 import 'src/widgets/liquid_glass.dart';
 import 'src/widgets/mini_player.dart';
+import '../ui/unified/capsule_refresh.dart';
 import '../ui/unified/custom_background.dart';
 import '../ui/unified/unified_chrome.dart';
 
@@ -143,9 +144,18 @@ class _KikoAudioModuleState extends ConsumerState<KikoAudioModule> {
                   child: IndexedStack(
                     index: _index,
                     children: [
-                      WorksScreen(onSearchTap: () => _select(1)),
-                      const SearchScreen(),
-                      const MyScreen(),
+                      UnifiedCapsuleRefreshScope(
+                        active: _index == 0,
+                        child: WorksScreen(onSearchTap: () => _select(1)),
+                      ),
+                      UnifiedCapsuleRefreshScope(
+                        active: _index == 1,
+                        child: const SearchScreen(),
+                      ),
+                      UnifiedCapsuleRefreshScope(
+                        active: _index == 2,
+                        child: const MyScreen(),
+                      ),
                     ],
                   ),
                 ),

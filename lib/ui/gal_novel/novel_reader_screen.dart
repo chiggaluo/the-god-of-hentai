@@ -589,6 +589,14 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                     color: const Color(0xFF90CAF9),
                     onTap: () => Navigator.pop(ctx, _SelectionAction.note),
                   ),
+                  if (Platform.isIOS)
+                    _SheetActionChip(
+                      icon: Icons.translate_rounded,
+                      label: '系统翻译',
+                      color: const Color(0xFF7DD3FC),
+                      onTap: () =>
+                          Navigator.pop(ctx, _SelectionAction.systemTranslate),
+                    ),
                 ],
               ),
             ],
@@ -597,6 +605,21 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       ),
     );
     if (!mounted || action == null) return;
+
+    if (action == _SelectionAction.systemTranslate) {
+      await _eval(
+        'try { window.getSelection && window.getSelection().removeAllRanges(); } catch (e) {}',
+      );
+      if (!mounted) return;
+      final opened = await AppDevice.systemTranslate(text);
+      if (!mounted) return;
+      if (!opened) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('系统翻译需要 iOS 17.4 及以上版本')),
+        );
+      }
+      return;
+    }
 
     var note = '';
     if (action == _SelectionAction.note) {
@@ -609,6 +632,8 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       _SelectionAction.underline => NovelAnnotationType.underline,
       _SelectionAction.summary => NovelAnnotationType.summary,
       _SelectionAction.note => NovelAnnotationType.note,
+      _SelectionAction.systemTranslate =>
+        throw StateError('systemTranslate handled above'),
     };
     final now = DateTime.now();
     final annotation = NovelAnnotation(
@@ -1369,7 +1394,7 @@ class _ReaderBatteryBadge extends StatelessWidget {
   }
 }
 
-enum _SelectionAction { highlight, underline, summary, note }
+enum _SelectionAction { highlight, underline, summary, note, systemTranslate }
 
 class _ReaderTopButton extends StatelessWidget {
   const _ReaderTopButton({
@@ -1751,9 +1776,9 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
 
   Future<void> _loadTranslationSource() async {
     final prefs = await SharedPreferences.getInstance();
-    final source =
-        prefs.getString('translation_source') ??
-        TranslationSource.defaultSource.value;
+    final source = TranslationSource.fromValue(
+      prefs.getString('translation_source'),
+    ).value;
     if (mounted) setState(() => _translationSource = source);
   }
 
@@ -1868,6 +1893,51 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                 ],
               ),
               const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '自动翻译接口',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex），所选引擎失败时自动回退其余可用引擎。',
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: 11.5,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  DropdownButton<String>(
+                    value: _translationSource,
+                    dropdownColor: const Color(0xFF1A2330),
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    items: [
+                      for (final s in TranslationSource.values)
+                        DropdownMenuItem(
+                          value: s.value,
+                          child: Text(s.displayName),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) _setTranslationSource(v);
+                    },
+                  ),
+                ],
+              ),
+              const Divider(color: Colors.white12, height: 26),
               const Text(
                 '全局背景颜色',
                 style: TextStyle(color: Colors.white70, fontSize: 13),
@@ -2073,52 +2143,6 @@ class _ReaderSettingsSheetState extends ConsumerState<_ReaderSettingsSheet> {
                     ),
                 ],
               ),
-              const Divider(color: Colors.white12, height: 26),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '自动翻译接口',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(height: 3),
-                        Text(
-                          '优先翻译当前屏幕及上下临近段落，滚动时自动续译；支持 Readest 免费接口（Google / Azure Bing / Yandex），所选引擎失败时自动回退其余可用引擎。',
-                          style: TextStyle(
-                            color: Colors.white54,
-                            fontSize: 11.5,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  DropdownButton<String>(
-                    value: _translationSource,
-                    dropdownColor: const Color(0xFF1A2330),
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                    items: [
-                      for (final s in TranslationSource.values)
-                        DropdownMenuItem(
-                          value: s.value,
-                          child: Text(s.displayName),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) _setTranslationSource(v);
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
             ],
           ),
         ),

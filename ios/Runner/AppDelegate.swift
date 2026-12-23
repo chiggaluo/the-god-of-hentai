@@ -1,5 +1,7 @@
 import Flutter
 import UIKit
+import SwiftUI
+import Translation
 import DuanjuCore
 import CFNetwork
 import AVFoundation
@@ -10,6 +12,8 @@ import MediaPlayer
   private var originalBrightness: CGFloat?
   private let volumeView = MPVolumeView(frame: CGRect(x: -100, y: -100, width: 1, height: 1))
   private var mediaControls: MediaControls?
+  private var systemTranslationHost: UIViewController?
+  private var backgroundKeepAlive: BackgroundKeepAlive?
 
   private var keyWindow: UIWindow? {
     UIApplication.shared.connectedScenes
@@ -25,6 +29,10 @@ import MediaPlayer
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     ZgjEnsureCoreLinked()
+    // iOS 普通应用切到后台后会被系统挂起甚至回收。侧载环境常通过持续播放
+    // 静音音频来获得后台运行资格；这里在进入后台时启动极低音量的静音循环，
+    // 回到前台立即停止，避免应用刚切出去一两次就被系统直接结束。
+    backgroundKeepAlive = BackgroundKeepAlive()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -77,6 +85,10 @@ import MediaPlayer
           }
           result(nil)
           return
+        case "systemTranslate":
+          let text = arguments?["text"] as? String ?? ""
+          self.presentSystemTranslation(text, result: result)
+          return
         default:
           break
         }
@@ -99,6 +111,268 @@ import MediaPlayer
                 "bypass": settings["ExceptionsList"] as? [String] ?? [],
                 "pac": (settings["ProxyAutoConfigEnable"] as? NSNumber)?.boolValue == true])
       }
+    }
+  }
+
+  private func currentTopViewController() -> UIViewController? {
+    var top = keyWindow?.rootViewController
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+      top = presented
+    }
+    if let navigation = top as? UINavigationController {
+      top = navigation.visibleViewController ?? top
+    }
+    if let tab = top as? UITabBarController {
+      top = tab.selectedViewController ?? top
+    }
+    return top
+  }
+
+  private func presentSystemTranslation(
+    _ rawText: String,
+    result: @escaping FlutterResult
+  ) {
+    let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else {
+      result(false)
+      return
+    }
+    guard #available(iOS 17.4, *) else {
+      result(FlutterError(code: "system_translate_unavailable",
+                          message: "系统翻译需要 iOS 17.4 及以上版本",
+                          details: nil))
+      return
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self else {
+        result(false)
+        return
+      }
+      let launch = { [weak self] in
+        guard let self, let presenter = self.currentTopViewController() else {
+          result(false)
+          return
+        }
+        let host = UIHostingController(
+          rootView: SystemTranslationLauncher(text: text) { [weak self] in
+            guard let self else { return }
+            let current = self.systemTranslationHost
+            self.systemTranslationHost = nil
+            current?.dismiss(animated: false)
+          }
+        )
+        host.view.backgroundColor = .clear
+        host.modalPresentationStyle = .overFullScreen
+        host.modalTransitionStyle = .crossDissolve
+        self.systemTranslationHost = host
+        presenter.present(host, animated: false) {
+          result(true)
+        }
+      }
+      if let existing = self.systemTranslationHost {
+        self.systemTranslationHost = nil
+        existing.dismiss(animated: false, completion: launch)
+      } else {
+        launch()
+      }
+    }
+  }
+}
+
+@available(iOS 17.4, *)
+private struct SystemTranslationLauncher: View {
+  let text: String
+  let onFinish: () -> Void
+
+  @State private var presented = false
+  @State private var appeared = false
+
+  var body: some View {
+    ZStack {
+      Color.clear
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture {
+          presented = false
+          onFinish()
+        }
+      GeometryReader { proxy in
+        Color.clear
+          .frame(width: 1, height: 1)
+          .position(x: proxy.size.width / 2, y: proxy.size.height * 0.5)
+          .translationPresentation(
+            isPresented: $presented,
+            text: text,
+            attachmentAnchor: .rect(.bounds),
+            arrowEdge: .bottom
+          )
+      }
+      .allowsHitTesting(false)
+      .ignoresSafeArea()
+    }
+    .background(Color.clear)
+    .onAppear {
+      appeared = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+        guard appeared else { return }
+        presented = true
+      }
+    }
+    .onDisappear {
+      appeared = false
+    }
+    .onChange(of: presented) { _, visible in
+      if appeared && !visible {
+        onFinish()
+      }
+    }
+  }
+}
+
+final class BackgroundKeepAlive {
+  private var player: AVAudioPlayer?
+  private var observers: [NSObjectProtocol] = []
+  private var inBackground = false
+  private var startedSession = false
+
+  // 1 秒 8kHz 16-bit 单声道 WAV，样本为 ±1 的极微弱信号（约 -90dBFS），
+  // 实际听不到，但能让系统认为音频输出仍在持续，从而保留后台运行资格。
+  private static let silentWav: Data = {
+    let sampleRate: UInt32 = 8_000
+    let channels: UInt16 = 1
+    let bitsPerSample: UInt16 = 16
+    let frameCount = Int(sampleRate)
+    let bytesPerFrame = Int(channels) * Int(bitsPerSample / 8)
+    let dataSize = UInt32(frameCount * bytesPerFrame)
+
+    var data = Data(capacity: 44 + Int(dataSize))
+    func appendUInt32(_ value: UInt32) {
+      var little = value.littleEndian
+      withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+    }
+    func appendUInt16(_ value: UInt16) {
+      var little = value.littleEndian
+      withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+    }
+
+    data.append(contentsOf: Array("RIFF".utf8))
+    appendUInt32(36 + dataSize)
+    data.append(contentsOf: Array("WAVE".utf8))
+    data.append(contentsOf: Array("fmt ".utf8))
+    appendUInt32(16)
+    appendUInt16(1)
+    appendUInt16(channels)
+    appendUInt32(sampleRate)
+    appendUInt32(sampleRate * UInt32(bytesPerFrame))
+    appendUInt16(UInt16(bytesPerFrame))
+    appendUInt16(bitsPerSample)
+    data.append(contentsOf: Array("data".utf8))
+    appendUInt32(dataSize)
+    for index in 0..<frameCount {
+      var sample: Int16 = (index % 2 == 0) ? 1 : -1
+      sample = sample.littleEndian
+      withUnsafeBytes(of: &sample) { data.append(contentsOf: $0) }
+    }
+    return data
+  }()
+
+  init() {
+    let center = NotificationCenter.default
+    observers.append(center.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.enterBackground()
+    })
+    observers.append(center.addObserver(
+      forName: UIApplication.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.leaveBackground()
+    })
+    observers.append(center.addObserver(
+      forName: AVAudioSession.interruptionNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      guard let self,
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+            let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+      if type == .began {
+        self.player?.pause()
+        return
+      }
+      if self.inBackground {
+        try? AVAudioSession.sharedInstance().setActive(true)
+        self.startPlayer()
+      }
+    })
+    observers.append(center.addObserver(
+      forName: AVAudioSession.mediaServicesWereResetNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      guard let self, self.inBackground else { return }
+      self.player = nil
+      self.enterBackground()
+    })
+  }
+
+  deinit {
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    player?.stop()
+  }
+
+  private var isAppMediaPlaying: Bool {
+    let rate = MPNowPlayingInfoCenter.default()
+      .nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0
+    return rate > 0.001
+  }
+
+  private func enterBackground() {
+    guard UIApplication.shared.applicationState != .active else { return }
+    inBackground = true
+    let session = AVAudioSession.sharedInstance()
+    // 如果本应用正在播放视频/音频，沿用播放器自己的音频会话，避免打断。
+    // 否则使用 mixWithOthers，静音保活不会抢走其他应用的音乐。
+    if session.category != .playback {
+      try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+      startedSession = true
+    } else if !isAppMediaPlaying {
+      try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+      startedSession = true
+    }
+    try? session.setActive(true)
+    startPlayer()
+  }
+
+  private func leaveBackground() {
+    guard inBackground else { return }
+    inBackground = false
+    player?.stop()
+    player = nil
+    if startedSession && !isAppMediaPlaying {
+      try? AVAudioSession.sharedInstance().setActive(
+        false,
+        options: .notifyOthersOnDeactivation
+      )
+    }
+    startedSession = false
+  }
+
+  private func startPlayer() {
+    if player == nil {
+      player = try? AVAudioPlayer(data: Self.silentWav)
+      player?.numberOfLoops = -1
+      player?.volume = 0.02
+      player?.prepareToPlay()
+    }
+    if player?.isPlaying != true {
+      _ = player?.play()
     }
   }
 }

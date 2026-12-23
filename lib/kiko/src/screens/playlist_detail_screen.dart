@@ -1112,7 +1112,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     cacheKey: 'work_cover_${work.id}',
                     width: 56,
                     height: 56,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     placeholder: (context, url) => Container(
                       color: colorScheme.surfaceContainerHighest,
                       child: Center(
@@ -1310,7 +1310,7 @@ class _JasmrLocalPlaylistRow extends ConsumerWidget {
                       ? SafeModeBlur(
                           child: CachedNetworkImage(
                             imageUrl: cover,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
                             placeholder: (_, __) => Container(
                               color: theme.colorScheme.surfaceContainerHighest,
                             ),

@@ -574,28 +574,28 @@ class _UnifiedWorkCard extends ConsumerWidget {
           host: auth.host ?? '',
           token: auth.token ?? '',
         ),
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorBuilder: (context, error, stack) => _coverFallback(theme),
       );
     } else if (dl != null && dl.images.isNotEmpty) {
       cover = CachedNetworkImage(
         imageUrl: dl.images.first,
         httpHeaders: DlsiteDetailImage.networkHeaders,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorWidget: (context, url, error) => _coverFallback(theme),
       );
     } else if (hit.dlsite != null && hit.dlsite!.imageUrl.isNotEmpty) {
       cover = CachedNetworkImage(
         imageUrl: hit.dlsite!.imageUrl,
         httpHeaders: DlsiteDetailImage.networkHeaders,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorWidget: (context, url, error) => _coverFallback(theme),
       );
     } else if ((hit.jasmr?.coverUrl ?? '').isNotEmpty) {
       cover = CachedNetworkImage(
         imageUrl: hit.jasmr!.coverUrl!,
         httpHeaders: JasmrApiService.headersForUrl(hit.jasmr!.coverUrl),
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorWidget: (context, url, error) => _coverFallback(theme),
       );
     } else {

@@ -186,6 +186,23 @@ class AppDevice {
     }
   }
 
+  /// 呼出 iOS 系统级翻译面板（iOS 17.4+ 的 Translation 系统 UI）。
+  static Future<bool> systemTranslate(String text) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return false;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      return await channel.invokeMethod<bool>('systemTranslate', {
+            'text': trimmed,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   static Future<void> setVolume(double value) async {
     try {
       await channel.invokeMethod<void>('setVolume', {'volume': value});

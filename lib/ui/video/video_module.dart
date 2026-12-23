@@ -13,6 +13,7 @@ import '../jav/javdb_view.dart';
 import '../jav/javlib_view.dart';
 import '../jav/missav_web_bridge.dart';
 import '../shell/floating_section_nav.dart';
+import '../unified/capsule_refresh.dart';
 import '../western/dickdrainers_view.dart';
 import '../western/western_web.dart';
 
@@ -85,12 +86,18 @@ class _VideoModuleState extends State<VideoModule> {
         child: IndexedStack(
           index: _navIndex == 0 ? 0 : 1,
           children: [
-            const _VideoInfoView(),
+            UnifiedCapsuleRefreshActive(
+              active: _navIndex == 0,
+              child: const _VideoInfoView(),
+            ),
             if (_hanimeVisited)
-              HanimeModule(
-                key: const PageStorageKey('video-hanime'),
-                sectionNotifier: _hanimeSection,
-                showNavigation: false,
+              UnifiedCapsuleRefreshActive(
+                active: _navIndex != 0,
+                child: HanimeModule(
+                  key: const PageStorageKey('video-hanime'),
+                  sectionNotifier: _hanimeSection,
+                  showNavigation: false,
+                ),
               )
             else
               const SizedBox.shrink(),
@@ -238,22 +245,30 @@ class _VideoInfoViewState extends State<_VideoInfoView> {
           child: IndexedStack(
             index: _tab,
             children: [
-              if (_visited.contains(0))
-                const DickDrainersView(key: PageStorageKey('video-dd'))
-              else
-                const SizedBox.shrink(),
-              if (_visited.contains(1))
-                const IrmlabView(key: PageStorageKey('video-irm'))
-              else
-                const SizedBox.shrink(),
-              if (_visited.contains(2))
-                const JavDbView(key: PageStorageKey('video-javdb'))
-              else
-                const SizedBox.shrink(),
-              if (_visited.contains(3))
-                const JavLibView(key: PageStorageKey('video-javlib'))
-              else
-                const SizedBox.shrink(),
+              UnifiedCapsuleRefreshScope(
+                active: _tab == 0,
+                child: _visited.contains(0)
+                    ? const DickDrainersView(key: PageStorageKey('video-dd'))
+                    : const SizedBox.shrink(),
+              ),
+              UnifiedCapsuleRefreshScope(
+                active: _tab == 1,
+                child: _visited.contains(1)
+                    ? const IrmlabView(key: PageStorageKey('video-irm'))
+                    : const SizedBox.shrink(),
+              ),
+              UnifiedCapsuleRefreshScope(
+                active: _tab == 2,
+                child: _visited.contains(2)
+                    ? const JavDbView(key: PageStorageKey('video-javdb'))
+                    : const SizedBox.shrink(),
+              ),
+              UnifiedCapsuleRefreshScope(
+                active: _tab == 3,
+                child: _visited.contains(3)
+                    ? const JavLibView(key: PageStorageKey('video-javlib'))
+                    : const SizedBox.shrink(),
+              ),
             ],
           ),
         ),

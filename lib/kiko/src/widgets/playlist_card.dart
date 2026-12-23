@@ -62,7 +62,7 @@ class PlaylistCard extends ConsumerWidget {
                       token: auth.token,
                     ),
                     httpHeaders: httpHeaders,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     placeholder: (context, url) => Container(
                       color: theme.colorScheme.surfaceContainerHighest,
                       child: const Center(

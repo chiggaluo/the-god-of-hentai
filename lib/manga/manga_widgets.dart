@@ -931,17 +931,16 @@ class _MangaGalleryCardState extends State<MangaGalleryCard> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            AspectRatio(
-                              aspectRatio: 0.70,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  MangaImage(
-                                    url: g.coverUrl,
-                                    radius: 0,
-                                    fit: BoxFit.cover,
-                                    decodeWidth: 420,
-                                  ),
+                            Stack(
+                              fit: StackFit.passthrough,
+                              children: [
+                                MangaImage(
+                                  url: g.coverUrl,
+                                  radius: 0,
+                                  fit: BoxFit.fitWidth,
+                                  decodeWidth: 420,
+                                  expand: false,
+                                ),
                                   Positioned.fill(
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
@@ -1061,7 +1060,6 @@ class _MangaGalleryCardState extends State<MangaGalleryCard> {
                                     ),
                                 ],
                               ),
-                            ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
                               child: Column(

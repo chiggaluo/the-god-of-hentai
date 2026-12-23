@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../kiko/src/widgets/liquid_glass.dart';
 import '../../kiko/src/widgets/liquid_glass_layout.dart';
+import '../unified/capsule_refresh.dart';
 import '../unified/unified_chrome.dart';
 
 /// 全局底部大胶囊与模块子导航胶囊共用的几何常量。
@@ -30,12 +31,11 @@ class FloatingSectionNavMetrics {
   /// 仍按真实系统安全区定位。这里同时读取平台视图的安全区，避免子导航下沉
   /// 到全局胶囊后面。
   static double systemBottomInset(BuildContext context) {
-    final platformBottom =
-        MediaQueryData.fromView(View.of(context)).viewPadding.bottom;
+    final platformBottom = MediaQueryData.fromView(
+      View.of(context),
+    ).viewPadding.bottom;
     final inheritedBottom = MediaQuery.viewPaddingOf(context).bottom;
-    return platformBottom > inheritedBottom
-        ? platformBottom
-        : inheritedBottom;
+    return platformBottom > inheritedBottom ? platformBottom : inheritedBottom;
   }
 
   /// 子导航胶囊底边距屏幕底部的距离（包含底部安全区）。
@@ -213,14 +213,38 @@ class _SectionNavCapsule extends StatelessWidget {
   }
 }
 
-class _SectionNavButton extends StatelessWidget {
+class _SectionNavButton extends StatefulWidget {
   const _SectionNavButton({required this.item, required this.accent});
 
   final FloatingSectionNavItem item;
   final Color accent;
 
   @override
+  State<_SectionNavButton> createState() => _SectionNavButtonState();
+}
+
+class _SectionNavButtonState extends State<_SectionNavButton> {
+  DateTime? _lastTapAt;
+
+  void _handleTap() {
+    final item = widget.item;
+    item.onTap();
+    final now = DateTime.now();
+    final last = _lastTapAt;
+    if (last != null &&
+        now.difference(last) <= const Duration(milliseconds: 360)) {
+      _lastTapAt = null;
+      // 连续点击两下二级胶囊：回到当前页面顶部并刷新。
+      UnifiedCapsuleRefreshBus.trigger();
+    } else {
+      _lastTapAt = now;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
+    final accent = widget.accent;
     final selected = item.selected;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 1.5),
@@ -252,7 +276,7 @@ class _SectionNavButton extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(20),
-            onTap: item.onTap,
+            onTap: _handleTap,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

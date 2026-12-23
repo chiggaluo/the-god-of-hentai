@@ -377,7 +377,7 @@ const String kNovelReaderJs = r'''
   var translationScanTimerAt = 0;
   var translationLastScanAt = 0;
   var translationResizeTimer = null;
-  var translationProvider = 'readest_google';
+  var translationProvider = 'readest_yandex';
   var translationSourceLang = '';
   var translationTargetLang = 'zh-cn';
   var translationContextStart = -1;
@@ -1651,7 +1651,7 @@ const String kNovelReaderJs = r'''
     if (!cfg) return;
     var provider = (typeof cfg.provider === 'string' && cfg.provider)
       ? cfg.provider
-      : 'readest_google';
+      : 'readest_yandex';
     var sourceLang = typeof cfg.sourceLang === 'string' ? cfg.sourceLang : '';
     var targetLang = (typeof cfg.targetLang === 'string' && cfg.targetLang)
       ? cfg.targetLang

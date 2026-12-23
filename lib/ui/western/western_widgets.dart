@@ -175,7 +175,7 @@ class WesternCoverCard extends StatelessWidget {
         : Image.network(
             work.cover,
             headers: headers,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => const _CoverPlaceholder(),
             loadingBuilder: (context, child, progress) {
               if (progress == null) return child;

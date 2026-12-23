@@ -328,9 +328,9 @@ class _JavSourceSearchScreenState extends ConsumerState<JavSourceSearchScreen> {
         crossAxisCount: widget.source == 'javdb'
             ? javDbDefaultGridColumns(context)
             : 3,
-        coverFit: BoxFit.cover,
+        coverFit: BoxFit.contain,
         showDate: widget.source == 'javdb',
-        dynamicCoverRatio: widget.source == 'javdb',
+        dynamicCoverRatio: true,
         childAspectRatio: widget.source == 'javdb' ? 0.51 : 0.56,
         footer: _nextPageUrl.isEmpty
             ? null
