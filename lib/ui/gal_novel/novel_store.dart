@@ -12,6 +12,79 @@ const String _kBooksKey = 'gal_novels_books_v1';
 const String _kLibrariesKey = 'gal_novels_libraries_v1';
 const String _kAnnotationsKey = 'gal_novels_annotations_v1';
 const String _kReviewsKey = 'gal_novels_reviews_v1';
+const String _kExternalFoldersRescueKey = 'gal_novels_external_folders_rescue_v1';
+
+/// 2.1.20 一次迁移：清理会导致 gal 板块卡死的原位外部文件夹绑定。
+///
+/// 上一版在自动扫描大型/不可达的外部 EPUB 文件夹时会阻塞界面，且用户无法进入
+/// 小说页删除分组。这里在 App 启动进入 UI 前移除原位读取分组及对应书架条目，
+/// 外部原始 EPUB 不会被删除；其他本地书籍、收藏、进度与笔记不受影响。
+/// 迁移只执行一次，之后用户仍可重新绑定修复后的外部文件夹。
+Future<void> rescueStuckNovelExternalFolders() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_kExternalFoldersRescueKey) == true) return;
+
+    var removedLibrary = false;
+    final rawLibraries = prefs.getString(_kLibrariesKey);
+    if (rawLibraries != null && rawLibraries.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawLibraries);
+        if (decoded is List) {
+          final kept = <Map<String, dynamic>>[];
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final map = Map<String, dynamic>.from(item);
+            if (map['inPlace'] == true) {
+              removedLibrary = true;
+              continue;
+            }
+            kept.add(map);
+          }
+          if (removedLibrary || kept.length != decoded.length) {
+            if (kept.isEmpty) {
+              await prefs.remove(_kLibrariesKey);
+            } else {
+              await prefs.setString(_kLibrariesKey, jsonEncode(kept));
+            }
+          }
+        }
+      } catch (_) {
+        await prefs.remove(_kLibrariesKey);
+        removedLibrary = true;
+      }
+    }
+
+    final rawBooks = prefs.getString(_kBooksKey);
+    if (rawBooks != null && rawBooks.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawBooks);
+        if (decoded is List) {
+          final kept = <Map<String, dynamic>>[];
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final map = Map<String, dynamic>.from(item);
+            if (map['inPlace'] == true) continue;
+            kept.add(map);
+          }
+          if (kept.length != decoded.length) {
+            if (kept.isEmpty) {
+              await prefs.remove(_kBooksKey);
+            } else {
+              await prefs.setString(_kBooksKey, jsonEncode(kept));
+            }
+          }
+        }
+      } catch (_) {
+        // 损坏的书架数据保持原样，交给原有加载逻辑兜底。
+      }
+    }
+
+    await prefs.setBool(_kExternalFoldersRescueKey, true);
+  } catch (_) {
+    // 救急迁移失败不能阻塞 App 启动。
+  }
+}
 
 /// 应用本地数据根目录：.../gal_novels
 Future<Directory> novelDataDir() async {

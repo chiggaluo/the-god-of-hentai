@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -34,7 +33,6 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
   int _importDone = 0;
   int _importTotal = 0;
   bool _scanning = false;
-  Timer? _autoScanTimer;
 
   String get _importLabel =>
       _importTotal > 1 ? '导入中 $_importDone/$_importTotal' : '导入中';
@@ -48,14 +46,10 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _bootstrapAutoScan();
     });
-    _autoScanTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      _autoScanLibraries();
-    });
   }
 
   @override
   void dispose() {
-    _autoScanTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -78,7 +72,7 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
 
   /// 原位读取分组会定时检查文件夹；新增 EPUB 自动登记到书架。
   Future<void> _autoScanLibraries({bool showSnackBar = true}) async {
-    if (_scanning || !mounted) return;
+    if (_scanning || _busy || !mounted) return;
     final libraries = ref
         .read(novelLibrariesProvider)
         .where((e) => e.inPlace)
@@ -97,6 +91,8 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(SnackBar(content: Text('已自动识别 $added 本新书')));
       }
+    } catch (_) {
+      // 外部文件夹暂时不可访问时静默跳过，避免自动扫描把界面卡死或打断使用。
     } finally {
       _scanning = false;
     }

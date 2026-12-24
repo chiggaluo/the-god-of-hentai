@@ -10,12 +10,14 @@ import 'kiko/kiko_bootstrap.dart';
 import 'kiko/l10n/app_localizations.dart';
 import 'kiko/src/utils/app_navigator.dart';
 import 'safe_mode.dart';
+import 'ui/gal_novel/novel_store.dart';
 import 'ui/unified/app_identity.dart';
 import 'ui/unified/unified_chrome.dart';
 import 'ui/unified/unified_shell_preview.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await rescueStuckNovelExternalFolders();
   ErrorWidget.builder = (details) {
     debugPrint('UI render error: ${details.exceptionAsString()}');
     return const Directionality(
