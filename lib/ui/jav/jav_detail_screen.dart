@@ -166,7 +166,9 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
   }
 
   bool get _prefersMissavSource =>
-      _work.source == 'javdb' || _work.source == 'javlib';
+      _work.source == 'javdb' ||
+      _work.source == 'javlib' ||
+      _work.source == 'missav';
 
   Future<void> _probeSources({bool force = false}) async {
     final code = _work.displayCode.trim();
@@ -409,11 +411,9 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
 
   Future<void> _openDownloadSheet() async {
     if (_prefersMissavSource) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('JavDB / JavLib 当前使用 MissAV 片源播放，暂不支持选集下载'),
-        ),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('当前 MissAV 片源暂不支持选集下载')));
       return;
     }
     if (_sourceMatches.isEmpty) {
@@ -1370,7 +1370,10 @@ class _DetailActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isJavDb = work.source == 'javdb';
-    final missavOnly = work.source == 'javdb' || work.source == 'javlib';
+    final missavOnly =
+        work.source == 'javdb' ||
+        work.source == 'javlib' ||
+        work.source == 'missav';
     final green = const Color(0xFF3DDC84);
     final red = const Color(0xFFFF5D6C);
     final checking = sourceState == _PlaybackSourceState.checking;

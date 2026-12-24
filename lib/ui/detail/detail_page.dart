@@ -172,9 +172,14 @@ Future<void> openDramaDetail(
   LocalStore store,
   Drama drama, {
   bool autoplay = false,
+  bool allowDirectPlay = true,
 }) {
-  Widget page(BuildContext context) =>
-      DetailPage(store: store, drama: drama, autoplay: autoplay);
+  Widget page(BuildContext context) => DetailPage(
+    store: store,
+    drama: drama,
+    autoplay: autoplay,
+    allowDirectPlay: allowDirectPlay,
+  );
 
   if (AppScope.formFactorOf(context) == FormFactor.window &&
       !store.desktopSidebar) {
@@ -191,10 +196,12 @@ class DetailPage extends StatefulWidget {
     required this.store,
     required this.drama,
     this.autoplay = false,
+    this.allowDirectPlay = true,
   });
   final LocalStore store;
   final Drama drama;
   final bool autoplay;
+  final bool allowDirectPlay;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -221,6 +228,7 @@ class _DetailPageState extends State<DetailPage> {
   bool _exceedsCached = false;
   PlaybackHandle? _watched;
   late final bool _direct =
+      widget.allowDirectPlay &&
       !AppScope.of(context).television &&
       widget.store.playbackPreferences.directPlay;
   late bool _autoplayPending = widget.autoplay || _direct;

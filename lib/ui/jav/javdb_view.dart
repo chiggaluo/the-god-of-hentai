@@ -10,9 +10,9 @@ import 'jav_cloudflare.dart';
 import 'jav_detail_screen.dart';
 import 'jav_local_list_screen.dart';
 import 'jav_local_snapshot.dart';
+import 'jav_missav_library_sync.dart';
 import 'jav_models.dart';
 import 'jav_page_cache.dart';
-import 'jav_playback.dart';
 import 'jav_store.dart';
 import 'jav_web.dart';
 import 'jav_widgets.dart';
@@ -1239,8 +1239,15 @@ class _JavDbListScreenState extends ConsumerState<JavDbListScreen> {
     setState(() => _randomizing = true);
     try {
       final work = _works[math.Random().nextInt(_works.length)];
+      // 视频板块的「随机播放」统一只打开作品详情页，不直接开始播放。
+      // 已做 MissAV 本地同步的作品会直接打开对应的 MissAV 详情快照。
+      final synced = await JavMissavLibrarySync.lookupSyncedWork(work.id);
       if (!mounted) return;
-      await playJavFromEnabledSources(context, ref, work);
+      final target = synced ?? work;
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).push(MaterialPageRoute(builder: (_) => JavDetailScreen(work: target)));
     } finally {
       if (mounted) setState(() => _randomizing = false);
     }

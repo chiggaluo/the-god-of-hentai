@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
@@ -6,6 +8,9 @@ import '../local_store.dart';
 import '../models.dart';
 import '../ui/app_scope.dart';
 import '../ui/detail/detail_page.dart' show openDramaDetail;
+import '../ui/jav/jav_detail_screen.dart';
+import '../ui/jav/jav_local_snapshot.dart';
+import '../ui/jav/jav_missav_library_sync.dart';
 import '../ui/widgets/cover_zoom_control.dart';
 import '../ui/widgets/drama_grid.dart'
     show GridColumnsRef, naturalCoverColumns, wrapGridRow;
@@ -54,6 +59,12 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
   late Listenable _listenable;
   String _selected = _favoritesKey;
   String _query = '';
+  bool _syncing = false;
+  String _syncProgress = '';
+  bool _randomizing = false;
+
+  bool _isMissavDrama(Drama drama) =>
+      drama.source == 'missav' || drama.id.startsWith('missav:');
 
   @override
   void initState() {
@@ -90,6 +101,76 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
       _selected = created.id;
       _query = '';
     });
+  }
+
+  Future<void> _openDrama(Drama drama, {bool detailOnly = false}) async {
+    if (!_isMissavDrama(drama)) {
+      await openDramaDetail(
+        context,
+        widget.store,
+        drama,
+        allowDirectPlay: !detailOnly,
+      );
+      return;
+    }
+    final cached = await JavLocalSnapshotService.readDetail(drama.id);
+    final work = cached ?? JavMissavLibrarySync.dramaToJavWork(drama);
+    if (!mounted) return;
+    await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)));
+  }
+
+  Future<void> _randomOpen(List<Drama> items) async {
+    if (_randomizing) return;
+    if (items.isEmpty) {
+      _toast(context, tr('当前列表还没有作品'));
+      return;
+    }
+    setState(() => _randomizing = true);
+    try {
+      final drama = items[math.Random().nextInt(items.length)];
+      if (!mounted) return;
+      await _openDrama(drama, detailOnly: true);
+    } finally {
+      if (mounted) setState(() => _randomizing = false);
+    }
+  }
+
+  Future<void> _syncJavDbLists() async {
+    if (_syncing) return;
+    setState(() {
+      _syncing = true;
+      _syncProgress = tr('正在读取 JavDB 本地清单…');
+    });
+    try {
+      final result = await JavMissavLibrarySync.syncToLibrary(
+        widget.library,
+        onProgress: (text) {
+          if (!mounted) return;
+          setState(() => _syncProgress = text);
+        },
+      );
+      if (!mounted) return;
+      _toast(
+        context,
+        tr('已同步 JavDB 清单到 MissAV：{0} 个清单，匹配 {1} / {2} 部', [
+          result.listCount,
+          result.matchedCount,
+          result.workCount,
+        ]),
+      );
+    } catch (error) {
+      if (mounted) _toast(context, _errorText(error));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _syncing = false;
+          _syncProgress = '';
+        });
+      }
+    }
   }
 
   Future<void> _openPlaylistActions(HanimePlaylist playlist) async {
@@ -204,7 +285,7 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
     if (!mounted || action == null) return;
     switch (action) {
       case _ItemAction.details:
-        openDramaDetail(context, widget.store, drama);
+        await _openDrama(drama);
       case _ItemAction.playlists:
         await showHanimePlaylistSheet(
           context,
@@ -332,7 +413,49 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
                                     ],
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: items.isEmpty || _randomizing
+                                      ? null
+                                      : () => _randomOpen(items),
+                                  icon: _randomizing
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.shuffle_rounded,
+                                          size: 19,
+                                        ),
+                                  label: Text(tr('随机播放')),
+                                ),
+                                FilledButton.tonalIcon(
+                                  onPressed: _syncing ? null : _syncJavDbLists,
+                                  icon: _syncing
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.cloud_sync_rounded,
+                                          size: 19,
+                                        ),
+                                  label: Text(
+                                    _syncing ? tr('同步中…') : tr('同步 JavDB 清单'),
+                                  ),
+                                ),
                                 FilledButton.tonalIcon(
                                   onPressed: _createPlaylist,
                                   icon: const Icon(
@@ -343,6 +466,15 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
                                 ),
                               ],
                             ),
+                            if (_syncing && _syncProgress.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                _syncProgress,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 14),
                             SearchField(
                               hint: showingFavorites
@@ -508,11 +640,7 @@ class _HanimeLibraryPageState extends State<HanimeLibraryPage> {
                                   child: DramaTile(
                                     drama: drama,
                                     naturalCoverAspect: true,
-                                    onTap: () => openDramaDetail(
-                                      context,
-                                      widget.store,
-                                      drama,
-                                    ),
+                                    onTap: () => _openDrama(drama),
                                     onMore: () => _showItemActions(
                                       drama,
                                       currentPlaylist: showingFavorites

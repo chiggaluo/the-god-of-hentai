@@ -350,6 +350,28 @@ Future<void> playJavFromEnabledSources(
   WidgetRef ref,
   JavWork work,
 ) async {
+  // JavDB / JavLib 的清单随机播放与详情页保持一致，默认直接使用 MissAV，
+  // 不要求用户额外在「片源」里开启其他可播放片源。
+  if (work.source == 'javdb' || work.source == 'javlib') {
+    final code = work.displayCode.trim();
+    final title = work.title.trim();
+    final displayTitle = title.isEmpty
+        ? work.displayCode
+        : '${work.displayCode}  $title';
+    unawaited(ref.read(javHistoryProvider.notifier).add(work));
+    final playedFromPlugin = await playJavViaMissavPlugin(
+      context,
+      query: code.isNotEmpty ? code : title,
+      code: code.isNotEmpty ? code : null,
+      fallbackQuery: code.isNotEmpty && title.isNotEmpty ? title : null,
+      fallbackTitle: displayTitle,
+      fallbackCover: work.cover,
+      fallbackDescription: work.description,
+    );
+    if (playedFromPlugin || !context.mounted) return;
+    await playJavOnMissav(context, ref, work);
+    return;
+  }
   final sources = ref
       .read(idjSourcesProvider)
       .enabledFor('jav')

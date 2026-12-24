@@ -4,25 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'jav_detail_screen.dart';
+import 'jav_missav_library_sync.dart';
 import 'jav_models.dart';
-import 'jav_playback.dart';
 import 'jav_store.dart';
 import 'jav_widgets.dart';
 
-enum JavLocalListKind {
-  favorites,
-  marks,
-  localWant,
-  allLocal,
-}
+enum JavLocalListKind { favorites, marks, localWant, allLocal }
 
 /// 本地收藏清单页（JavLib / JavDB / MissAV 的本地收藏、标记、想看），支持随机播放。
 class JavLocalListScreen extends ConsumerStatefulWidget {
-  const JavLocalListScreen({
-    super.key,
-    required this.kind,
-    this.title = '',
-  });
+  const JavLocalListScreen({super.key, required this.kind, this.title = ''});
 
   final JavLocalListKind kind;
   final String title;
@@ -82,25 +73,28 @@ class _JavLocalListScreenState extends ConsumerState<JavLocalListScreen> {
   Future<void> _randomPlay(List<JavWork> works) async {
     if (_randomizing) return;
     if (works.isEmpty) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('这个清单暂无可播放的作品')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('这个清单暂无可播放的作品')));
       return;
     }
     setState(() => _randomizing = true);
     try {
       final work = works[math.Random().nextInt(works.length)];
+      // 视频板块随机播放只打开详情页，不直接开始播放；音频模块保持直接播放。
+      final synced = await JavMissavLibrarySync.lookupSyncedWork(work.id);
       if (!mounted) return;
-      await playJavFromEnabledSources(context, ref, work);
+      _openDetail(synced ?? work);
     } finally {
       if (mounted) setState(() => _randomizing = false);
     }
   }
 
   void _openDetail(JavWork work) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)),
-    );
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute(builder: (_) => JavDetailScreen(work: work)));
   }
 
   @override

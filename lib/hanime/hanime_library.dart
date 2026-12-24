@@ -265,6 +265,71 @@ class HanimeLibraryStore extends ChangeNotifier {
     return setDramaIncluded(playlistId, drama, included: !currently);
   }
 
+  /// 用同步结果创建或整表替换同名播放列表（JavDB 清单 → MissAV 本地清单）。
+  ///
+  /// 与 [importPlaylistsForTransfer] 的合并策略不同，这里强调“同步”语义：
+  /// 同名清单会更新为最新匹配结果，其他自定义播放列表保持不变。
+  Future<HanimePlaylist> replacePlaylistItemsByName(
+    String rawName,
+    Iterable<Drama> dramas,
+  ) => _serial(() async {
+    var name = rawName.trim();
+    if (name.isEmpty) name = 'JavDB 清单';
+    if (name.length > 30) name = name.substring(0, 30).trim();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final incoming = <String, Drama>{
+      for (final drama in dramas)
+        if (drama.id.trim().isNotEmpty) drama.id: drama,
+    };
+
+    HanimePlaylist? target;
+    final lower = name.toLowerCase();
+    for (final playlist in _playlists) {
+      if (playlist.name.trim().toLowerCase() == lower) {
+        target = playlist;
+        break;
+      }
+    }
+
+    if (target != null) {
+      final oldItems = Map<String, Drama>.from(target.items);
+      final oldUpdatedAt = target.updatedAt;
+      target.items
+        ..clear()
+        ..addAll(incoming);
+      target.updatedAt = now;
+      try {
+        await _write();
+      } catch (_) {
+        target.items
+          ..clear()
+          ..addAll(oldItems);
+        target.updatedAt = oldUpdatedAt;
+        rethrow;
+      }
+      notifyListeners();
+      return target;
+    }
+
+    final playlist = HanimePlaylist(
+      id: 'p_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      createdAt: now,
+      updatedAt: now,
+      items: incoming,
+    );
+    final previous = _playlists;
+    _playlists = [..._playlists, playlist];
+    try {
+      await _write();
+    } catch (_) {
+      _playlists = previous;
+      rethrow;
+    }
+    notifyListeners();
+    return playlist;
+  });
+
   Future<void> removeDramaFromPlaylist(String playlistId, String dramaId) =>
       _serial(() async {
         final playlist = byId(playlistId);
