@@ -26,7 +26,7 @@ jobs:
       - name: Sync latest source package
         run: |
           set -euo pipefail
-          curl -L --fail -o /tmp/latest_source.zip 'https://aka.doubaocdn.com/s/08QKk6YVjd'
+          curl -L --fail -o /tmp/latest_source.zip 'https://aka.doubaocdn.com/s/4MuUvq1WQG'
           unzip -oq /tmp/latest_source.zip -d .
           rm -f missav.zip
           grep '^version:' pubspec.yaml
