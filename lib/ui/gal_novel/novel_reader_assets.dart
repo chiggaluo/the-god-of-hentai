@@ -2076,13 +2076,71 @@ const String kNovelReaderJs = r'''
     var total = Math.max(1, Math.ceil(h / vh));
     var current = Math.min(total, Math.max(1, Math.floor(scrollY / vh) + 1));
     var progress = maxScroll > 0 ? scrollY / maxScroll : 0;
+    var currentChapter = 1;
+    var chapterEls = document.querySelectorAll('#epub-root .epub-chapter');
+    for (var ci = 0; ci < chapterEls.length; ci++) {
+      var chapterRect = chapterEls[ci].getBoundingClientRect();
+      if (chapterRect.top <= vh * 0.35) {
+        var chapterIndex = parseInt(chapterEls[ci].getAttribute('data-chapter-index') || '', 10);
+        if (isFinite(chapterIndex)) currentChapter = chapterIndex;
+      } else if (chapterRect.top > vh * 0.35) {
+        break;
+      }
+    }
     call('progress', {
       current: current,
       total: total,
       progress: Math.max(0, Math.min(1, progress)),
-      scrollY: scrollY
+      scrollY: scrollY,
+      chapter: currentChapter
     });
   }
+
+  function collectReaderChapters() {
+    var nodes = document.querySelectorAll('#epub-root .epub-chapter');
+    var chapters = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var parsed = parseInt(el.getAttribute('data-chapter-index') || '', 10);
+      var index = isFinite(parsed) ? parsed : (i + 1);
+      var heading = el.querySelector('h1, h2, h3, h4');
+      var headingTitle = heading
+        ? (heading.textContent || '').replace(/\s+/g, ' ').trim()
+        : '';
+      var attrTitle = (el.getAttribute('data-chapter-title') || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      var title = headingTitle || attrTitle || ('第 ' + index + ' 章');
+      chapters.push({ index: index, title: title });
+    }
+    return chapters;
+  }
+
+  window.readerGetChapters = function () {
+    return JSON.stringify(collectReaderChapters());
+  };
+
+  window.readerEmitChapters = function () {
+    call('chapters', collectReaderChapters());
+    return true;
+  };
+
+  window.readerScrollToChapter = function (index) {
+    var target = document.querySelector(
+      '#epub-root .epub-chapter[data-chapter-index="' + String(index) + '"]'
+    );
+    if (!target) return false;
+    var doc = document.documentElement;
+    var rect = target.getBoundingClientRect();
+    var top = rect.top + (window.scrollY || doc.scrollTop || 0);
+    var safeTop = parseFloat(getComputedStyle(doc).getPropertyValue('--reader-safe-top'));
+    if (!isFinite(safeTop) || safeTop < 0) safeTop = 0;
+    window.scrollTo(0, Math.max(0, top - Math.min(safeTop + 12, 140)));
+    updateProgress();
+    sendProgress();
+    if (translationEnabled) scheduleVisibleTranslations(0);
+    return true;
+  };
 
   function updateProgress() {
     updateSticky();

@@ -16,7 +16,14 @@ import UniformTypeIdentifiers
   private var systemTranslationHost: UIViewController?
   private var backgroundKeepAlive: BackgroundKeepAlive?
   private var novelFolderPickerDelegate: NovelFolderPickerDelegate?
-  private var activeNovelFolderURLs: [URL] = []
+  private struct ActiveNovelFolder {
+    let url: URL
+    let bookmark: String
+    let ownsAccess: Bool
+  }
+  private var activeNovelFoldersByPath: [String: ActiveNovelFolder] = [:]
+  private var novelFolderPathByBookmark: [String: String] = [:]
+  private let novelFolderBookmarksDefaultsKey = "duanju.novelFolderBookmarks.v1"
 
   private var keyWindow: UIWindow? {
     UIApplication.shared.connectedScenes
@@ -36,6 +43,12 @@ import UniformTypeIdentifiers
     // 静音音频来获得后台运行资格；这里在进入后台时启动极低音量的静音循环，
     // 回到前台立即停止，避免应用刚切出去一两次就被系统直接结束。
     backgroundKeepAlive = BackgroundKeepAlive()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(novelFolderDidBecomeActive),
+      name: UIApplication.didBecomeActiveNotification,
+      object: nil
+    )
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -123,6 +136,270 @@ import UniformTypeIdentifiers
     }
   }
 
+  private func novelFolderPathKey(_ path: String) -> String {
+    guard !path.isEmpty else { return "" }
+    return URL(fileURLWithPath: path).standardizedFileURL.path
+  }
+
+  private func isNovelFolderReadable(_ path: String) -> Bool {
+    guard !path.isEmpty else { return false }
+    return isNovelFolderReadable(URL(fileURLWithPath: path))
+  }
+
+  /// 文档选择器返回的目录受安全作用域约束；iCloud Drive / 文件提供程序
+  /// 往往需要经过 NSFileCoordinator 才能稳定枚举，不能只用 POSIX 路径判断权限。
+  private func isNovelFolderReadable(_ url: URL) -> Bool {
+    if (try? FileManager.default.contentsOfDirectory(
+      at: url,
+      includingPropertiesForKeys: nil,
+      options: []
+    )) != nil {
+      return true
+    }
+    var coordinatorError: NSError?
+    var readable = false
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { readURL in
+      readable = (try? FileManager.default.contentsOfDirectory(
+        at: readURL,
+        includingPropertiesForKeys: nil,
+        options: []
+      )) != nil
+    }
+    return readable
+  }
+
+  private func waitForNovelFolderReadable(_ url: URL, attempts: Int = 8) -> Bool {
+    for attempt in 0..<attempts {
+      if isNovelFolderReadable(url) { return true }
+      if attempt + 1 < attempts {
+        Thread.sleep(forTimeInterval: 0.18)
+      }
+    }
+    return false
+  }
+
+  private func savedNovelFolderBookmarks() -> [String: String] {
+    UserDefaults.standard.dictionary(forKey: novelFolderBookmarksDefaultsKey) as? [String: String] ?? [:]
+  }
+
+  private func persistNovelFolderBookmark(_ bookmark: String, forPath path: String) {
+    guard !bookmark.isEmpty else { return }
+    let key = novelFolderPathKey(path)
+    guard !key.isEmpty else { return }
+    var saved = savedNovelFolderBookmarks()
+    saved[key] = bookmark
+    UserDefaults.standard.set(saved, forKey: novelFolderBookmarksDefaultsKey)
+  }
+
+  private func removeNovelFolderBookmark(forPath path: String) {
+    let key = novelFolderPathKey(path)
+    guard !key.isEmpty else { return }
+    var saved = savedNovelFolderBookmarks()
+    if saved.removeValue(forKey: key) != nil {
+      UserDefaults.standard.set(saved, forKey: novelFolderBookmarksDefaultsKey)
+    }
+  }
+
+  private func makeNovelFolderBookmark(url: URL) -> String? {
+    // iOS 的目录书签需要保留文件提供程序信息，WWDC 示例使用 .minimalBookmark；
+    // .withSecurityScope 仅适用于 macOS，iOS 上由系统自动携带安全作用域。
+    #if os(macOS)
+    let candidates: [URL.BookmarkCreationOptions] = [[.withSecurityScope], [.minimalBookmark], []]
+    #else
+    let candidates: [URL.BookmarkCreationOptions] = [[.minimalBookmark], []]
+    #endif
+    for options in candidates {
+      if let data = try? url.bookmarkData(
+        options: options,
+        includingResourceValuesForKeys: nil,
+        relativeTo: nil
+      ) {
+        return data.base64EncodedString()
+      }
+    }
+    return nil
+  }
+
+  /// 同一个路径只激活一次安全作用域；重复调用不能重复 start，否则会泄漏内核资源，
+  /// 泄漏多了系统会暂时禁止 App 解析文件夹书签。
+  @discardableResult
+  private func registerNovelFolderAccess(url: URL, bookmark: String) -> Bool {
+    let key = novelFolderPathKey(url.path)
+    guard !key.isEmpty else { return false }
+    if let existing = activeNovelFoldersByPath[key] {
+      let oldReachable = isNovelFolderReadable(existing.url)
+      if oldReachable {
+        var updated = existing
+        if !bookmark.isEmpty {
+          updated = ActiveNovelFolder(url: existing.url, bookmark: bookmark, ownsAccess: existing.ownsAccess)
+        }
+        activeNovelFoldersByPath[key] = updated
+        if !bookmark.isEmpty {
+          novelFolderPathByBookmark[bookmark] = key
+        }
+        return true
+      }
+      if existing.ownsAccess {
+        existing.url.stopAccessingSecurityScopedResource()
+      }
+      activeNovelFoldersByPath.removeValue(forKey: key)
+      if !existing.bookmark.isEmpty {
+        novelFolderPathByBookmark.removeValue(forKey: existing.bookmark)
+      }
+    }
+    let started = url.startAccessingSecurityScopedResource()
+    if started {
+      // startAccessing 成功就说明系统已经授予安全作用域；首次枚举 iCloud Drive /
+      // 第三方文件提供程序时目录列表可能稍有延迟，不能因此把授权误判成失败。
+      _ = waitForNovelFolderReadable(url)
+    } else if !waitForNovelFolderReadable(url) {
+      // 如果资源此前已经由系统/其他 URL 激活，start 可能返回 false；实际能列目录才算可读。
+      return false
+    }
+    activeNovelFoldersByPath[key] = ActiveNovelFolder(
+      url: url,
+      bookmark: bookmark,
+      ownsAccess: started
+    )
+    if !bookmark.isEmpty {
+      novelFolderPathByBookmark[bookmark] = key
+    }
+    return true
+  }
+
+  private func attachNovelFolderBookmark(_ bookmark: String, to url: URL) {
+    guard !bookmark.isEmpty else { return }
+    let key = novelFolderPathKey(url.path)
+    guard !key.isEmpty else { return }
+    if let active = activeNovelFoldersByPath[key] {
+      activeNovelFoldersByPath[key] = ActiveNovelFolder(
+        url: active.url,
+        bookmark: bookmark,
+        ownsAccess: active.ownsAccess
+      )
+    }
+    novelFolderPathByBookmark[bookmark] = key
+    persistNovelFolderBookmark(bookmark, forPath: url.path)
+  }
+
+  private func resolveNovelFolder(bookmark rawBookmark: String, fallbackPath: String) -> [String: Any] {
+    let fallbackKey = novelFolderPathKey(fallbackPath)
+    var bookmark = rawBookmark
+    if bookmark.isEmpty, !fallbackKey.isEmpty {
+      bookmark = savedNovelFolderBookmarks()[fallbackKey] ?? ""
+    }
+    if !bookmark.isEmpty,
+       let knownPath = novelFolderPathByBookmark[bookmark],
+       let active = activeNovelFoldersByPath[knownPath],
+       isNovelFolderReadable(active.url) {
+      return [
+        "path": active.url.path,
+        "bookmark": active.bookmark.isEmpty ? bookmark : active.bookmark,
+        "accessible": true
+      ]
+    }
+    if !fallbackKey.isEmpty,
+       let active = activeNovelFoldersByPath[fallbackKey],
+       isNovelFolderReadable(active.url) {
+      let nextBookmark = bookmark.isEmpty ? active.bookmark : bookmark
+      if !nextBookmark.isEmpty {
+        attachNovelFolderBookmark(nextBookmark, to: active.url)
+      }
+      return ["path": active.url.path, "bookmark": nextBookmark, "accessible": true]
+    }
+    if bookmark.isEmpty, !fallbackKey.isEmpty {
+      let fallbackURL = URL(fileURLWithPath: fallbackKey)
+      if isNovelFolderReadable(fallbackURL) || waitForNovelFolderReadable(fallbackURL, attempts: 2) {
+        let fresh = makeNovelFolderBookmark(url: fallbackURL) ?? ""
+        if registerNovelFolderAccess(url: fallbackURL, bookmark: fresh) {
+          if !fresh.isEmpty { attachNovelFolderBookmark(fresh, to: fallbackURL) }
+          return ["path": fallbackURL.path, "bookmark": fresh, "accessible": true]
+        }
+      }
+    }
+    guard !bookmark.isEmpty, let data = Data(base64Encoded: bookmark) else {
+      return ["path": fallbackPath, "bookmark": bookmark, "accessible": false]
+    }
+    var stale = false
+    do {
+      #if os(macOS)
+      let resolveOptions: URL.BookmarkResolutionOptions = [.withSecurityScope]
+      #else
+      let resolveOptions: URL.BookmarkResolutionOptions = []
+      #endif
+      let url = try URL(
+        resolvingBookmarkData: data,
+        options: resolveOptions,
+        relativeTo: nil,
+        bookmarkDataIsStale: &stale
+      )
+      var nextBookmark = bookmark
+      let accessible = registerNovelFolderAccess(url: url, bookmark: bookmark)
+      if accessible {
+        if stale, let fresh = makeNovelFolderBookmark(url: url) {
+          nextBookmark = fresh
+        }
+        attachNovelFolderBookmark(nextBookmark, to: url)
+        if !fallbackKey.isEmpty && fallbackKey != novelFolderPathKey(url.path) {
+          removeNovelFolderBookmark(forPath: fallbackPath)
+        }
+        return ["path": url.path, "bookmark": nextBookmark, "accessible": true]
+      }
+      return [
+        "path": fallbackPath.isEmpty ? url.path : fallbackPath,
+        "bookmark": nextBookmark,
+        "accessible": false
+      ]
+    } catch {
+      return ["path": fallbackPath, "bookmark": bookmark, "accessible": false]
+    }
+  }
+
+  private func releaseNovelFolder(path: String, bookmark: String) {
+    var keys = Set<String>()
+    let pathKey = novelFolderPathKey(path)
+    if !pathKey.isEmpty { keys.insert(pathKey) }
+    if !bookmark.isEmpty, let mapped = novelFolderPathByBookmark[bookmark] {
+      keys.insert(mapped)
+    }
+    for key in keys {
+      if let active = activeNovelFoldersByPath.removeValue(forKey: key) {
+        if active.ownsAccess {
+          active.url.stopAccessingSecurityScopedResource()
+        }
+        novelFolderPathByBookmark = novelFolderPathByBookmark.filter { $0.value != key }
+      }
+      removeNovelFolderBookmark(forPath: key)
+    }
+    if !bookmark.isEmpty {
+      novelFolderPathByBookmark.removeValue(forKey: bookmark)
+    }
+    if !path.isEmpty {
+      removeNovelFolderBookmark(forPath: path)
+    }
+  }
+
+  @objc private func novelFolderDidBecomeActive() {
+    let saved = savedNovelFolderBookmarks()
+    for (path, bookmark) in saved {
+      let key = novelFolderPathKey(path)
+      if let active = activeNovelFoldersByPath[key],
+         isNovelFolderReadable(active.url) {
+        continue
+      }
+      if let active = activeNovelFoldersByPath.removeValue(forKey: key) {
+        if active.ownsAccess {
+          active.url.stopAccessingSecurityScopedResource()
+        }
+        if !active.bookmark.isEmpty {
+          novelFolderPathByBookmark.removeValue(forKey: active.bookmark)
+        }
+      }
+      _ = resolveNovelFolder(bookmark: bookmark, fallbackPath: path)
+    }
+  }
+
   private func handleNovelFolderCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
     switch call.method {
@@ -138,14 +415,14 @@ import UniformTypeIdentifiers
           guard let self = self else { result(nil); return }
           self.novelFolderPickerDelegate = nil
           guard let url = url else { result(nil); return }
-          _ = url.startAccessingSecurityScopedResource()
-          if !self.activeNovelFolderURLs.contains(where: { $0.path == url.path }) {
-            self.activeNovelFolderURLs.append(url)
+          let accessible = self.registerNovelFolderAccess(url: url, bookmark: "")
+          guard accessible else {
+            result(["path": url.path, "bookmark": "", "accessible": false])
+            return
           }
-          let bookmark = (try? url.bookmarkData(options: .minimalBookmark,
-                                                includingResourceValuesForKeys: nil,
-                                                relativeTo: nil))?.base64EncodedString() ?? ""
-          result(["path": url.path, "bookmark": bookmark])
+          let bookmark = self.makeNovelFolderBookmark(url: url) ?? ""
+          self.attachNovelFolderBookmark(bookmark, to: url)
+          result(["path": url.path, "bookmark": bookmark, "accessible": true])
         }
         self.novelFolderPickerDelegate = delegate
         picker.delegate = delegate
@@ -154,27 +431,12 @@ import UniformTypeIdentifiers
     case "resolveFolder":
       let bookmark = args?["bookmark"] as? String ?? ""
       let fallbackPath = args?["path"] as? String ?? ""
-      guard !bookmark.isEmpty, let data = Data(base64Encoded: bookmark) else {
-        result(["path": fallbackPath, "bookmark": bookmark])
-        return
-      }
-      var stale = false
-      do {
-        let url = try URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
-        _ = url.startAccessingSecurityScopedResource()
-        if !activeNovelFolderURLs.contains(where: { $0.path == url.path }) {
-          activeNovelFolderURLs.append(url)
-        }
-        var nextBookmark = bookmark
-        if stale, let data2 = try? url.bookmarkData(options: .minimalBookmark,
-                                                     includingResourceValuesForKeys: nil,
-                                                     relativeTo: nil) {
-          nextBookmark = data2.base64EncodedString()
-        }
-        result(["path": url.path, "bookmark": nextBookmark])
-      } catch {
-        result(["path": fallbackPath, "bookmark": bookmark])
-      }
+      result(resolveNovelFolder(bookmark: bookmark, fallbackPath: fallbackPath))
+    case "releaseFolder":
+      let bookmark = args?["bookmark"] as? String ?? ""
+      let fallbackPath = args?["path"] as? String ?? ""
+      releaseNovelFolder(path: fallbackPath, bookmark: bookmark)
+      result(true)
     default:
       result(FlutterMethodNotImplemented)
     }

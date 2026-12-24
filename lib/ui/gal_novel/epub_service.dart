@@ -305,7 +305,6 @@ class EpubService {
     }
   }
 
-  
   static Future<EpubPrepareResult> _prepareArchive({
     required String bookId,
     required String epubPath,
@@ -399,9 +398,7 @@ class EpubService {
       final item = manifest[idref];
       final href = item?['href'] ?? '';
       if (href.isEmpty) continue;
-      skipPaths.add(
-        _resolveHref(p.posix.dirname(opfPath), href).toLowerCase(),
-      );
+      skipPaths.add(_resolveHref(p.posix.dirname(opfPath), href).toLowerCase());
     }
     final createdDirs = <String>{};
     final pendingWrites = <Future<void>>[];
@@ -514,15 +511,18 @@ class EpubService {
         styleEl.remove();
       }
       final bodyEl = doc.body;
-      final bodyHtml = bodyEl?.innerHtml ?? doc.documentElement?.innerHtml ?? '';
+      final bodyHtml =
+          bodyEl?.innerHtml ?? doc.documentElement?.innerHtml ?? '';
       if (bodyHtml.trim().isEmpty) continue;
       chapterNo++;
-      final chapterTitle = _cleanText(
-        doc.querySelector('title')?.text ??
-            doc.querySelector('h1')?.text ??
-            doc.querySelector('h2')?.text ??
-            '',
-      );
+      var chapterTitle = '';
+      for (final selector in const ['h1', 'h2', 'h3', 'h4']) {
+        chapterTitle = _cleanText(doc.querySelector(selector)?.text ?? '');
+        if (chapterTitle.isNotEmpty) break;
+      }
+      if (chapterTitle.isEmpty) {
+        chapterTitle = _cleanText(doc.querySelector('title')?.text ?? '');
+      }
       // 保留原书 body 的 class / lang：不少 EPUB（如日文书）靠 body.vrtl 或
       // body.calibre、:lang(ja) 来选择竖排、字体族和排版规则。
       final bodyClasses = bodyEl == null
@@ -561,8 +561,14 @@ class EpubService {
       if (sanitized.isEmpty) return;
       if (!seenCssContent.add(sanitized)) return;
       // 防止样式内容里包含 </style> 提前闭合标签。
-      bookCss.writeln(sanitized.replaceAll(RegExp(r'</style', caseSensitive: false), '<\\/style'));
+      bookCss.writeln(
+        sanitized.replaceAll(
+          RegExp(r'</style', caseSensitive: false),
+          '<\\/style',
+        ),
+      );
     }
+
     final includedCssPaths = <String>{};
     final importRuleReg = RegExp(
       r'''@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^"')\s;]+))\s*\)?[^;]*;''',
@@ -591,6 +597,7 @@ class EpubService {
       }
       appendCss(_rewriteCssUrls(css.replaceAll(importRuleReg, ''), cssDir));
     }
+
     for (final relCss in externalCssPaths) {
       appendCssFile(relCss, 0);
     }
@@ -616,7 +623,9 @@ class EpubService {
       ..writeln('<title>${_escapeHtml(finalTitle)}</title>')
       ..writeln('<style id="reader-base-css">$kNovelReaderCss</style>')
       ..writeln('<style id="epub-book-css">$bookCss</style>')
-      ..writeln('<style id="reader-override-css">$kNovelReaderOverrideCss</style>')
+      ..writeln(
+        '<style id="reader-override-css">$kNovelReaderOverrideCss</style>',
+      )
       ..writeln('</head>')
       ..writeln('<body>')
       ..writeln('<div id="epub-root">')
@@ -832,8 +841,7 @@ class EpubService {
     }
     for (final item in items.values) {
       final lower = item.path.toLowerCase();
-      if (_imageExts.contains(p.extension(lower)) &&
-          lower.contains('cover')) {
+      if (_imageExts.contains(p.extension(lower)) && lower.contains('cover')) {
         return item.path;
       }
     }

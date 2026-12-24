@@ -51,6 +51,8 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   int _currentPage = 1;
   int _totalPages = 1;
   double _progress = 0;
+  List<_ReaderChapter> _chapters = const [];
+  int _currentChapter = 1;
   Timer? _saveTimer;
   Timer? _batteryTimer;
   Timer? _clockTimer;
@@ -247,9 +249,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
             bookmark: library.bookmark,
           );
           if (!resolved.accessible) {
-            throw StateError(
-              '暂时无法访问外部书库文件夹，请确认「文件与文件夹」权限后重试；书籍仍在书架上，不需要重新导入',
-            );
+            throw StateError('暂时无法访问外部书库文件夹，请确认「文件与文件夹」权限后重试；书籍仍在书架上，不需要重新导入');
           }
           final resolvedPath = resolved.path.isEmpty
               ? library.path
@@ -262,9 +262,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
               nextFolderPath: resolvedPath,
             );
             if (rebased.isNotEmpty) {
-              await ref
-                  .read(novelBooksProvider.notifier)
-                  .replaceBooks(rebased);
+              await ref.read(novelBooksProvider.notifier).replaceBooks(rebased);
             }
             library = library.copyWith(
               path: resolvedPath,
@@ -397,6 +395,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
       }
     }
     await _eval('window.readerRefresh && window.readerRefresh();');
+    await _eval('window.readerEmitChapters && window.readerEmitChapters();');
     // 即使用户暂未开启翻译，也先在后台预热当前引擎的会话/认证，
     // 之后点自动翻译时可以少等一轮握手。
     unawaited(TranslationService().warmUp());
@@ -423,13 +422,30 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
         final current = (data['current'] as num?)?.toInt() ?? 1;
         final total = (data['total'] as num?)?.toInt() ?? 1;
         final progress = (data['progress'] as num?)?.toDouble() ?? 0;
+        final chapter = (data['chapter'] as num?)?.toInt();
         if (!mounted) return null;
         setState(() {
           _currentPage = current;
           _totalPages = total;
           _progress = progress.clamp(0.0, 1.0);
+          if (chapter != null && chapter > 0) _currentChapter = chapter;
         });
         _scheduleSave();
+        return null;
+      },
+    );
+    controller.addJavaScriptHandler(
+      handlerName: 'chapters',
+      callback: (args) {
+        if (args.isEmpty || !mounted) return null;
+        final parsed = _parseChapters(args.first);
+        if (parsed.isEmpty) return null;
+        setState(() {
+          _chapters = parsed;
+          if (!parsed.any((c) => c.index == _currentChapter)) {
+            _currentChapter = parsed.first.index;
+          }
+        });
         return null;
       },
     );
@@ -922,6 +938,66 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     if (mounted) setState(() => _showTranslationBusy = false);
   }
 
+  Future<void> _openChapterSheet() async {
+    if (_chapters.isEmpty) {
+      await _eval('window.readerEmitChapters && window.readerEmitChapters();');
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+    }
+    if (!mounted) return;
+    if (_chapters.isEmpty) {
+      try {
+        final raw = await _controller?.evaluateJavascript(
+          source:
+              'window.readerGetChapters ? window.readerGetChapters() : "[]"',
+        );
+        if (raw is String && raw.trim().isNotEmpty) {
+          final parsed = _parseChapters(jsonDecode(raw));
+          if (parsed.isNotEmpty && mounted) {
+            setState(() => _chapters = parsed);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (_chapters.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这本书没有识别到可跳转的目录')));
+      return;
+    }
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: const Color(0xFF121821),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) =>
+          _ChapterListSheet(chapters: _chapters, currentIndex: _currentChapter),
+    );
+    if (selected == null || !mounted) return;
+    await _eval(
+      'window.readerScrollToChapter && window.readerScrollToChapter($selected);',
+    );
+  }
+
+  List<_ReaderChapter> _parseChapters(dynamic raw) {
+    final result = <_ReaderChapter>[];
+    if (raw is! List) return result;
+    for (final item in raw) {
+      final map = _asMap(item);
+      final index = (map['index'] as num?)?.toInt() ?? (result.length + 1);
+      final title = (map['title'] ?? '').toString().trim();
+      result.add(
+        _ReaderChapter(
+          index: index,
+          title: title.isEmpty ? '第 $index 章' : title,
+        ),
+      );
+    }
+    return result;
+  }
+
   void _seekProgress(double value) {
     final p = value.clamp(0.0, 1.0);
     setState(() => _progress = p);
@@ -1412,10 +1488,201 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 12),
+                Material(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _openChapterSheet,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(
+                            Icons.format_list_bulleted_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            '目录',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ReaderChapter {
+  const _ReaderChapter({required this.index, required this.title});
+
+  final int index;
+  final String title;
+}
+
+class _ChapterListSheet extends StatefulWidget {
+  const _ChapterListSheet({required this.chapters, required this.currentIndex});
+
+  final List<_ReaderChapter> chapters;
+  final int currentIndex;
+
+  @override
+  State<_ChapterListSheet> createState() => _ChapterListSheetState();
+}
+
+class _ChapterListSheetState extends State<_ChapterListSheet> {
+  late final ScrollController _scrollController;
+
+  @override
+  void initState() {
+    super.initState();
+    final currentPos = widget.chapters.indexWhere(
+      (c) => c.index == widget.currentIndex,
+    );
+    final initialOffset = currentPos > 1 ? (currentPos - 1) * 54.0 : 0.0;
+    _scrollController = ScrollController(initialScrollOffset: initialOffset);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = const Color(0xFF7CFFB2);
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    return SizedBox(
+      height: screenHeight * 0.72,
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 42,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.format_list_bulleted_rounded,
+                  color: Color(0xFFB9C6FF),
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  '目录',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '共 ${widget.chapters.length} 章',
+                  style: const TextStyle(color: Colors.white54, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.6,
+            color: Colors.white.withValues(alpha: 0.10),
+          ),
+          Expanded(
+            child: ListView.separated(
+              controller: _scrollController,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              itemCount: widget.chapters.length,
+              separatorBuilder: (_, _) => Divider(
+                height: 1,
+                thickness: 0.5,
+                color: Colors.white.withValues(alpha: 0.06),
+              ),
+              itemBuilder: (context, index) {
+                final chapter = widget.chapters[index];
+                final current = chapter.index == widget.currentIndex;
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(chapter.index),
+                    child: Container(
+                      color: current
+                          ? accent.withValues(alpha: 0.08)
+                          : Colors.transparent,
+                      padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 34,
+                            child: Text(
+                              '${chapter.index}',
+                              style: TextStyle(
+                                color: current ? accent : Colors.white38,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              chapter.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: current ? accent : Colors.white,
+                                fontSize: 13.5,
+                                height: 1.35,
+                                fontWeight: current
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (current) ...[
+                            const SizedBox(width: 8),
+                            Icon(
+                              Icons.play_arrow_rounded,
+                              color: accent,
+                              size: 17,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

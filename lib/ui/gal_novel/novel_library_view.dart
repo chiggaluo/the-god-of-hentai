@@ -299,17 +299,35 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
     if (_busy) return;
     final pickedRaw = await NovelFolderAccess.pickFolder();
     if (pickedRaw == null || !mounted) return;
-    final picked = await NovelFolderAccess.resolveFolder(
+    var picked = await NovelFolderAccess.resolveFolder(
       pickedRaw.path,
       bookmark: pickedRaw.bookmark,
     );
     if (!mounted) return;
-    final folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+    var folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+    if (picked.accessible && !await Directory(folderPath).exists()) {
+      // iCloud Drive / 文件提供程序首次授权后，底层路径可能稍晚才在 Dart 侧可见；
+      // 稍等片刻重新解析一次，避免刚选完文件夹就误报没有访问权限。
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted) return;
+      picked = await NovelFolderAccess.resolveFolder(
+        pickedRaw.path,
+        bookmark: picked.bookmark ?? pickedRaw.bookmark,
+      );
+      if (!mounted) return;
+      folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+    }
     if (!picked.accessible || !await Directory(folderPath).exists()) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('无法访问这个文件夹，请重新选择')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            picked.accessible
+                ? '文件夹暂时还没准备好，请稍后再试或重新选择文件夹'
+                : '无法访问这个文件夹，请重新选择；如之前在系统设置中关闭过「文件与文件夹」权限，请重新打开后再试',
+          ),
+        ),
+      );
       return;
     }
     if (!mounted) return;
