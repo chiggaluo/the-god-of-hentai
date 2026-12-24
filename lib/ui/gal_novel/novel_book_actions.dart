@@ -140,11 +140,26 @@ Future<void> showNovelBookActions(
     if (ok != true) return;
     await ref.read(novelBooksProvider.notifier).removeBook(book.id);
     final groupId = book.groupId;
-    final source = book.sourcePath ?? (book.inPlace ? book.filePath : null);
-    if (groupId != null && source != null && source.isNotEmpty) {
-      await ref
-          .read(novelLibrariesProvider.notifier)
-          .hideSource(groupId, NovelFolderLibraryService.pathKey(source));
+    if (groupId != null) {
+      NovelLibrary? library;
+      for (final item in ref.read(novelLibrariesProvider)) {
+        if (item.id == groupId) {
+          library = item;
+          break;
+        }
+      }
+      final source = book.sourcePath ?? (book.inPlace ? book.filePath : '');
+      final hiddenKeys = library == null
+          ? <String>{
+              if (source.isNotEmpty)
+                NovelFolderLibraryService.pathKey(source),
+            }
+          : NovelFolderLibraryService.sourceKeysForHidden(library, book);
+      if (hiddenKeys.isNotEmpty) {
+        await ref
+            .read(novelLibrariesProvider.notifier)
+            .hideSources(groupId, hiddenKeys);
+      }
     }
     // 只清理应用内部副本、封面和缓存；外部原始 EPUB 不会在这里被删除。
     await cleanupNovelBookFiles(book.id);

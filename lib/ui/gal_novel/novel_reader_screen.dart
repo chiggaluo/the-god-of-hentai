@@ -242,14 +242,59 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
           }
         }
         if (library != null) {
-          final resolved = await NovelFolderAccess.resolveFolderPath(
+          final resolved = await NovelFolderAccess.resolveFolder(
             library.path,
             bookmark: library.bookmark,
           );
-          if (resolved.isNotEmpty && resolved != library.path) {
-            epubPath = p.join(
-              resolved,
-              p.relative(epubPath, from: library.path),
+          if (!resolved.accessible) {
+            throw StateError(
+              '暂时无法访问外部书库文件夹，请确认「文件与文件夹」权限后重试；书籍仍在书架上，不需要重新导入',
+            );
+          }
+          final resolvedPath = resolved.path.isEmpty
+              ? library.path
+              : resolved.path;
+          if (resolvedPath != library.path ||
+              (resolved.bookmark ?? '') != (library.bookmark ?? '')) {
+            final rebased = NovelFolderLibraryService.rebaseBooksToFolder(
+              library: library,
+              books: ref.read(novelBooksProvider),
+              nextFolderPath: resolvedPath,
+            );
+            if (rebased.isNotEmpty) {
+              await ref
+                  .read(novelBooksProvider.notifier)
+                  .replaceBooks(rebased);
+            }
+            library = library.copyWith(
+              path: resolvedPath,
+              bookmark: resolved.bookmark,
+            );
+            await ref
+                .read(novelLibrariesProvider.notifier)
+                .updateLibrary(library);
+          }
+          var relative = NovelFolderLibraryService.normalizeRelativePath(
+            widget.book.relativePath,
+          );
+          if (relative.isEmpty) {
+            relative = NovelFolderLibraryService.relativeFromFolder(
+              library.path,
+              widget.book.sourcePath ?? widget.book.filePath,
+            );
+          }
+          if (relative.isEmpty) {
+            relative =
+                await NovelFolderLibraryService.findRelativeByBasename(
+                  resolvedPath,
+                  p.basename(epubPath),
+                ) ??
+                '';
+          }
+          if (relative.isNotEmpty) {
+            epubPath = NovelFolderLibraryService.joinFolderPath(
+              resolvedPath,
+              relative,
             );
           }
         }

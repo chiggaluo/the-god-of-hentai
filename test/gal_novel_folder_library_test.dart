@@ -73,6 +73,7 @@ void main() {
       author: '作者',
       filePath: r'F:\Books\b1.epub',
       sourcePath: r'F:\Books\b1.epub',
+      relativePath: 'sub/b1.epub',
       addedAt: DateTime(2026, 12, 23),
       groupId: 'lib1',
       inPlace: true,
@@ -80,6 +81,7 @@ void main() {
     final restoredBook = NovelBook.fromJson(book.toJson());
     expect(restoredBook.groupId, 'lib1');
     expect(restoredBook.sourcePath, r'F:\Books\b1.epub');
+    expect(restoredBook.relativePath, 'sub/b1.epub');
     expect(restoredBook.inPlace, isTrue);
     // 旧数据没有 groupId/inPlace 时仍按普通书库书籍加载。
     final legacy = NovelBook.fromJson({
@@ -296,6 +298,102 @@ void main() {
         copyNew: true,
       );
       expect(third.added, isEmpty);
+    },
+  );
+
+  test(
+    'folder path changes after resume keep books reachable via relativePath',
+    () async {
+      final tmp = Directory.systemTemp.createTempSync(
+        'novel_folder_rebase_test_',
+      );
+      PathProviderPlatform.instance = _FakePathProvider(
+        p.join(tmp.path, 'app'),
+      );
+      final oldRoot = Directory(p.join(tmp.path, 'old', 'library'))
+        ..createSync(recursive: true);
+      final epub = await _writeEpub(
+        p.join(oldRoot.path, 'sub', 'book.epub'),
+        title: '路径迁移',
+      );
+      final oldLibrary = NovelLibrary(
+        id: 'lib-rebase',
+        name: '书库',
+        path: oldRoot.path,
+        addedAt: DateTime(2026, 12, 23),
+      );
+      final first = await NovelFolderLibraryService.scanFolder(
+        library: oldLibrary,
+        existingBooks: const [],
+      );
+      expect(first.added, hasLength(1));
+      final book = first.added.single;
+      expect(book.relativePath, 'sub/book.epub');
+      expect(
+        NovelFolderLibraryService.pathKey(book.filePath),
+        NovelFolderLibraryService.pathKey(epub.path),
+      );
+
+      // iOS 书签解析出新路径（类似容器 UUID 变化）。
+      final newRoot = Directory(p.join(tmp.path, 'new', 'library'));
+      newRoot.parent.createSync(recursive: true);
+      oldRoot.renameSync(newRoot.path);
+      final rebased = NovelFolderLibraryService.rebaseBooksToFolder(
+        library: oldLibrary,
+        books: [book],
+        nextFolderPath: newRoot.path,
+      );
+      expect(rebased, hasLength(1));
+      final movedBook = rebased.single;
+      expect(movedBook.relativePath, 'sub/book.epub');
+      expect(
+        NovelFolderLibraryService.pathKey(movedBook.filePath),
+        NovelFolderLibraryService.pathKey(p.join(newRoot.path, 'sub', 'book.epub')),
+      );
+      expect(File(movedBook.filePath).existsSync(), isTrue);
+
+      final newLibrary = oldLibrary.copyWith(path: newRoot.path);
+      final second = await NovelFolderLibraryService.scanFolder(
+        library: newLibrary,
+        existingBooks: [movedBook],
+      );
+      expect(second.added, isEmpty);
+      expect(second.errors, isEmpty);
+
+      // 旧数据只有旧绝对路径、没有 relativePath，也能按相对路径/文件名认回来。
+      final legacyOldPathBook = NovelBook(
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        filePath: p.join(oldRoot.path, 'sub', 'book.epub'),
+        sourcePath: p.join(oldRoot.path, 'sub', 'book.epub'),
+        addedAt: book.addedAt,
+        groupId: oldLibrary.id,
+        inPlace: true,
+      );
+      final legacyScan = await NovelFolderLibraryService.scanFolder(
+        library: newLibrary,
+        existingBooks: [legacyOldPathBook],
+      );
+      expect(legacyScan.added, isEmpty);
+      expect(legacyScan.updated, hasLength(1));
+      expect(legacyScan.updated.single.relativePath, 'sub/book.epub');
+      expect(
+        NovelFolderLibraryService.pathKey(legacyScan.updated.single.filePath),
+        NovelFolderLibraryService.pathKey(p.join(newRoot.path, 'sub', 'book.epub')),
+      );
+
+      // 隐藏规则同时支持相对路径键，路径改变后也不会重新加回。
+      final hiddenLibrary = newLibrary.copyWith(
+        hiddenSourceKeys: {
+          'rel:${NovelFolderLibraryService.relativeKey('sub/book.epub')}',
+        },
+      );
+      final hiddenScan = await NovelFolderLibraryService.scanFolder(
+        library: hiddenLibrary,
+        existingBooks: const [],
+      );
+      expect(hiddenScan.added, isEmpty);
     },
   );
 }

@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../providers/jasmr_providers.dart';
 import '../services/jasmr_api_service.dart';
 import '../services/jasmr_session.dart';
+import '../services/jasmr_web_adblock.dart';
 import '../services/jasmr_web_bridge.dart';
 import '../utils/snackbar_util.dart';
 import '../widgets/settings_section.dart';
@@ -216,6 +217,7 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
   Timer? _timer;
   bool _checking = false;
   bool _passed = false;
+  bool _adBlockInjectedEarly = false;
   int _normalTicks = 0;
   String? _hint;
 
@@ -353,6 +355,14 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = S.of(context);
+    final webSettings = InAppWebViewSettings(
+      javaScriptEnabled: true,
+      domStorageEnabled: true,
+      thirdPartyCookiesEnabled: true,
+      sharedCookiesEnabled: true,
+      isInspectable: false,
+    );
+    JasmrWebAdBlock.applySettings(webSettings);
     return Scaffold(
       appBar: AppBar(title: Text(s.jasmrVerify)),
       body: Column(
@@ -377,18 +387,21 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
                     initialUrlRequest: URLRequest(
                       url: WebUri(JasmrApiService.baseUrl),
                     ),
-                    initialSettings: InAppWebViewSettings(
-                      javaScriptEnabled: true,
-                      domStorageEnabled: true,
-                      thirdPartyCookiesEnabled: true,
-                      sharedCookiesEnabled: true,
-                      isInspectable: false,
-                    ),
+                    initialSettings: webSettings,
+                    initialUserScripts: JasmrWebAdBlock.userScripts,
                     onWebViewCreated: (controller) {
                       _controller = controller;
                     },
+                    onCreateWindow: JasmrWebAdBlock.handleCreateWindow,
+                    shouldOverrideUrlLoading:
+                        JasmrWebAdBlock.shouldOverrideUrlLoading,
+                    onLoadStart: (controller, url) {
+                      _controller = controller;
+                      _adBlockInjectedEarly = false;
+                    },
                     onLoadStop: (controller, url) async {
                       _controller = controller;
+                      await JasmrWebAdBlock.inject(controller);
                       await _tryCaptureCookies(controller);
                     },
                     onReceivedError: (controller, request, error) {
@@ -400,6 +413,12 @@ class _JasmrWebVerifyPageState extends State<_JasmrWebVerifyPage> {
                     },
                     onProgressChanged: (controller, progress) {
                       _controller = controller;
+                      if (!_adBlockInjectedEarly &&
+                          progress > 0 &&
+                          progress < 100) {
+                        _adBlockInjectedEarly = true;
+                        unawaited(JasmrWebAdBlock.inject(controller));
+                      }
                       if (progress >= 100) {
                         _tryCaptureCookies(controller);
                       }

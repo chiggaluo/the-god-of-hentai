@@ -18,6 +18,7 @@ class NovelBook {
     this.favorite = false,
     this.groupId,
     this.sourcePath,
+    this.relativePath = '',
     this.inPlace = false,
   });
 
@@ -45,6 +46,11 @@ class NovelBook {
   /// 即使之后取消原位读取并复制回书库，也保留它用于去重。
   final String? sourcePath;
 
+  /// 相对书库根目录的 EPUB 路径（统一使用 `/` 分隔）。
+  /// iOS 的外部文件夹 URL 在重启/切后台后可能换成另一条绝对路径，
+  /// 用相对路径文件名才能稳定找回同一本书。
+  final String relativePath;
+
   /// 是否正在原位读取外部文件（不从应用书库目录读取）。
   final bool inPlace;
 
@@ -54,6 +60,7 @@ class NovelBook {
     String? coverPath,
     String? filePath,
     String? sourcePath,
+    String? relativePath,
     DateTime? lastReadAt,
     double? progress,
     int? currentPage,
@@ -78,6 +85,7 @@ class NovelBook {
           ? this.groupId
           : groupId as String?,
       sourcePath: sourcePath ?? this.sourcePath,
+      relativePath: relativePath ?? this.relativePath,
       inPlace: inPlace ?? this.inPlace,
     );
   }
@@ -96,6 +104,7 @@ class NovelBook {
     'favorite': favorite,
     'groupId': groupId,
     'sourcePath': sourcePath,
+    'relativePath': relativePath,
     'inPlace': inPlace,
   };
 
@@ -115,6 +124,7 @@ class NovelBook {
       favorite: json['favorite'] as bool? ?? false,
       groupId: json['groupId'] as String?,
       sourcePath: json['sourcePath'] as String?,
+      relativePath: json['relativePath'] as String? ?? '',
       inPlace: json['inPlace'] as bool? ?? false,
     );
   }

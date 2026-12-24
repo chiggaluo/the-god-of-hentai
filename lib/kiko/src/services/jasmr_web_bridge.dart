@@ -5,6 +5,7 @@ import 'dart:io' show Directory, File, FileMode, Platform;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'jasmr_session.dart';
+import 'jasmr_web_adblock.dart';
 
 /// 通过应用内 WebView 抓取 Japanese ASMR 页面。
 ///
@@ -250,12 +251,11 @@ class JasmrWebBridge {
       } catch (_) {}
       await JasmrSession.save(
         cookie: header,
-        userAgent:
-            (ua ?? JasmrSession.userAgent ?? '').trim().isEmpty
-                ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-                    'AppleWebKit/537.36 (KHTML, like Gecko) '
-                    'Chrome/128.0.0.0 Safari/537.36'
-                : (ua ?? JasmrSession.userAgent!),
+        userAgent: (ua ?? JasmrSession.userAgent ?? '').trim().isEmpty
+            ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                  'AppleWebKit/537.36 (KHTML, like Gecko) '
+                  'Chrome/128.0.0.0 Safari/537.36'
+            : (ua ?? JasmrSession.userAgent!),
       );
       diag('bridge synced cookies len=${header.length}');
     } catch (e) {
@@ -269,21 +269,27 @@ class JasmrWebBridge {
     if (gen != _generation) {
       throw StateError('Japanese ASMR bridge was reset');
     }
+    final settings = InAppWebViewSettings(
+      javaScriptEnabled: true,
+      domStorageEnabled: true,
+      thirdPartyCookiesEnabled: true,
+      sharedCookiesEnabled: true,
+      isInspectable: false,
+    );
+    JasmrWebAdBlock.applySettings(settings);
     final headless = HeadlessInAppWebView(
       webViewEnvironment: sharedEnv,
       initialUrlRequest: URLRequest(url: WebUri(_entryUrl)),
-      initialSettings: InAppWebViewSettings(
-        javaScriptEnabled: true,
-        domStorageEnabled: true,
-        thirdPartyCookiesEnabled: true,
-        sharedCookiesEnabled: true,
-        isInspectable: false,
-      ),
+      initialSettings: settings,
+      initialUserScripts: JasmrWebAdBlock.userScripts,
+      onCreateWindow: JasmrWebAdBlock.handleCreateWindow,
+      shouldOverrideUrlLoading: JasmrWebAdBlock.shouldOverrideUrlLoading,
       onWebViewCreated: (controller) {
         _controller = controller;
       },
       onLoadStop: (controller, url) {
         _controller = controller;
+        unawaited(JasmrWebAdBlock.inject(controller));
       },
     );
     if (gen != _generation) {

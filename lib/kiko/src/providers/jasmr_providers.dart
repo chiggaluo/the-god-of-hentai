@@ -5,6 +5,7 @@ import '../models/audio_track.dart';
 import '../models/jasmr_work.dart';
 import '../services/jasmr_api_service.dart';
 import '../services/jasmr_database.dart';
+import '../utils/video_url_utils.dart';
 
 final jasmrApiServiceProvider = Provider<JasmrApiService>((ref) {
   return JasmrApiService();
@@ -165,6 +166,13 @@ final jasmrBrowseProvider =
       );
     });
 
+bool _hasAudioOnlyDetailCache(JasmrWork work) {
+  final url = work.audioUrl?.trim() ?? '';
+  if (url.isEmpty || work.isVideo) return false;
+  if (VideoUrlUtils.isVideoUrl(url)) return false;
+  return true;
+}
+
 /// 详情页：优先返回已缓存的完整详情（含音频和章节），避免每次打开都等待
 /// 站点响应；缓存不完整时再联网补全，离线时回退已有音频信息的缓存。
 final jasmrDetailProvider = FutureProvider.family<JasmrWork, String>((
@@ -178,23 +186,24 @@ final jasmrDetailProvider = FutureProvider.family<JasmrWork, String>((
     throw StateError('找不到该作品，请先从列表页打开一次。');
   }
 
-  if ((cached.audioUrl ?? '').isNotEmpty && cached.chapters.isNotEmpty) {
+  // 旧版本把站点 <video> 预览地址缓存成了 audioUrl（并标记 isVideo）。
+  // 这类缓存必须丢弃并重新抓取详情，才能拿到音频播放器对应的纯音频文件。
+  if (_hasAudioOnlyDetailCache(cached) && cached.chapters.isNotEmpty) {
     return cached;
   }
 
   try {
     final detailed = await api.fetchWorkDetails(cached);
-    // 站点偶尔解析不出音频地址，此时保留缓存里已有的音频，避免越刷越坏。
-    final merged =
-        (detailed.audioUrl == null || detailed.audioUrl!.isEmpty) &&
-            cached.audioUrl != null &&
-            cached.audioUrl!.isNotEmpty
-        ? detailed.copyWith(audioUrl: cached.audioUrl)
+    // 站点偶尔解析不出音频地址，此时保留缓存里已有的纯音频，避免越刷越坏。
+    final detailedHasAudio =
+        detailed.audioUrl != null && detailed.audioUrl!.isNotEmpty;
+    final merged = !detailedHasAudio && _hasAudioOnlyDetailCache(cached)
+        ? detailed.copyWith(audioUrl: cached.audioUrl, isVideo: false)
         : detailed;
     await db.upsertWork(merged);
     return await db.getWork(workId) ?? merged;
   } catch (e) {
-    if (cached.audioUrl != null && cached.audioUrl!.isNotEmpty) {
+    if (_hasAudioOnlyDetailCache(cached)) {
       return cached;
     }
     rethrow;

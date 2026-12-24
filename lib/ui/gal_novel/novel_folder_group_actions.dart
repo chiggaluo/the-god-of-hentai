@@ -13,9 +13,14 @@ class NovelLibraryEditResult {
 }
 
 class NovelFolderSyncSummary {
-  const NovelFolderSyncSummary({required this.added, required this.errors});
+  const NovelFolderSyncSummary({
+    required this.added,
+    required this.errors,
+    this.inaccessible = false,
+  });
   final int added;
   final int errors;
+  final bool inaccessible;
 }
 
 Future<NovelLibraryEditResult?> showNovelFolderDialog(
@@ -157,7 +162,7 @@ Future<NovelLibraryEditResult?> showNovelFolderDialog(
 }
 
 /// 解析文件夹访问权限（iOS 刷新书签），必要时把解析结果写回分组。
-Future<NovelLibrary> resolveNovelLibraryAccess(
+Future<({NovelLibrary library, bool accessible})> resolveNovelLibraryAccess(
   WidgetRef ref,
   NovelLibrary library,
 ) async {
@@ -165,16 +170,27 @@ Future<NovelLibrary> resolveNovelLibraryAccess(
     library.path,
     bookmark: library.bookmark,
   );
-  if (resolved.path == library.path &&
-      (resolved.bookmark ?? library.bookmark) == library.bookmark) {
-    return library;
+  if (!resolved.accessible) {
+    return (library: library, accessible: false);
   }
-  final next = library.copyWith(
-    path: resolved.path,
-    bookmark: resolved.bookmark,
+  final nextPath = NovelFolderLibraryService.normalizePath(
+    resolved.path.isEmpty ? library.path : resolved.path,
   );
+  final nextBookmark = resolved.bookmark ?? library.bookmark;
+  if (nextPath == library.path && nextBookmark == library.bookmark) {
+    return (library: library, accessible: true);
+  }
+  final rebased = NovelFolderLibraryService.rebaseBooksToFolder(
+    library: library,
+    books: ref.read(novelBooksProvider),
+    nextFolderPath: nextPath,
+  );
+  if (rebased.isNotEmpty) {
+    await ref.read(novelBooksProvider.notifier).replaceBooks(rebased);
+  }
+  final next = library.copyWith(path: nextPath, bookmark: nextBookmark);
   await ref.read(novelLibrariesProvider.notifier).updateLibrary(next);
-  return next;
+  return (library: next, accessible: true);
 }
 
 /// 扫描一个文件夹分组并把新书加入书架。
@@ -183,13 +199,24 @@ Future<NovelFolderSyncSummary> scanNovelLibraryFolder(
   NovelLibrary library, {
   bool copyNew = false,
 }) async {
-  final resolvedLibrary = await resolveNovelLibraryAccess(ref, library);
+  final access = await resolveNovelLibraryAccess(ref, library);
+  if (!access.accessible) {
+    return const NovelFolderSyncSummary(
+      added: 0,
+      errors: 1,
+      inaccessible: true,
+    );
+  }
+  final resolvedLibrary = access.library;
   final latestBooks = ref.read(novelBooksProvider);
   final scan = await NovelFolderLibraryService.scanFolder(
     library: resolvedLibrary,
     existingBooks: latestBooks,
     copyNew: copyNew,
   );
+  if (scan.updated.isNotEmpty) {
+    await ref.read(novelBooksProvider.notifier).replaceBooks(scan.updated);
+  }
   if (scan.added.isNotEmpty) {
     await ref.read(novelBooksProvider.notifier).addBooks(scan.added);
     for (final book in scan.added) {
@@ -227,6 +254,13 @@ Future<void> editNovelLibrary(
 
   var updated = latest.copyWith(name: edited.name);
   final wasInPlace = latest.inPlace;
+  var accessible = true;
+  if (wasInPlace || edited.inPlace) {
+    // 先刷新书签与路径，再做复制 / 重新开启原位读取，避免切后台后路径变化导致误判。
+    final access = await resolveNovelLibraryAccess(ref, updated);
+    updated = access.library;
+    accessible = access.accessible;
+  }
   if (wasInPlace && !edited.inPlace) {
     // 取消原位读取：先把仍在读取外部文件的书籍复制回书库，确保断开关联后仍可阅读。
     final copy = await NovelFolderLibraryService.copyGroupToLibrary(
@@ -250,7 +284,7 @@ Future<void> editNovelLibrary(
     updated = updated.copyWith(inPlace: false);
   } else {
     updated = updated.copyWith(inPlace: edited.inPlace);
-    if (!wasInPlace && edited.inPlace) {
+    if (!wasInPlace && edited.inPlace && accessible) {
       // 重新开启原位读取：有原始文件的书改回直接读取外部文件。
       final converted = await NovelFolderLibraryService.convertGroupToInPlace(
         library: updated,
@@ -263,14 +297,17 @@ Future<void> editNovelLibrary(
       }
     }
   }
-  if (updated.inPlace) {
-    updated = await resolveNovelLibraryAccess(ref, updated);
+  if (!updated.inPlace) {
+    await NovelFolderAccess.releaseFolder(
+      path: updated.path,
+      bookmark: updated.bookmark,
+    );
   }
   await ref.read(novelLibrariesProvider.notifier).updateLibrary(updated);
 
   var added = 0;
   var errors = 0;
-  if (updated.inPlace) {
+  if (updated.inPlace && accessible) {
     final sync = await scanNovelLibraryFolder(ref, updated);
     added = sync.added;
     errors = sync.errors;
@@ -281,6 +318,10 @@ Future<void> editNovelLibrary(
   if (!updated.inPlace) {
     messenger.showSnackBar(
       const SnackBar(content: Text('已取消原位读取：现有书籍已复制进书库，不再自动读取该文件夹')),
+    );
+  } else if (!accessible) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('分组已保存，但暂时无法访问该外部文件夹；请稍后下拉刷新或重新选择文件夹授权')),
     );
   } else if (added > 0) {
     messenger.showSnackBar(SnackBar(content: Text('已保存分组，并识别到 $added 本新书')));
@@ -341,6 +382,10 @@ Future<void> deleteNovelLibrary(
     await cleanupNovelBookFiles(book.id);
   }
   await ref.read(novelLibrariesProvider.notifier).removeLibrary(library.id);
+  await NovelFolderAccess.releaseFolder(
+    path: library.path,
+    bookmark: library.bookmark,
+  );
   if (!context.mounted) return;
   ScaffoldMessenger.of(
     context,
@@ -484,7 +529,13 @@ Future<void> _scanLibraryNow(
     copyNew: !current.inPlace,
   );
   messenger.hideCurrentSnackBar();
-  if (summary.added > 0) {
+  if (summary.inaccessible) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('暂时无法访问外部文件夹，请确认「文件与文件夹」权限后重试；书籍不需要重新导入'),
+      ),
+    );
+  } else if (summary.added > 0) {
     messenger.showSnackBar(
       SnackBar(content: Text('已识别并加入 ${summary.added} 本新书')),
     );

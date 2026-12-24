@@ -8,10 +8,109 @@ import '../idj/idj_playback.dart';
 import '../idj/idj_source.dart';
 import '../idj/idj_source_resolver.dart';
 import '../player/builtin_video_player.dart';
+import '../../models.dart';
 import 'jav_api.dart';
 import 'jav_models.dart';
 import 'jav_store.dart';
+import 'missav_plugin_service.dart';
 import 'missav_web_bridge.dart';
+
+/// 优先通过「片源」中已安装的 MissAV 插件解析并播放。
+///
+/// 返回 true 表示已成功打开内置播放器；返回 false 时调用方可以回退到内置
+/// MissAV 解析链路（例如插件未安装、站点无结果或解析失败）。
+Future<bool> playJavViaMissavPlugin(
+  BuildContext context, {
+  required String query,
+  Drama? matchedDrama,
+  String? code,
+  String? fallbackQuery,
+  String? fallbackTitle,
+  String fallbackCover = '',
+  String fallbackDescription = '',
+}) async {
+  var drama = matchedDrama;
+  if (drama == null) {
+    drama = await MissavPluginService.find(
+      query,
+      code: code,
+      fallbackQuery: fallbackQuery,
+    );
+  }
+  if (drama == null) return false;
+
+  BuildContext? loadingContext;
+  if (context.mounted) {
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          loadingContext = ctx;
+          return const PopScope(
+            canPop: false,
+            child: AlertDialog(
+              content: Row(
+                children: [
+                  SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
+                  SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      '正在通过 MissAV 片源解析播放地址…',
+                      style: TextStyle(fontSize: 13.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
+
+  void closeLoading() {
+    final c = loadingContext;
+    if (c != null && c.mounted) {
+      Navigator.of(c, rootNavigator: true).pop();
+    }
+    loadingContext = null;
+  }
+
+  MissavPluginPlayback? playback;
+  try {
+    playback = await MissavPluginService.resolve(drama);
+  } catch (_) {
+    playback = null;
+  }
+  closeLoading();
+  if (playback == null || !context.mounted) return false;
+
+  final displayTitle = (fallbackTitle ?? '').trim().isNotEmpty
+      ? fallbackTitle!.trim()
+      : playback.title;
+  await BuiltinVideoPlayer.open(
+    context,
+    BuiltinVideoRequest(
+      title: displayTitle,
+      source: playback.url,
+      episodeTitle: '片源：MissAV',
+      description: fallbackDescription.trim().isNotEmpty
+          ? fallbackDescription.trim()
+          : playback.description,
+      cover: fallbackCover.trim().isNotEmpty
+          ? fallbackCover.trim()
+          : playback.cover,
+      headers: playback.headers,
+    ),
+  );
+  return true;
+}
 
 /// 统一的 JAV 播放入口：自动在 MissAV 匹配番号、解析 HLS 清晰度，
 /// 再交给全软件共用的 [BuiltinVideoPlayer]（亨泰之神内置播放器）。
@@ -50,7 +149,7 @@ Future<void> playJavOnMissav(
                   const SizedBox(width: 16),
                   Expanded(
                     child: Text(
-                      '正在 MissAV 识别 ${work.displayCode} 并解析播放地址…',
+                      '正在 MissAV 识别 ${work.code.trim().isEmpty ? work.title.trim() : work.displayCode} 并解析播放地址…',
                       style: const TextStyle(fontSize: 13.5),
                     ),
                   ),
@@ -79,6 +178,9 @@ Future<void> playJavOnMissav(
     Future<JavDetailData> resolveDetail() {
       if (work.source == 'missav' && work.pageUrl.trim().isNotEmpty) {
         return JavApiService.fetchMissavDetail(work);
+      }
+      if (work.code.trim().isEmpty && work.title.trim().isNotEmpty) {
+        return JavApiService.resolveMissavForTitle(work.title);
       }
       return JavApiService.resolveMissavForCode(work.code);
     }

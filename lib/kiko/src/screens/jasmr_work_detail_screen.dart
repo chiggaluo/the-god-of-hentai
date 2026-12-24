@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import '../../../safe_mode.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/dlsite_work.dart';
 import '../models/jasmr_work.dart';
@@ -20,15 +19,16 @@ import '../services/jasmr_api_service.dart';
 import '../services/jasmr_session.dart';
 import '../services/live_caption_service.dart';
 import 'dlsite_detail_screen.dart';
+import 'dlsite_saved_screen.dart';
 import 'jasmr_verify_screen.dart';
-import '../../../ui/player/builtin_video_player.dart';
+import 'jasmr_web_page_screen.dart';
 import '../utils/chapter_time.dart';
-import '../utils/local_file_url.dart';
 import '../utils/rj_code_utils.dart';
 import '../utils/snackbar_util.dart';
 import '../utils/video_url_utils.dart';
 import '../widgets/add_local_to_playlist_dialog.dart';
 import '../widgets/dlsite_image_gallery.dart';
+import '../widgets/dlsite_local_saved_check_button.dart';
 import '../widgets/entity_favorite_sheet.dart';
 import '../widgets/jasmr_bookmark_manager.dart';
 import '../widgets/translatable_description_section.dart';
@@ -161,62 +161,38 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
       if ((playable.audioUrl == null || playable.audioUrl!.isEmpty) &&
           fallback != null &&
           fallback.audioUrl != null &&
-          fallback.audioUrl!.isNotEmpty) {
-        playable = playable.copyWith(audioUrl: fallback.audioUrl);
+          fallback.audioUrl!.isNotEmpty &&
+          !fallback.isVideo &&
+          !VideoUrlUtils.isVideoUrl(fallback.audioUrl)) {
+        playable = playable.copyWith(
+          audioUrl: fallback.audioUrl,
+          isVideo: false,
+        );
       }
-      if (playable.audioUrl == null || playable.audioUrl!.isEmpty) {
-        // 如果详情页正在后台加载，直接复用同一次请求，避免重复等待。
-        if (!ref.read(jasmrDetailProvider(widget.workId)).isLoading) {
-          ref.invalidate(jasmrDetailProvider(widget.workId));
-        }
+      // 旧版本缓存可能是站点 <video> 预览地址（isVideo=true 或带视频扩展名）。
+      // 播放前丢弃这类缓存并重新抓取详情，确保拿到音频播放器的纯音频文件。
+      final needsAudioRefresh =
+          playable.audioUrl == null ||
+          playable.audioUrl!.trim().isEmpty ||
+          playable.isVideo ||
+          VideoUrlUtils.isVideoUrl(playable.audioUrl);
+      if (needsAudioRefresh) {
+        ref.invalidate(jasmrDetailProvider(widget.workId));
         final refreshed = await ref.read(
           jasmrDetailProvider(widget.workId).future,
         );
         playable = refreshed;
-        if (playable.audioUrl == null || playable.audioUrl!.isEmpty) {
-          if (mounted) {
-            SnackBarUtil.showError(
-              context,
-              S.of(context).jasmrAudioUnavailable,
-            );
-          }
-          return;
-        }
       }
 
-      // MP3/WAV/FLAC 等纯音频文件始终走音频播放器；MP4 等视频或没有
-      // 扩展名的媒体再按上游标记交给内置视频播放器。
-      final mediaSource = playable.audioUrl!;
-      final useVideoPlayer = VideoUrlUtils.shouldUseVideoPlayer(
-        mediaSource,
-        fallbackIsVideo: playable.isVideo,
-      );
-      if (useVideoPlayer) {
-        try {
-          await ref.read(jasmrDatabaseProvider).recordPlayStart(playable.id);
-        } catch (_) {
-          // 本地记录失败不阻塞播放。
+      final audioUrl = playable.audioUrl?.trim() ?? '';
+      if (audioUrl.isEmpty || VideoUrlUtils.isVideoUrl(audioUrl)) {
+        if (mounted) {
+          SnackBarUtil.showError(context, S.of(context).jasmrAudioUnavailable);
         }
-        ref.read(jasmrLocalRevisionProvider.notifier).state++;
-        if (!mounted) return;
-        final localPath = LocalFileUrl.pathFromUrl(mediaSource);
-        await BuiltinVideoPlayer.open(
-          context,
-          BuiltinVideoRequest(
-            title: playable.title,
-            episodeTitle: playable.displayId,
-            description: playable.synopsis ?? '',
-            cover: playable.coverUrl ?? '',
-            source: localPath ?? mediaSource,
-            local: localPath != null,
-            headers: localPath == null
-                ? JasmrApiService.mediaHeaders
-                : const {},
-          ),
-        );
         return;
       }
 
+      // Japanese ASMR 作品统一走音频播放器，不再进入内置视频播放器。
       final track = buildJasmrAudioTrack(playable);
       try {
         await ref.read(jasmrDatabaseProvider).recordPlayStart(playable.id);
@@ -259,24 +235,11 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
   }
 
   Future<void> _openSource(JasmrWork work) async {
-    final pageUrl = work.pageUrl;
+    final pageUrl = work.pageUrl?.trim();
     if (pageUrl == null || pageUrl.isEmpty) return;
-    try {
-      final launched = await launchUrl(
-        Uri.parse(pageUrl),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched && mounted) {
-        SnackBarUtil.showWarning(context, S.of(context).cannotOpenLink);
-      }
-    } catch (e) {
-      if (mounted) {
-        SnackBarUtil.showError(
-          context,
-          S.of(context).openLinkFailed(e.toString()),
-        );
-      }
-    }
+    await Navigator.of(
+      context,
+    ).push(JasmrWebPageScreen.route(url: pageUrl, title: work.title));
   }
 
   Future<void> _openDlsite(DlsiteWorkDetail detail) async {
@@ -633,6 +596,13 @@ class _JasmrWorkDetailScreenState extends ConsumerState<JasmrWorkDetailScreen> {
             async: asmrAsync,
             busy: _isTransferringToAsmr,
             onPressed: () => _handleAsmrOneTransfer(asmrAsync, rjForAsmr ?? ''),
+          ),
+          const SizedBox(height: 6),
+          DlsiteLocalSavedCheckButton(
+            rjCode: rjForAsmr ?? '',
+            onPressed: () {
+              Navigator.of(context).push(DlsiteSavedScreen.route());
+            },
           ),
           const SizedBox(height: 4),
           SizedBox(

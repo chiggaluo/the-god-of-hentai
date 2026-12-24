@@ -253,24 +253,16 @@ class JasmrApiService {
       _imgSource(doc.querySelector('.fotorama a img')),
     ]);
 
-    final videoFromPage =
-        doc.querySelector('video source[src]')?.attributes['src'] ??
-        doc.querySelector('video[src]')?.attributes['src'];
-    final audioFromPage = _firstNonEmpty([
-      videoFromPage,
-      doc.querySelector('audio[src]')?.attributes['src'],
-      doc.querySelector('audio source[src]')?.attributes['src'],
-    ]);
+    // Japanese ASMR 详情页同时可能有视频预览和音频播放器两套资源。
+    // 作品统一只取音频播放器对应的那一轨音频，绝不把 <video> 资源当作音频地址。
+    final audioFromPage = extractJasmrAudioUrl(doc, body, rjCode: rjCode);
     var audioUrl = audioFromPage;
     if (audioUrl == null && rjCode != null && rjCode.isNotEmpty) {
       audioUrl = await _resolveFallbackAudio(rjCode);
     }
-    // 以实际媒体地址的扩展名为准：页面可能用 <video> 标签承载 MP3/WAV
-    // 等纯音频；这类资源必须保持走音频播放器。
-    final audioOnly = VideoUrlUtils.isAudioUrl(audioUrl);
-    final isVideo =
-        !audioOnly &&
-        (videoFromPage != null || VideoUrlUtils.isVideoUrl(audioUrl));
+    // Japanese ASMR 全部按音频作品播放；旧版记录里的 isVideo 标记会在
+    // jasmrDetailProvider 中被识别为过期缓存并重新抓取详情。
+    const isVideo = false;
 
     final chapters = _parseChapters(doc);
     final meta = _parseCommentMetadata(body);
@@ -731,7 +723,17 @@ class JasmrApiService {
   }
 
   Future<String?> _resolveFallbackAudio(String rjCode) async {
-    for (final ext in const ['m3u8', 'mp3']) {
+    // 优先尝试纯音频直链；不再把 m3u8 视频流当作兜底，避免旧逻辑把
+    // Japanese ASMR 作品误送进内置视频播放器。
+    for (final ext in const [
+      'mp3',
+      'm4a',
+      'wav',
+      'flac',
+      'ogg',
+      'opus',
+      'aac',
+    ]) {
       final candidate = 'https://v.weeab0o.xyz/$rjCode.$ext';
       try {
         final response = await _dio.head<String>(
@@ -843,4 +845,181 @@ class _CommentMetadata {
     this.ageRating,
     this.tags = const [],
   });
+}
+
+/// 从 Japanese ASMR 详情页中提取“音频播放器”对应的音频地址。
+///
+/// 站点详情页可能同时嵌入视频预览（`<video>`）与纯音频播放器（`<audio>`
+/// 或音频插件容器）。这里只信任音频播放器自身的地址；没有 `<audio>` 时，
+/// 再从音频插件属性或页面脚本/HTML 中的音频扩展名直链里挑选，绝不把
+/// `<video>` 的 m3u8/mp4 资源作为结果返回。
+String? extractJasmrAudioUrl(
+  dom.Document doc,
+  String rawBody, {
+  String? rjCode,
+}) {
+  String? normalizeUrl(String? raw) {
+    if (raw == null) return null;
+    var value = raw.trim();
+    if (value.isEmpty) return null;
+    value = value.replaceAll(r'\/', '/').replaceAll('&amp;', '&').trim();
+    if (value.startsWith('javascript:') ||
+        value.startsWith('blob:') ||
+        value.startsWith('data:')) {
+      return null;
+    }
+    if (value.contains(RegExp(r'\s'))) return null;
+    if (value.startsWith('//')) return 'https:$value';
+    final uri = Uri.tryParse(value);
+    if (uri != null && uri.hasScheme) {
+      if (uri.scheme == 'http' || uri.scheme == 'https') return value;
+      return null;
+    }
+    return Uri.parse('${JasmrApiService.baseUrl}/').resolve(value).toString();
+  }
+
+  const audioAttrs = [
+    'src',
+    'data-src',
+    'data-url',
+    'data-audio',
+    'data-audio-url',
+    'data-audio-src',
+    'data-source',
+    'data-file',
+    'data-mp3',
+  ];
+
+  String? firstUrl(dom.Element element, [List<String> attrs = audioAttrs]) {
+    for (final attr in attrs) {
+      final url = normalizeUrl(element.attributes[attr]);
+      if (url != null) return url;
+    }
+    return null;
+  }
+
+  // 1. 优先读取真正的 <audio> 播放器（包含其 <source> 子节点）。
+  final audioElementCandidates = <String>[];
+  for (final audio in doc.querySelectorAll('audio')) {
+    final ownUrl = firstUrl(audio);
+    if (ownUrl != null && !VideoUrlUtils.isVideoUrl(ownUrl)) {
+      audioElementCandidates.add(ownUrl);
+    }
+    for (final source in audio.querySelectorAll('source')) {
+      final sourceUrl = firstUrl(source);
+      if (sourceUrl != null && !VideoUrlUtils.isVideoUrl(sourceUrl)) {
+        audioElementCandidates.add(sourceUrl);
+      }
+    }
+  }
+
+  // 2. 音频播放器插件有时把地址放在容器元素的 data-* 属性上。
+  const dataAttrs = [
+    'data-audio-url',
+    'data-audio',
+    'data-audio-src',
+    'data-src',
+    'data-url',
+    'data-source',
+    'data-file',
+    'data-mp3',
+  ];
+  final widgetCandidates = <String>[];
+  final dataElements = doc.querySelectorAll(
+    '[data-audio-url], [data-audio], [data-audio-src], [data-src], '
+    '[data-url], [data-source], [data-file], [data-mp3]',
+  );
+  for (final element in dataElements) {
+    final tag = element.localName;
+    if (tag == 'video' || tag == 'source' || tag == 'img') continue;
+    final widgetHint = '${element.id} ${element.className}'.toLowerCase();
+    final strongAudioWidget =
+        widgetHint.contains('audio') || widgetHint.contains('clean');
+    for (final attr in dataAttrs) {
+      final url = normalizeUrl(element.attributes[attr]);
+      if (url == null || VideoUrlUtils.isVideoUrl(url)) continue;
+      if (VideoUrlUtils.isAudioUrl(url)) {
+        widgetCandidates.add(url);
+      } else if (strongAudioWidget && !_looksLikeImageUrl(url)) {
+        // 部分插件地址不带扩展名，只在明确的音频容器上标记。
+        widgetCandidates.add(url);
+      }
+    }
+  }
+  // 3. 最后扫描页面 HTML/内联脚本中的纯音频扩展名直链。
+  final body = rawBody.replaceAll(r'\/', '/').replaceAll('&amp;', '&');
+  final audioUrlPattern = RegExp(
+    r'''(?:(?:https?:)?//|/)[^\s"'<>\\()]+?\.(?:mp3|m4a|m4b|wav|flac|aac|ogg|oga|opus|wma|aiff|aif|alac|ape|amr|caf)(?:\?[A-Za-z0-9_=&%.\-+:/]*)?''',
+    caseSensitive: false,
+  );
+  final bodyCandidates = <String>[];
+  for (final match in audioUrlPattern.allMatches(body)) {
+    final url = normalizeUrl(match.group(0));
+    if (url != null && VideoUrlUtils.isAudioUrl(url)) {
+      bodyCandidates.add(url);
+    }
+  }
+  return _pickBestAudioUrl(
+    [...audioElementCandidates, ...widgetCandidates, ...bodyCandidates],
+    rjCode,
+    preferred: audioElementCandidates.toSet(),
+  );
+}
+
+bool _looksLikeImageUrl(String url) {
+  final lower = url.toLowerCase();
+  return lower.contains('.jpg') ||
+      lower.contains('.jpeg') ||
+      lower.contains('.png') ||
+      lower.contains('.webp') ||
+      lower.contains('.gif') ||
+      lower.contains('.avif') ||
+      lower.contains('.svg');
+}
+
+String? _pickBestAudioUrl(
+  List<String> rawCandidates,
+  String? rjCode, {
+  Set<String> preferred = const {},
+}) {
+  final seen = <String>{};
+  final candidates = <String>[];
+  for (final candidate in rawCandidates) {
+    final trimmed = candidate.trim();
+    if (trimmed.isEmpty) continue;
+    if (seen.add(trimmed)) candidates.add(trimmed);
+  }
+  if (candidates.isEmpty) return null;
+  if (candidates.length == 1) return candidates.first;
+
+  final code = rjCode?.toLowerCase() ?? '';
+  bool isPreview(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('sample') ||
+        lower.contains('preview') ||
+        lower.contains('teaser') ||
+        lower.contains('trial') ||
+        lower.contains('short');
+  }
+
+  int score(String url) {
+    final lower = url.toLowerCase();
+    var value = 0;
+    if (preferred.contains(url)) value += 30;
+    if (code.isNotEmpty && lower.contains(code)) value += 100;
+    if (isPreview(url)) {
+      value -= 150;
+    } else {
+      value += 20;
+    }
+    if (lower.contains('.mp3')) value += 10;
+    if (lower.contains('/wp-content/uploads/')) value += 5;
+    return value;
+  }
+
+  candidates.sort((a, b) {
+    final diff = score(b) - score(a);
+    return diff != 0 ? diff : a.compareTo(b);
+  });
+  return candidates.first;
 }

@@ -4,10 +4,15 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models.dart';
 import '../../safe_mode.dart';
 import '../idj/idj_playback.dart';
 import '../idj/idj_source.dart';
 import '../idj/idj_source_resolver.dart';
+import '../jav/jav_api.dart';
+import '../jav/jav_models.dart';
+import '../jav/jav_playback.dart';
+import '../jav/missav_plugin_service.dart';
 import 'western_api.dart';
 import 'western_models.dart';
 import 'western_playback.dart';
@@ -30,6 +35,8 @@ class WesternDetailScreen extends ConsumerStatefulWidget {
 class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
   late WesternWork _work;
   List<IdjSourceMatch> _sourceMatches = const [];
+  JavWork? _missavMatch;
+  Drama? _missavDrama;
   _WesternSourceState _sourceState = _WesternSourceState.checking;
   String _probedSourceSignature = '';
   int _probeGeneration = 0;
@@ -114,9 +121,60 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
     }
   }
 
+  bool get _isIrmMissavSource => _work.source == 'irm' || _work.site == 'irm';
+
   Future<void> _probeSources({bool force = false}) async {
-    final sources = ref.read(idjSourcesProvider).enabledFor('western');
     final title = _work.title.trim();
+    if (_isIrmMissavSource) {
+      final signature = 'missav|$title';
+      if (!force && signature == _probedSourceSignature) return;
+      _probedSourceSignature = signature;
+      final gen = ++_probeGeneration;
+      if (!mounted) return;
+      setState(() {
+        _sourceMatches = const [];
+        _missavMatch = null;
+        _missavDrama = null;
+        _sourceState = title.isEmpty
+            ? _WesternSourceState.unavailable
+            : _WesternSourceState.checking;
+      });
+      if (title.isEmpty) return;
+      unawaited(() async {
+        try {
+          final pluginMatch = await MissavPluginService.find(title);
+          if (!mounted || gen != _probeGeneration) return;
+          if (pluginMatch != null) {
+            setState(() {
+              _missavDrama = pluginMatch;
+              _missavMatch = null;
+              _sourceState = _WesternSourceState.available;
+            });
+            return;
+          }
+        } catch (_) {}
+        try {
+          final match = await JavApiService.findMissavForTitle(title);
+          if (!mounted || gen != _probeGeneration) return;
+          setState(() {
+            _missavDrama = null;
+            _missavMatch = match;
+            _sourceState = match == null
+                ? _WesternSourceState.unavailable
+                : _WesternSourceState.available;
+          });
+        } catch (_) {
+          if (!mounted || gen != _probeGeneration) return;
+          setState(() {
+            _missavDrama = null;
+            _missavMatch = null;
+            _sourceState = _WesternSourceState.unavailable;
+          });
+        }
+      }());
+      return;
+    }
+    final sources = ref.read(idjSourcesProvider).enabledFor('western');
     final signature = '${sources.map((e) => e.id).join(',')}|$title';
     if (!force && signature == _probedSourceSignature) return;
     _probedSourceSignature = signature;
@@ -124,6 +182,7 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
     if (!mounted) return;
     setState(() {
       _sourceMatches = const [];
+      _missavMatch = null;
       _sourceState = sources.isEmpty || title.isEmpty
           ? _WesternSourceState.unavailable
           : _WesternSourceState.checking;
@@ -178,6 +237,36 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
 
   Future<void> _playFromSources() async {
     if (_sourceState == _WesternSourceState.checking) return;
+    if (_isIrmMissavSource) {
+      if (_missavDrama == null && _missavMatch == null) {
+        await _probeSources(force: true);
+        if (!mounted) return;
+      }
+      final title = _work.title.trim();
+      unawaited(ref.read(westernHistoryProvider.notifier).add(_work));
+      final playedFromPlugin = await playJavViaMissavPlugin(
+        context,
+        query: title,
+        matchedDrama: _missavDrama,
+        fallbackTitle: title,
+        fallbackCover: _work.cover,
+        fallbackDescription: _work.description,
+      );
+      if (playedFromPlugin || !mounted) return;
+      final match = _missavMatch;
+      final playableWork =
+          match ??
+          JavWork(
+            id: 'missav:${_work.id}',
+            source: 'missav',
+            code: '',
+            title: title,
+            cover: _work.cover,
+            description: _work.description,
+          );
+      await playJavOnMissav(context, ref, playableWork);
+      return;
+    }
     if (_sourceMatches.isEmpty) {
       await _probeSources(force: true);
       if (!mounted) return;
@@ -272,6 +361,10 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
   }
 
   Future<void> _showStreamSheet() async {
+    if (_isIrmMissavSource) {
+      showWesternSnack(context, '当前 MissAV 片源暂不支持选集下载');
+      return;
+    }
     if (_sourceMatches.isEmpty) {
       await _probeSources(force: true);
       if (!mounted) return;
@@ -519,19 +612,22 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
       if (_work.score.trim().isNotEmpty) '评分 ${_work.score.trim()}',
     ];
     final checking = _sourceState == _WesternSourceState.checking;
+    final missavOnly = _isIrmMissavSource;
     final sourceAvailable =
         _sourceState == _WesternSourceState.available &&
-        _sourceMatches.isNotEmpty;
-    final sourceNames = _sourceMatches
-        .map((e) => e.source.name)
-        .toList(growable: false);
+        (missavOnly || _sourceMatches.isNotEmpty);
+    final sourceNames = missavOnly
+        ? (sourceAvailable ? const ['MissAV'] : const <String>[])
+        : _sourceMatches.map((e) => e.source.name).toList(growable: false);
     final sourceLabel = checking
-        ? '正在识别片源…'
+        ? (missavOnly ? '正在 MissAV 识别片源…' : '正在识别片源…')
         : sourceAvailable
-        ? (_sourceMatches.length == 1
-              ? '片源播放 · ${sourceNames.first}'
-              : '片源播放 · ${_sourceMatches.length} 个源')
-        : '无可用片源';
+        ? (missavOnly
+              ? '片源播放 · MissAV'
+              : (_sourceMatches.length == 1
+                    ? '片源播放 · ${sourceNames.first}'
+                    : '片源播放 · ${_sourceMatches.length} 个源'))
+        : (missavOnly ? '无可用片源（MissAV 未找到）' : '无可用片源');
     final green = const Color(0xFF3DDC84);
     final red = const Color(0xFFFF5D6C);
     return Column(
@@ -655,7 +751,7 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
               ),
               label: Text(isMarked ? '已标记' : '标记'),
             ),
-            if (sourceAvailable)
+            if (sourceAvailable && !missavOnly)
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: kWesternText,
@@ -682,10 +778,10 @@ class _WesternDetailScreenState extends ConsumerState<WesternDetailScreen> {
         const SizedBox(height: 8),
         Text(
           checking
-              ? '正在已开启的片源中按标题搜索…'
+              ? (missavOnly ? '正在 MissAV 中按标题搜索…' : '正在已开启的片源中按标题搜索…')
               : sourceAvailable
               ? '已识别片源：${sourceNames.join('、')}'
-              : '已开启的片源中未找到本片',
+              : (missavOnly ? 'MissAV 中未找到本片，点按播放可重新尝试识别' : '已开启的片源中未找到本片'),
           style: TextStyle(
             fontSize: 11.5,
             color: checking
@@ -915,10 +1011,7 @@ class _WesternCoverViewerState extends State<_WesternCoverViewer> {
                         SizedBox(height: 10),
                         Text(
                           '图片加载失败',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: Colors.white70, fontSize: 13),
                         ),
                       ],
                     ),

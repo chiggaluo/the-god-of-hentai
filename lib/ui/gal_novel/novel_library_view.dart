@@ -297,10 +297,15 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
 
   Future<void> _importFolder() async {
     if (_busy) return;
-    final picked = await NovelFolderAccess.pickFolder();
-    if (picked == null || !mounted) return;
+    final pickedRaw = await NovelFolderAccess.pickFolder();
+    if (pickedRaw == null || !mounted) return;
+    final picked = await NovelFolderAccess.resolveFolder(
+      pickedRaw.path,
+      bookmark: pickedRaw.bookmark,
+    );
+    if (!mounted) return;
     final folderPath = NovelFolderLibraryService.normalizePath(picked.path);
-    if (!await Directory(folderPath).exists()) {
+    if (!picked.accessible || !await Directory(folderPath).exists()) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
@@ -337,7 +342,13 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
       final mode = config.inPlace ? '原位读取' : '已复制到书库';
-      if (summary.added > 0) {
+      if (summary.inaccessible) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('已绑定书库「${config.name}」，但暂时无法访问该文件夹；请稍后下拉刷新或重新选择授权'),
+          ),
+        );
+      } else if (summary.added > 0) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(

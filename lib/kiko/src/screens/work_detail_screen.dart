@@ -36,7 +36,10 @@ import '../widgets/work_detail/work_cover_frame.dart';
 import '../widgets/work_detail/work_detail_responsive_layout.dart';
 import '../widgets/work_detail/work_detail_error_banner.dart';
 import '../widgets/work_detail/work_selection_status_panel.dart';
+import '../widgets/dlsite_local_saved_check_button.dart';
 import '../widgets/entity_favorite_sheet.dart';
+import '../utils/rj_code_utils.dart';
+import 'dlsite_saved_screen.dart';
 
 import '../widgets/image_gallery_screen.dart';
 
@@ -91,7 +94,10 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
   void initState() {
     super.initState();
     // 初始化收藏状态（从传入的work及本地缓存标记中获取）
-    final localMark = _findLocalMark(ref.read(localMarksProvider), widget.work.id);
+    final localMark = _findLocalMark(
+      ref.read(localMarksProvider),
+      widget.work.id,
+    );
     _currentProgress = widget.work.progress ?? localMark?.state;
     _currentRating = widget.work.userRating ?? localMark?.rating;
     final workForFamily = widget.work;
@@ -378,8 +384,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
           _currentRating = detailedWork.userRating ?? _currentRating;
         });
         // 把服务端的评分/状态同步一份到本地，供歌单列表离线显示和筛选。
-        if (detailedWork.userRating != null ||
-            detailedWork.progress != null) {
+        if (detailedWork.userRating != null || detailedWork.progress != null) {
           ref
               .read(localMarksProvider.notifier)
               .setAsmrMark(
@@ -522,11 +527,10 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     final otherEditionIds = (workForBar.otherLanguageEditions ?? const [])
         .map((e) => e.id)
         .toList(growable: false);
-    final otherEditionSourceIds =
-        (workForBar.otherLanguageEditions ?? const [])
-            .map((e) => e.sourceId)
-            .where((id) => id.trim().isNotEmpty)
-            .toList(growable: false);
+    final otherEditionSourceIds = (workForBar.otherLanguageEditions ?? const [])
+        .map((e) => e.sourceId)
+        .where((id) => id.trim().isNotEmpty)
+        .toList(growable: false);
 
     return GlobalAudioPlayerWrapper(
       suppressLiquidGlassMiniPlayer:
@@ -674,6 +678,18 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
             onEditMark: _showProgressDialog,
             onAddToPlaylist: () => _showAddToPlaylist(work),
           ),
+          const SizedBox(height: 8),
+          DlsiteLocalSavedCheckButton(
+            rjCode:
+                RjCodeUtils.normalizeInput(work.displayId) ??
+                RjCodeUtils.extract(work.sourceUrl) ??
+                RjCodeUtils.extract(work.title) ??
+                '',
+            onPressed: () {
+              Navigator.of(context).push(DlsiteSavedScreen.route());
+            },
+          ),
+          const SizedBox(height: 8),
 
           Consumer(
             builder: (context, ref, _) {

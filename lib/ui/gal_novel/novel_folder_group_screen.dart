@@ -63,9 +63,19 @@ class _NovelFolderGroupScreenState
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    if (summary.added > 0) {
+    if (summary.inaccessible) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('暂时无法访问外部文件夹；请确认「文件与文件夹」权限后再试，不需要重新导入'),
+        ),
+      );
+    } else if (summary.added > 0) {
       messenger.showSnackBar(
         SnackBar(content: Text('已识别并加入 ${summary.added} 本新书')),
+      );
+    } else if (summary.errors > 0) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('没有新书，有 ${summary.errors} 本读取失败')),
       );
     } else {
       messenger.showSnackBar(const SnackBar(content: Text('没有发现新的 EPUB')));
@@ -247,10 +257,9 @@ class _NovelFolderGroupScreenState
     final hiddenKeys = <String>[];
     for (final book in selectedBooks) {
       updated.add(book.copyWith(groupId: targetId));
-      final source = book.sourcePath ?? (book.inPlace ? book.filePath : null);
-      if (source != null && source.isNotEmpty) {
-        hiddenKeys.add(NovelFolderLibraryService.pathKey(source));
-      }
+      hiddenKeys.addAll(
+        NovelFolderLibraryService.sourceKeysForHidden(currentLibrary, book),
+      );
     }
     if (hiddenKeys.isNotEmpty) {
       await ref
@@ -321,10 +330,9 @@ class _NovelFolderGroupScreenState
     final ids = selectedBooks.map((e) => e.id).toSet();
     final hiddenKeys = <String>[];
     for (final book in selectedBooks) {
-      final source = book.sourcePath ?? (book.inPlace ? book.filePath : null);
-      if (source != null && source.isNotEmpty) {
-        hiddenKeys.add(NovelFolderLibraryService.pathKey(source));
-      }
+      hiddenKeys.addAll(
+        NovelFolderLibraryService.sourceKeysForHidden(currentLibrary, book),
+      );
     }
     await ref.read(novelBooksProvider.notifier).removeBooks(ids);
     if (hiddenKeys.isNotEmpty) {

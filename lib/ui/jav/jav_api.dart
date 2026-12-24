@@ -23,16 +23,11 @@ class JavAuthRequiredException extends JavApiException {
 }
 
 class JavLibChallengeException extends JavApiException {
-  const JavLibChallengeException([
-    super.message = 'JavLib 需要通过内置浏览器完成人机验证',
-  ]);
+  const JavLibChallengeException([super.message = 'JavLib 需要通过内置浏览器完成人机验证']);
 }
 
 /// 将网络/解析异常转换成面向用户的中文提示，避免界面出现英文异常文本。
-String javErrorMessage(
-  Object error, {
-  String fallback = '加载失败，请检查网络后重试',
-}) {
+String javErrorMessage(Object error, {String fallback = '加载失败，请检查网络后重试'}) {
   if (error is JavApiException) return error.message;
   if (error is DioException) {
     switch (error.type) {
@@ -224,25 +219,25 @@ class JavApiService {
         if (csrfToken != null && csrfToken.isNotEmpty)
           'X-CSRF-Token': csrfToken,
         'X-Requested-With': 'XMLHttpRequest',
-        'Accept':
-            jsonResponse
-                ? 'application/json, text/plain, */*'
-                : 'text/javascript, application/javascript, application/json, text/html, */*',
+        'Accept': jsonResponse
+            ? 'application/json, text/plain, */*'
+            : 'text/javascript, application/javascript, application/json, text/html, */*',
         'Origin': javdbBase,
       };
-      final response = await _client(
-        referer: referer,
-        cookie: cookie,
-        userAgent: userAgent,
-        timeoutSeconds: 18,
-      ).post<String>(
-        url,
-        data: form,
-        options: Options(
-          contentType: Headers.formUrlEncodedContentType,
-          headers: headers,
-        ),
-      );
+      final response =
+          await _client(
+            referer: referer,
+            cookie: cookie,
+            userAgent: userAgent,
+            timeoutSeconds: 18,
+          ).post<String>(
+            url,
+            data: form,
+            options: Options(
+              contentType: Headers.formUrlEncodedContentType,
+              headers: headers,
+            ),
+          );
       return _HttpPage(
         status: response.statusCode ?? 0,
         url: response.realUri.toString(),
@@ -277,8 +272,7 @@ class JavApiService {
     String cookie = '',
     String userAgent = '',
   }) async {
-    final url =
-        '$javdbBase/?vft=0${page > 1 ? '&page=$page' : ''}';
+    final url = '$javdbBase/?vft=0${page > 1 ? '&page=$page' : ''}';
     return fetchJavDbPage(url, cookie: cookie, userAgent: userAgent);
   }
 
@@ -325,10 +319,7 @@ class JavApiService {
           userAgent: userAgent,
         );
         if (work.title.isNotEmpty || work.code.isNotEmpty) {
-          return JavPageResult(
-            works: [work],
-            sourceUrl: directUrl,
-          );
+          return JavPageResult(works: [work], sourceUrl: directUrl);
         }
       } catch (_) {}
     }
@@ -378,7 +369,8 @@ class JavApiService {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim()
         .toLowerCase();
-    final looksLikeLoginTitle = title.contains('登入') ||
+    final looksLikeLoginTitle =
+        title.contains('登入') ||
         title.contains('登录') ||
         title.contains('login') ||
         title.contains('sign in');
@@ -401,8 +393,8 @@ class JavApiService {
     final seen = <String>{};
     final items = doc.querySelectorAll('.movie-list .item');
     for (final item in items) {
-      final anchor = item.querySelector('a[href*="/v/"]') ??
-          item.querySelector('a[href]');
+      final anchor =
+          item.querySelector('a[href*="/v/"]') ?? item.querySelector('a[href]');
       if (anchor == null) continue;
       final href = anchor.attributes['href'] ?? '';
       if (!href.contains('/v/')) continue;
@@ -423,11 +415,12 @@ class JavApiService {
       }
       code = code.toUpperCase();
       final img = item.querySelector('img');
-      final cover = (img?.attributes['src'] ??
-              img?.attributes['data-src'] ??
-              img?.attributes['data-original'] ??
-              '')
-          .trim();
+      final cover =
+          (img?.attributes['src'] ??
+                  img?.attributes['data-src'] ??
+                  img?.attributes['data-original'] ??
+                  '')
+              .trim();
       final date = (item.querySelector('.meta')?.text ?? '').trim();
       final scoreRaw = (item.querySelector('.score')?.text ?? '').trim();
       final scoreMatch = RegExp(r'(\d+(?:\.\d+)?)\s*分').firstMatch(scoreRaw);
@@ -467,10 +460,13 @@ class JavApiService {
   }
 
   static String _javdbNextPageUrl(dom.Document doc, String sourceUrl) {
-    final next = doc.querySelector('a.pagination-next[href]') ??
+    final next =
+        doc.querySelector('a.pagination-next[href]') ??
         doc.querySelector('.pagination-next a[href]') ??
         doc.querySelector('a[rel="next"][href]');
-    final href = (next?.attributes['href'] ?? '').replaceAll('&amp;', '&').trim();
+    final href = (next?.attributes['href'] ?? '')
+        .replaceAll('&amp;', '&')
+        .trim();
     if (href.isEmpty) return '';
     final base = Uri.tryParse(sourceUrl);
     if (base == null) return Uri.parse(javdbBase).resolve(href).toString();
@@ -493,9 +489,7 @@ class JavApiService {
       }
       if (missing.isNotEmpty) {
         return resolved
-            .replace(
-              queryParameters: {...resolved.queryParameters, ...missing},
-            )
+            .replace(queryParameters: {...resolved.queryParameters, ...missing})
             .toString();
       }
     }
@@ -536,10 +530,15 @@ class JavApiService {
     var watchedCount = '';
     var wantWatched = false;
 
-    final firstValue =
-        doc.querySelector('.movie-panel-info .panel-block.first-block .value');
-    final codeValue = firstValue?.text.trim() ??
-        doc.querySelector('.movie-panel-info .panel-block .value')?.text.trim() ??
+    final firstValue = doc.querySelector(
+      '.movie-panel-info .panel-block.first-block .value',
+    );
+    final codeValue =
+        firstValue?.text.trim() ??
+        doc
+            .querySelector('.movie-panel-info .panel-block .value')
+            ?.text
+            .trim() ??
         '';
     if (codeValue.isNotEmpty && codeValue.toUpperCase() != 'N/A') {
       code = codeValue.replaceAll(RegExp(r'\s+'), '');
@@ -550,20 +549,24 @@ class JavApiService {
       title = currentTitle;
     } else if (h2Title != null) {
       var full = h2Title.text.trim();
-      if (code.isNotEmpty && full.toUpperCase().startsWith(code.toUpperCase())) {
+      if (code.isNotEmpty &&
+          full.toUpperCase().startsWith(code.toUpperCase())) {
         full = full.substring(code.length).trim();
       }
       if (full.isNotEmpty) title = full;
     }
     final coverImg = doc.querySelector('.video-cover img');
     final ogImage = _metaContent(doc, 'og:image');
-    cover = (coverImg?.attributes['src'] ??
-            coverImg?.attributes['data-src'] ??
-            ogImage ??
-            cover)
-        .trim();
+    cover =
+        (coverImg?.attributes['src'] ??
+                coverImg?.attributes['data-src'] ??
+                ogImage ??
+                cover)
+            .trim();
 
-    for (final block in doc.querySelectorAll('.movie-panel-info .panel-block')) {
+    for (final block in doc.querySelectorAll(
+      '.movie-panel-info .panel-block',
+    )) {
       final label = (block.querySelector('strong')?.text ?? '')
           .replaceAll(':', '')
           .replaceAll('：', '')
@@ -579,7 +582,8 @@ class JavApiService {
         if (valueText.isNotEmpty) maker = valueText;
       } else if (label.contains('系列')) {
         if (valueText.isNotEmpty) series = valueText;
-      } else if (label.contains('導演') || label.contains('导演') ||
+      } else if (label.contains('導演') ||
+          label.contains('导演') ||
           label.toLowerCase() == 'director') {
         if (valueText.isNotEmpty) director = valueText;
       } else if (label.contains('類別') || label.contains('类别')) {
@@ -596,10 +600,12 @@ class JavApiService {
             .where((e) => e.isNotEmpty && e.toUpperCase() != 'N/A')
             .toList();
         if (list.isEmpty && valueText.toUpperCase() != 'N/A') {
-          actresses.addAll(valueText
-              .split(RegExp(r'[,，/]'))
-              .map((e) => e.trim())
-              .where((e) => e.isNotEmpty));
+          actresses.addAll(
+            valueText
+                .split(RegExp(r'[,，/]'))
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty),
+          );
         } else {
           actresses.addAll(list);
         }
@@ -608,7 +614,8 @@ class JavApiService {
         if (m != null) score = m.group(1)!;
         final cnt = RegExp(r'(\d+)\s*人(?:評價|评价)').firstMatch(valueText);
         if (cnt != null) ratingCount = cnt.group(1)!;
-      } else if (label.contains('簡介') || label.contains('简介') ||
+      } else if (label.contains('簡介') ||
+          label.contains('简介') ||
           label.contains('描述')) {
         if (valueText.isNotEmpty) description = valueText;
       }
@@ -616,18 +623,20 @@ class JavApiService {
     // 想看 / 看过人数在面板底部的灰色小字里。
     final panelText = doc.querySelector('.movie-panel-info')?.text ?? '';
     final wantMatch = RegExp(r'(\d+)\s*人想看').firstMatch(panelText);
-    final watchedMatch =
-        RegExp(r'(\d+)\s*人(?:看過|看过)').firstMatch(panelText);
+    final watchedMatch = RegExp(r'(\d+)\s*人(?:看過|看过)').firstMatch(panelText);
     wantCount = wantMatch?.group(1) ?? work.wantCount;
     watchedCount = watchedMatch?.group(1) ?? work.watchedCount;
     // 已想看时按钮文字/图标可能变化，尽量从页面判断。
     final reviewButtons = doc.querySelector('.review-buttons');
     final reviewText = reviewButtons?.text ?? '';
-    wantWatched = reviewText.contains('取消想看') ||
+    wantWatched =
+        reviewText.contains('取消想看') ||
         reviewText.contains('已想看') ||
         work.wantWatched;
 
-    final descEl = doc.querySelector('.movie-detail, .video-description, .description');
+    final descEl = doc.querySelector(
+      '.movie-detail, .video-description, .description',
+    );
     if (description.isEmpty && descEl != null) {
       description = descEl.text.trim();
     }
@@ -644,11 +653,12 @@ class JavApiService {
       '[data-movie-detail-target="previewVideo"], video#preview-video, video.preview-video',
     );
     if (previewEl != null) {
-      final candidate = (previewEl.attributes['data-url'] ??
-              previewEl.attributes['data-preview-url'] ??
-              previewEl.attributes['src'] ??
-              '')
-          .trim();
+      final candidate =
+          (previewEl.attributes['data-url'] ??
+                  previewEl.attributes['data-preview-url'] ??
+                  previewEl.attributes['src'] ??
+                  '')
+              .trim();
       if (candidate.startsWith('http') &&
           (candidate.contains('.m3u8') || candidate.contains('.mp4'))) {
         trailerUrl = candidate;
@@ -664,9 +674,10 @@ class JavApiService {
           if (res.ok && res.body.trim().startsWith('{')) {
             final data = jsonDecode(res.body);
             if (data is Map) {
-              final url = (data['url'] ?? data['video_url'] ?? data['src'] ?? '')
-                  .toString()
-                  .trim();
+              final url =
+                  (data['url'] ?? data['video_url'] ?? data['src'] ?? '')
+                      .toString()
+                      .trim();
               if (url.isNotEmpty) trailerUrl = url;
             }
           }
@@ -723,7 +734,9 @@ class JavApiService {
   static List<JavMagnet> _parseJavDbMagnets(dom.Document doc) {
     final out = <JavMagnet>[];
     final seen = <String>{};
-    final items = doc.querySelectorAll('#magnets-content .item, .magnet-links .item');
+    final items = doc.querySelectorAll(
+      '#magnets-content .item, .magnet-links .item',
+    );
     for (final item in items) {
       final anchor = item.querySelector('a[href^="magnet:"]');
       if (anchor == null) continue;
@@ -731,9 +744,12 @@ class JavApiService {
       if (href.isEmpty || !seen.add(href)) continue;
       final name = (item.querySelector('.name')?.text ?? anchor.text).trim();
       final meta = (item.querySelector('.meta')?.text ?? item.text).trim();
-      final sizeMatch = RegExp(r'([\d.]+\s*(?:GB|MB|TB|KB))', caseSensitive: false)
-          .firstMatch(meta);
-      final date = (item.querySelector('.date .time, .date')?.text ?? '').trim();
+      final sizeMatch = RegExp(
+        r'([\d.]+\s*(?:GB|MB|TB|KB))',
+        caseSensitive: false,
+      ).firstMatch(meta);
+      final date = (item.querySelector('.date .time, .date')?.text ?? '')
+          .trim();
       out.add(
         JavMagnet(
           name: name.isEmpty ? '磁力链接' : name,
@@ -760,26 +776,33 @@ class JavApiService {
       var content = (contentEl?.text ?? node.text).trim();
       content = content.replaceAll(RegExp(r'\s+'), ' ');
       if (content.isEmpty) continue;
-      final author = (node.querySelector(
-                '.review-item-author, .author, .username, .user, strong',
-              )?.text ??
-              '')
-          .trim();
-      final score = (node.querySelector(
-                '.review-item-score, .score, .rating, .stars',
-              )?.text ??
-              '')
-          .trim();
-      final date = (node.querySelector(
-                '.review-item-date, .date, .time, time',
-              )?.text ??
-              '')
-          .trim();
+      final author =
+          (node
+                      .querySelector(
+                        '.review-item-author, .author, .username, .user, strong',
+                      )
+                      ?.text ??
+                  '')
+              .trim();
+      final score =
+          (node
+                      .querySelector(
+                        '.review-item-score, .score, .rating, .stars',
+                      )
+                      ?.text ??
+                  '')
+              .trim();
+      final date =
+          (node.querySelector('.review-item-date, .date, .time, time')?.text ??
+                  '')
+              .trim();
       out.add(
         JavReview(
           author: author,
           content: content.length > 400 ? content.substring(0, 400) : content,
-          score: score.isEmpty ? '' : RegExp(r'\d+(?:\.\d+)?').firstMatch(score)?.group(0) ?? score,
+          score: score.isEmpty
+              ? ''
+              : RegExp(r'\d+(?:\.\d+)?').firstMatch(score)?.group(0) ?? score,
           date: date,
         ),
       );
@@ -859,7 +882,9 @@ class JavApiService {
       csrfToken: csrf,
       referer: '$javdbBase/v/$videoId',
     );
-    if (res.status == 401 || res.status == 403 || _looksLikeJavDbAuthWall(res)) {
+    if (res.status == 401 ||
+        res.status == 403 ||
+        _looksLikeJavDbAuthWall(res)) {
       throw const JavAuthRequiredException();
     }
     if (res.status < 200 || res.status >= 400) {
@@ -907,7 +932,9 @@ class JavApiService {
       referer: '$javdbBase/v/$videoId',
       jsonResponse: true,
     );
-    if (res.status == 401 || res.status == 403 || _looksLikeJavDbAuthWall(res)) {
+    if (res.status == 401 ||
+        res.status == 403 ||
+        _looksLikeJavDbAuthWall(res)) {
       throw const JavAuthRequiredException();
     }
     if (res.status < 200 || res.status >= 300) {
@@ -916,9 +943,7 @@ class JavApiService {
     try {
       final data = jsonDecode(res.body);
       if (data is Map && data['success'] == false) {
-        throw JavApiException(
-          (data['message'] ?? '存入清单失败').toString(),
-        );
+        throw JavApiException((data['message'] ?? '存入清单失败').toString());
       }
     } catch (e) {
       if (e is JavApiException) rethrow;
@@ -950,17 +975,15 @@ class JavApiService {
     );
     final res = await _postForm(
       '$javdbBase/lists/remote_create',
-      {
-        'list[name]': listName,
-        'video_id': videoId,
-        'authenticity_token': csrf,
-      },
+      {'list[name]': listName, 'video_id': videoId, 'authenticity_token': csrf},
       cookie: cookie,
       userAgent: userAgent,
       csrfToken: csrf,
       referer: '$javdbBase/v/$videoId',
     );
-    if (res.status == 401 || res.status == 403 || _looksLikeJavDbAuthWall(res)) {
+    if (res.status == 401 ||
+        res.status == 403 ||
+        _looksLikeJavDbAuthWall(res)) {
       throw const JavAuthRequiredException();
     }
     if (res.status < 200 || res.status >= 300) {
@@ -979,7 +1002,8 @@ class JavApiService {
     final path = uri?.path ?? '';
     // JavDB `/users/lists` 原始 HTML 里清单标题的 href 可能只是 `?id=xxx`
     // （相对于 /users/lists 的查询串），也可能带完整 list_detail 路径。
-    final looksLikeListQuery = raw.contains('list_detail') ||
+    final looksLikeListQuery =
+        raw.contains('list_detail') ||
         raw.startsWith('?') ||
         (path.isEmpty && queryId.isNotEmpty) ||
         RegExp(r'^/?users/lists/?$').hasMatch(path) ||
@@ -1021,7 +1045,8 @@ class JavApiService {
       final canonical =
           '$javdbBase/users/list_detail?id=${Uri.encodeQueryComponent(id)}';
 
-      final nameEl = container?.querySelector('strong.list-name') ??
+      final nameEl =
+          container?.querySelector('strong.list-name') ??
           container?.querySelector('.list-name') ??
           anchor.querySelector('strong.list-name') ??
           anchor.querySelector('.list-name');
@@ -1037,20 +1062,16 @@ class JavApiService {
       if (title.isEmpty) title = '清单 $id';
       if (title.length > 80) title = title.substring(0, 80);
 
-      final metaText = container?.querySelector('span.meta')?.text ??
+      final metaText =
+          container?.querySelector('span.meta')?.text ??
           container?.querySelector('.meta')?.text ??
           anchor.parent?.text ??
           '';
-      final count = RegExp(r'(\d+)\s*部(?:影片)?').firstMatch(metaText)?.group(1) ??
+      final count =
+          RegExp(r'(\d+)\s*部(?:影片)?').firstMatch(metaText)?.group(1) ??
           titleCount?.group(1) ??
           '';
-      lists.add(
-        JavListItem(
-          title: title,
-          url: canonical,
-          count: count,
-        ),
-      );
+      lists.add(JavListItem(title: title, url: canonical, count: count));
     }
 
     final containers = <dom.Element>[];
@@ -1136,7 +1157,8 @@ class JavApiService {
       page.body,
       sourceUrl: '$javdbBase/users/lists',
     );
-    final looksLikeIndexPage = page.body.contains('id="lists"') ||
+    final looksLikeIndexPage =
+        page.body.contains('id="lists"') ||
         page.body.contains("id='lists'") ||
         page.body.contains('list-name') ||
         firstLists.isNotEmpty;
@@ -1181,10 +1203,7 @@ class JavApiService {
     final extraPages = await Future.wait(futures);
     final merged = <JavListItem>[];
     final seenUrls = <String>{};
-    for (final item in [
-      ...firstLists,
-      ...extraPages.expand((e) => e),
-    ]) {
+    for (final item in [...firstLists, ...extraPages.expand((e) => e)]) {
       if (seenUrls.add(item.url)) merged.add(item);
     }
     return merged;
@@ -1199,7 +1218,9 @@ class JavApiService {
     final uri = Uri.parse(list.url);
     final params = Map<String, String>.from(uri.queryParameters);
     if (page > 1) params['page'] = '$page';
-    final url = uri.replace(queryParameters: params.isEmpty ? null : params).toString();
+    final url = uri
+        .replace(queryParameters: params.isEmpty ? null : params)
+        .toString();
     return fetchJavDbPage(url, cookie: cookie, userAgent: userAgent);
   }
 
@@ -1213,7 +1234,8 @@ class JavApiService {
     final seen = <String>{};
     final baseUri = Uri.parse(sourceUrl);
     for (final el in doc.querySelectorAll('.video')) {
-      final anchor = el.querySelector('a[href*="?v="]') ??
+      final anchor =
+          el.querySelector('a[href*="?v="]') ??
           el.querySelector('a[href*="v="]') ??
           el.querySelector('a[href]');
       if (anchor == null) continue;
@@ -1221,11 +1243,12 @@ class JavApiService {
       if (href.isEmpty) continue;
       final pageUrl = baseUri.resolve(href.replaceAll('&amp;', '&')).toString();
       final img = el.querySelector('img');
-      var cover = (img?.attributes['src'] ??
-              img?.attributes['data-src'] ??
-              img?.attributes['data-original'] ??
-              '')
-          .trim();
+      var cover =
+          (img?.attributes['src'] ??
+                  img?.attributes['data-src'] ??
+                  img?.attributes['data-original'] ??
+                  '')
+              .trim();
       if (cover.startsWith('//')) {
         cover = 'https:$cover';
       } else if (cover.isNotEmpty && !cover.startsWith('http')) {
@@ -1256,17 +1279,17 @@ class JavApiService {
       );
     }
     if (works.isEmpty && _hasJavLibDetail(doc)) {
-      final single = parseJavLibDetail(body, sourceUrl, fallback: JavWork.empty);
+      final single = parseJavLibDetail(
+        body,
+        sourceUrl,
+        fallback: JavWork.empty,
+      );
       if (single.id.isNotEmpty && single.title.isNotEmpty) {
         works.add(single);
       }
     }
     final next = _javlibNextPageUrl(doc, sourceUrl);
-    return JavPageResult(
-      works: works,
-      nextPageUrl: next,
-      sourceUrl: sourceUrl,
-    );
+    return JavPageResult(works: works, nextPageUrl: next, sourceUrl: sourceUrl);
   }
 
   static bool _hasJavLibDetail(dom.Document doc) {
@@ -1319,29 +1342,33 @@ class JavApiService {
     }
     if (code.isEmpty) {
       final titleText = (doc.querySelector('#video_title')?.text ?? '').trim();
-      final m = RegExp(r'([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)').firstMatch(titleText);
+      final m = RegExp(
+        r'([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)',
+      ).firstMatch(titleText);
       code = m?.group(1) ?? '';
     }
     code = code.toUpperCase();
 
-    var title = (doc.querySelector('#video_title h3')?.text ??
-            doc.querySelector('#video_title a')?.text ??
-            doc.querySelector('#video_title')?.text ??
-            '')
-        .trim();
+    var title =
+        (doc.querySelector('#video_title h3')?.text ??
+                doc.querySelector('#video_title a')?.text ??
+                doc.querySelector('#video_title')?.text ??
+                '')
+            .trim();
     if (title.isEmpty) title = fallback.title;
     title = title.replaceAll(RegExp(r'\s+'), ' ');
-    final img = doc.querySelector('#video_jacket_img') ??
+    final img =
+        doc.querySelector('#video_jacket_img') ??
         doc.querySelector('#video_jacket img');
-    var cover = (img?.attributes['src'] ??
-            img?.attributes['data-src'] ??
-            fallback.cover)
-        .trim();
+    var cover =
+        (img?.attributes['src'] ??
+                img?.attributes['data-src'] ??
+                fallback.cover)
+            .trim();
     if (cover.startsWith('//')) cover = 'https:$cover';
 
     String textOf(String id) =>
-        (doc.querySelector('#$id .text') ?? doc.querySelector('#$id'))
-            ?.text
+        (doc.querySelector('#$id .text') ?? doc.querySelector('#$id'))?.text
             .trim() ??
         '';
 
@@ -1349,13 +1376,16 @@ class JavApiService {
     final duration = textOf('video_length');
     final maker = textOf('video_maker');
     final director = textOf('video_director');
-    final series = doc
+    final series =
+        doc
             .querySelector('#video_series .text a, #video_series .text')
             ?.text
             .trim() ??
         '';
     final actresses = doc
-        .querySelectorAll('#video_actor .text a, #video_cast .text a, #video_actor .text')
+        .querySelectorAll(
+          '#video_actor .text a, #video_cast .text a, #video_actor .text',
+        )
         .map((e) => e.text.trim())
         .where((e) => e.isNotEmpty && e != '----')
         .toSet()
@@ -1366,28 +1396,37 @@ class JavApiService {
         .where((e) => e.isNotEmpty)
         .toSet()
         .toList(growable: false);
-    final scoreText = (doc.querySelector('#video_review .score') ??
-            doc.querySelector('#video_review'))
-        ?.text
-        .trim() ??
+    final scoreText =
+        (doc.querySelector('#video_review .score') ??
+                doc.querySelector('#video_review'))
+            ?.text
+            .trim() ??
         '';
-    final score = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(scoreText)?.group(1) ?? '';
-    final desc = (doc.querySelector('#video_desc')?.text ??
-            doc.querySelector('#video_description')?.text ??
-            '')
-        .trim();
+    final score =
+        RegExp(r'(\d+(?:\.\d+)?)').firstMatch(scoreText)?.group(1) ?? '';
+    final desc =
+        (doc.querySelector('#video_desc')?.text ??
+                doc.querySelector('#video_description')?.text ??
+                '')
+            .trim();
 
     // JavLib 评论（页面上的短评 / 讨论区，能抓到就展示）。
     final reviews = <JavReview>[];
     for (final node in doc.querySelectorAll(
       '#video_comments .comment, #video_comments .item, .comment-list .comment, #video_comment .comment',
     )) {
-      final content = (node.querySelector('.comment-content, .content, p')?.text ?? node.text)
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
+      final content =
+          (node.querySelector('.comment-content, .content, p')?.text ??
+                  node.text)
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
       if (content.isEmpty) continue;
-      final author = (node.querySelector('.comment-author, .author, .name')?.text ?? '').trim();
-      final dateText = (node.querySelector('.comment-date, .date, .time')?.text ?? '').trim();
+      final author =
+          (node.querySelector('.comment-author, .author, .name')?.text ?? '')
+              .trim();
+      final dateText =
+          (node.querySelector('.comment-date, .date, .time')?.text ?? '')
+              .trim();
       reviews.add(
         JavReview(
           author: author,
@@ -1439,8 +1478,9 @@ class JavApiService {
   /// MissAV 的 HTML 请求：先走 Dart HTTP，遇到 Cloudflare 挑战时自动切换到
   /// 隐藏 WebView 桥（浏览器内核 + HTTP/2），解决搜索、详情、翻页被 403 的问题。
   static Future<_HttpPage> _getMissAv(String url) async {
-    final session =
-        await JavCloudflareSession.read(JavCloudflareSession.siteMissav);
+    final session = await JavCloudflareSession.read(
+      JavCloudflareSession.siteMissav,
+    );
     try {
       final direct = await _get(
         url,
@@ -1461,9 +1501,7 @@ class JavApiService {
         body: bridged.body,
       );
     }
-    throw const JavApiException(
-      'MissAV 被 Cloudflare 拦截，请先打开一次 MissAV 验证页或重试',
-    );
+    throw const JavApiException('MissAV 被 Cloudflare 拦截，请先打开一次 MissAV 验证页或重试');
   }
 
   static Future<JavPageResult> fetchMissavHome({int page = 1}) async {
@@ -1510,20 +1548,19 @@ class JavApiService {
       if (href.isEmpty) continue;
       final pageUrl = baseUri.resolve(href).toString();
       final img = el.querySelector('img');
-      var cover = (img?.attributes['data-src'] ??
-              img?.attributes['src'] ??
-              '')
+      var cover = (img?.attributes['data-src'] ?? img?.attributes['src'] ?? '')
           .trim();
       if (cover.startsWith('data:image')) {
         cover = (img?.attributes['data-src'] ?? '').trim();
       }
       if (cover.startsWith('//')) cover = 'https:$cover';
-      final titleAnchor = el.querySelector('div.my-2 a') ??
+      final titleAnchor =
+          el.querySelector('div.my-2 a') ??
           el.querySelector('a[alt]') ??
           anchor;
       var title = (titleAnchor.text.trim().isNotEmpty
-              ? titleAnchor.text.trim()
-              : (img?.attributes['alt'] ?? '').trim());
+          ? titleAnchor.text.trim()
+          : (img?.attributes['alt'] ?? '').trim());
       title = title.replaceAll(RegExp(r'\s+'), ' ');
       var code = _missavCodeFromUrl(pageUrl);
       if (code.isEmpty) {
@@ -1574,11 +1611,7 @@ class JavApiService {
         break;
       }
     }
-    return JavPageResult(
-      works: works,
-      nextPageUrl: next,
-      sourceUrl: sourceUrl,
-    );
+    return JavPageResult(works: works, nextPageUrl: next, sourceUrl: sourceUrl);
   }
 
   static String _missavCodeFromUrl(String url) {
@@ -1629,10 +1662,11 @@ class JavApiService {
       title = title.substring(code.length).trim();
     }
     final cover = (_metaContent(doc, 'og:image') ?? fallback.cover).trim();
-    final description = (_metaContent(doc, 'description') ??
-            _metaContent(doc, 'og:description') ??
-            fallback.description)
-        .trim();
+    final description =
+        (_metaContent(doc, 'description') ??
+                _metaContent(doc, 'og:description') ??
+                fallback.description)
+            .trim();
     final keywordsRaw = _metaContent(doc, 'keywords') ?? '';
     final keywords = keywordsRaw
         .split(RegExp(r'[,，]'))
@@ -1685,14 +1719,12 @@ class JavApiService {
       wantWatched: fallback.wantWatched,
       csrfToken: fallback.csrfToken,
     );
-    return JavDetailData(
-      work: enriched,
-      playlist: playlist,
-    );
+    return JavDetailData(work: enriched, playlist: playlist);
   }
 
   static String? _metaContent(dom.Document doc, String key) {
-    final el = doc.querySelector('meta[property="$key"]') ??
+    final el =
+        doc.querySelector('meta[property="$key"]') ??
         doc.querySelector('meta[name="$key"]');
     final value = el?.attributes['content']?.trim();
     return value == null || value.isEmpty ? null : value;
@@ -1709,9 +1741,7 @@ class JavApiService {
     String playlistUrl = '';
 
     if (decoded.isNotEmpty) {
-      final assign = RegExp(
-        r'''([A-Za-z_$][\w$]*)\s*=\s*['"]([^'"]+)['"]''',
-      );
+      final assign = RegExp(r'''([A-Za-z_$][\w$]*)\s*=\s*['"]([^'"]+)['"]''');
       for (final m in assign.allMatches(decoded)) {
         final variable = m.group(1)!;
         var value = m.group(2)!.replaceAll(r'\/', '/').trim();
@@ -1731,8 +1761,9 @@ class JavApiService {
     if (playlistUrl.isEmpty) {
       // 有些页面不做 packer，直接把地址放在 video source / script 里。
       final plain = body.replaceAll(r'\/', '/');
-      final m3u = RegExp(r'''https?://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*''')
-          .firstMatch(plain);
+      final m3u = RegExp(
+        r'''https?://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*''',
+      ).firstMatch(plain);
       if (m3u != null) playlistUrl = m3u.group(0)!;
     }
     if (playlistUrl.isEmpty) return null;
@@ -1791,8 +1822,8 @@ class JavApiService {
     final referer = playlist.referer.isNotEmpty
         ? playlist.referer
         : pageUrl.isNotEmpty
-            ? pageUrl
-            : '$missavBase/';
+        ? pageUrl
+        : '$missavBase/';
     List<JavStreamVariant> variants = const [];
     try {
       final http = await _get(playlist.playlistUrl, referer: referer);
@@ -1811,13 +1842,15 @@ class JavApiService {
       );
     }
     final sorted = [...variants]..sort((a, b) => b.height.compareTo(a.height));
-    final isDesktop = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+    final isDesktop =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux;
     final requested = quality.toLowerCase().trim();
     int targetHeight;
     if (requested == 'auto' || requested.isEmpty) {
       targetHeight = isDesktop ? sorted.first.height : 720;
     } else {
-      targetHeight = int.tryParse(requested.replaceAll(RegExp(r'[^0-9]'), '')) ??
+      targetHeight =
+          int.tryParse(requested.replaceAll(RegExp(r'[^0-9]'), '')) ??
           (isDesktop ? sorted.first.height : 720);
     }
     final exact = sorted.where((v) => v.height == targetHeight).toList();
@@ -1831,11 +1864,14 @@ class JavApiService {
       );
     }
     // 无精确清晰度：优先选不高于目标的最大档；没有则选最接近的一档。
-    final below = sorted.where((v) => v.height > 0 && v.height <= targetHeight).toList();
+    final below = sorted
+        .where((v) => v.height > 0 && v.height <= targetHeight)
+        .toList();
     final chosen = below.isNotEmpty
         ? below.first
         : sorted.reduce(
-            (a, b) => (a.height - targetHeight).abs() <=
+            (a, b) =>
+                (a.height - targetHeight).abs() <=
                     (b.height - targetHeight).abs()
                 ? a
                 : b,
@@ -1882,10 +1918,8 @@ class JavApiService {
   }
 
   /// 供随机播放等场景直接拿可播流；优先按番号直达 MissAV 详情页，
-/// 未命中时再退回搜索，整体只需 1~2 个请求并带 8 分钟缓存。
-  static Future<JavDetailData> resolveMissavForCode(
-    String code,
-  ) async {
+  /// 未命中时再退回搜索，整体只需 1~2 个请求并带 8 分钟缓存。
+  static Future<JavDetailData> resolveMissavForCode(String code) async {
     final target = normalizeJavCode(code);
     if (target.isEmpty) {
       throw const JavApiException('缺少番号，无法在 MissAV 识别');
@@ -1919,6 +1953,66 @@ class JavApiService {
     }
     match ??= result.works.first;
     return fetchMissavDetail(match);
+  }
+
+  /// 按标题在 MissAV 中寻找最匹配的作品（供 IRMLAB 等没有标准番号的详情页使用）。
+  static Future<JavWork?> findMissavForTitle(String title) async {
+    final query = _simplifyMissavTitleQuery(title);
+    if (query.isEmpty) return null;
+    var result = await searchMissav(query);
+    if (result.works.isEmpty && query != title.trim()) {
+      result = await searchMissav(title.trim());
+    }
+    if (result.works.isEmpty) return null;
+    final qTokens = _missavTitleTokens(title);
+    JavWork? best;
+    var bestScore = 0;
+    for (final w in result.works) {
+      final candidate = w.title.toLowerCase();
+      var score = 0;
+      for (final token in qTokens) {
+        if (candidate.contains(token)) score += token.length;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = w;
+      }
+    }
+    return best ?? result.works.first;
+  }
+
+  static Future<JavDetailData> resolveMissavForTitle(String title) async {
+    final match = await findMissavForTitle(title);
+    if (match == null) {
+      throw JavApiException('MissAV 未找到：${title.trim()}');
+    }
+    return fetchMissavDetail(match);
+  }
+
+  static String _simplifyMissavTitleQuery(String title) {
+    var text = title
+        .replaceAll(RegExp(r'[\[\]()（）【】|_]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.length > 80) text = text.substring(0, 80).trim();
+    return text;
+  }
+
+  static Set<String> _missavTitleTokens(String raw) {
+    final text = raw.toLowerCase();
+    final out = <String>{};
+    for (final m in RegExp(r'[a-z0-9]{2,}').allMatches(text)) {
+      out.add(m.group(0)!);
+    }
+    for (final m in RegExp(
+      r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]{2,}',
+    ).allMatches(text)) {
+      final run = m.group(0)!;
+      for (var i = 0; i < run.length - 1; i++) {
+        out.add(run.substring(i, i + 2));
+      }
+    }
+    return out;
   }
 
   /// 详情页片源指示灯用：绿色代表能找到片源，红色代表找不到。
@@ -1996,20 +2090,19 @@ class JavApiService {
       final full = base == null ? href : base.resolve(href).toString();
       if (!full.startsWith('http')) continue;
       if (!seen.add(full)) continue;
-      var title = (img?.attributes['alt'] ??
-              a.attributes['title'] ??
-              a.text)
+      var title = (img?.attributes['alt'] ?? a.attributes['title'] ?? a.text)
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       if (title.isEmpty) {
         final segs = Uri.tryParse(full)?.pathSegments ?? const <String>[];
         title = segs.isEmpty ? '未命名' : segs.last;
       }
-      var cover = (img?.attributes['data-src'] ??
-              img?.attributes['data-original'] ??
-              img?.attributes['src'] ??
-              '')
-          .trim();
+      var cover =
+          (img?.attributes['data-src'] ??
+                  img?.attributes['data-original'] ??
+                  img?.attributes['src'] ??
+                  '')
+              .trim();
       if (cover.startsWith('data:')) {
         cover = (img?.attributes['data-src'] ?? '').trim();
       }
@@ -2019,8 +2112,9 @@ class JavApiService {
       }
       final codeMatch =
           RegExp(r'([A-Za-z0-9]{2,}(?:-[A-Za-z0-9]+)+)').firstMatch(title) ??
-              RegExp(r'([A-Za-z0-9]{2,}(?:-[A-Za-z0-9]+)+)')
-                  .firstMatch(Uri.tryParse(full)?.path ?? '');
+          RegExp(
+            r'([A-Za-z0-9]{2,}(?:-[A-Za-z0-9]+)+)',
+          ).firstMatch(Uri.tryParse(full)?.path ?? '');
       final code = (codeMatch?.group(1) ?? '').toUpperCase();
       final segs = Uri.tryParse(full)?.pathSegments ?? const <String>[];
       final slug = segs.isEmpty ? '' : segs.last;

@@ -17,8 +17,10 @@ import '../services/translation_service.dart';
 import '../utils/rj_code_utils.dart';
 import '../widgets/dlsite_game_review_dialog.dart';
 import '../widgets/dlsite_image_gallery.dart';
+import '../widgets/dlsite_local_saved_check_button.dart';
 import '../widgets/entity_favorite_sheet.dart';
 import '../widgets/translatable_description_section.dart';
+import 'dlsite_saved_screen.dart';
 import 'dlsite_source_search_screen.dart';
 
 /// DLsite 作品详情页：直接在 App 内抓取并展示 DLsite 原站信息。
@@ -564,6 +566,9 @@ class _DetailBody extends ConsumerWidget {
                 DlsiteSourceSearchScreen.route(source: source, rjCode: rjCode),
               );
             },
+            onOpenLocalSaved: () {
+              Navigator.of(context).push(DlsiteSavedScreen.route());
+            },
           ),
         ],
         if (price.isNotEmpty) ...[
@@ -989,12 +994,14 @@ class _CrossSourceSearchButtons extends StatelessWidget {
   final AsyncValue<DlsiteSourceSearchResult> asmrAsync;
   final AsyncValue<DlsiteSourceSearchResult> jasmrAsync;
   final ValueChanged<DlsiteCrossSource> onOpen;
+  final VoidCallback onOpenLocalSaved;
 
   const _CrossSourceSearchButtons({
     required this.rjCode,
     required this.asmrAsync,
     required this.jasmrAsync,
     required this.onOpen,
+    required this.onOpenLocalSaved,
   });
 
   static const _foundColor = Color(0xFF2E7D32);
@@ -1016,15 +1023,23 @@ class _CrossSourceSearchButtons extends StatelessWidget {
                 asmrAsync,
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Expanded(
               child: _buildButton(context, DlsiteCrossSource.jasmr, jasmrAsync),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: DlsiteLocalSavedCheckButton(
+                rjCode: rjCode,
+                compact: true,
+                onPressed: onOpenLocalSaved,
+              ),
             ),
           ],
         ),
         const SizedBox(height: 5),
         Text(
-          '自动用 $rjCode 检测两个站内搜索：绿色=有收录，红色=没有；点按可查看对应来源的结果。',
+          '自动用 $rjCode 检测三个来源：绿色=有收录/已收藏，红色=没有；点按可查看对应来源。',
           style: theme.textTheme.labelSmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
             height: 1.3,
@@ -1033,6 +1048,9 @@ class _CrossSourceSearchButtons extends StatelessWidget {
       ],
     );
   }
+
+  String _buttonLabel(DlsiteCrossSource source) =>
+      source == DlsiteCrossSource.asmrOne ? 'ASMR.one' : 'JASMR';
 
   Widget _buildButton(
     BuildContext context,
@@ -1098,7 +1116,7 @@ class _CrossSourceSearchButtons extends StatelessWidget {
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    source.shortLabel,
+                    _buttonLabel(source),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium?.copyWith(

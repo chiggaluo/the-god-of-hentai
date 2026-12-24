@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models.dart';
 import '../idj/idj_playback.dart';
 import '../idj/idj_source.dart';
 import '../idj/idj_source_resolver.dart';
@@ -19,6 +20,7 @@ import 'jav_store.dart';
 import 'jav_web.dart';
 import 'jav_widgets.dart';
 import 'javdb_source.dart';
+import 'missav_plugin_service.dart';
 import 'missav_web_bridge.dart';
 
 enum _PlaybackSourceState { checking, available, unavailable }
@@ -37,6 +39,8 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
   late JavWork _work;
   List<IdjSourceMatch> _sourceMatches = const [];
   _PlaybackSourceState _sourceState = _PlaybackSourceState.checking;
+  JavDetailData? _missavDetail;
+  Drama? _missavDrama;
   String _probedSourceSignature = '';
   bool _loading = true;
   bool _refreshing = false;
@@ -161,14 +165,84 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
     }
   }
 
+  bool get _prefersMissavSource =>
+      _work.source == 'javdb' || _work.source == 'javlib';
+
   Future<void> _probeSources({bool force = false}) async {
+    final code = _work.displayCode.trim();
+    final title = _work.title.trim();
+    if (_prefersMissavSource) {
+      final signature = 'missav|$code|$title';
+      if (!force && signature == _probedSourceSignature) return;
+      _probedSourceSignature = signature;
+      final gen = ++_probeGeneration;
+      if (!mounted) return;
+      setState(() {
+        _sourceMatches = const [];
+        _missavDetail = null;
+        _missavDrama = null;
+        _sourceState = (code.isEmpty && title.isEmpty)
+            ? _PlaybackSourceState.unavailable
+            : _PlaybackSourceState.checking;
+      });
+      if (code.isEmpty && title.isEmpty) return;
+      unawaited(() async {
+        try {
+          final pluginMatch = await MissavPluginService.find(
+            code.isNotEmpty ? code : title,
+            code: code.isNotEmpty ? code : null,
+            fallbackQuery: code.isNotEmpty && title.isNotEmpty ? title : null,
+          );
+          if (!mounted || gen != _probeGeneration) return;
+          if (pluginMatch != null) {
+            setState(() {
+              _missavDrama = pluginMatch;
+              _missavDetail = null;
+              _sourceState = _PlaybackSourceState.available;
+            });
+            return;
+          }
+        } catch (_) {}
+        try {
+          JavDetailData? detail;
+          try {
+            if (code.isNotEmpty) {
+              detail = await JavApiService.resolveMissavForCode(code);
+            } else {
+              detail = await JavApiService.resolveMissavForTitle(title);
+            }
+          } catch (_) {
+            if (code.isNotEmpty && title.isNotEmpty) {
+              detail = await JavApiService.resolveMissavForTitle(title);
+            } else {
+              rethrow;
+            }
+          }
+          if (!mounted || gen != _probeGeneration) return;
+          final playable = detail.playlist != null;
+          setState(() {
+            _missavDrama = null;
+            _missavDetail = playable ? detail : null;
+            _sourceState = playable
+                ? _PlaybackSourceState.available
+                : _PlaybackSourceState.unavailable;
+          });
+        } catch (_) {
+          if (!mounted || gen != _probeGeneration) return;
+          setState(() {
+            _missavDrama = null;
+            _missavDetail = null;
+            _sourceState = _PlaybackSourceState.unavailable;
+          });
+        }
+      }());
+      return;
+    }
     final sources = ref
         .read(idjSourcesProvider)
         .enabledFor('jav')
         .where((s) => s.canPlay)
         .toList(growable: false);
-    final code = _work.displayCode.trim();
-    final title = _work.title.trim();
     final signature = '${sources.map((e) => e.id).join(',')}|$code|$title';
     if (!force && signature == _probedSourceSignature) return;
     _probedSourceSignature = signature;
@@ -176,6 +250,7 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
     if (!mounted) return;
     setState(() {
       _sourceMatches = const [];
+      _missavDetail = null;
       _sourceState = sources.isEmpty || (code.isEmpty && title.isEmpty)
           ? _PlaybackSourceState.unavailable
           : _PlaybackSourceState.checking;
@@ -309,9 +384,7 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
     if (_wantBusy) return;
     setState(() => _wantBusy = true);
     try {
-      final next = await ref
-          .read(javLocalWantProvider.notifier)
-          .toggle(_work);
+      final next = await ref.read(javLocalWantProvider.notifier).toggle(_work);
       if (!mounted) return;
       final count = int.tryParse(_work.wantCount) ?? 0;
       final newCount = next
@@ -335,6 +408,14 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
   }
 
   Future<void> _openDownloadSheet() async {
+    if (_prefersMissavSource) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('JavDB / JavLib 当前使用 MissAV 片源播放，暂不支持选集下载'),
+        ),
+      );
+      return;
+    }
     if (_sourceMatches.isEmpty) {
       await _probeSources(force: true);
       if (!mounted) return;
@@ -359,6 +440,32 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
 
   Future<void> _playFromSources() async {
     if (_sourceState == _PlaybackSourceState.checking) return;
+    if (_prefersMissavSource) {
+      final code = _work.displayCode.trim();
+      final title = _work.title.trim();
+      final displayTitle = title.isEmpty
+          ? _work.displayCode
+          : '${_work.displayCode}  $title';
+      unawaited(ref.read(javHistoryProvider.notifier).add(_work));
+      final playedFromPlugin = await playJavViaMissavPlugin(
+        context,
+        query: code.isNotEmpty ? code : title,
+        matchedDrama: _missavDrama,
+        code: code.isNotEmpty ? code : null,
+        fallbackQuery: code.isNotEmpty && title.isNotEmpty ? title : null,
+        fallbackTitle: displayTitle,
+        fallbackCover: _work.cover,
+        fallbackDescription: _work.description,
+      );
+      if (playedFromPlugin || !mounted) return;
+      final detail = _missavDetail;
+      if (detail != null && detail.playlist != null) {
+        await playResolvedJavDetail(context, ref, detail);
+      } else {
+        await playJavOnMissav(context, ref, _work);
+      }
+      return;
+    }
     if (_sourceMatches.isEmpty) {
       await _probeSources(force: true);
       if (!mounted) return;
@@ -521,8 +628,7 @@ class _JavDetailScreenState extends ConsumerState<JavDetailScreen> {
     final settings = ref.watch(javSettingsProvider);
     final isFavorite = favorites.any((e) => e.id == _work.id);
     final isMarked = marks.any((e) => e.id == _work.id);
-    final isWant =
-        _work.wantWatched || localWant.any((e) => e.id == _work.id);
+    final isWant = _work.wantWatched || localWant.any((e) => e.id == _work.id);
     final sourceColor = javSourceColor(_work.source);
     var sourceName = javSourceLabel(_work.source);
     if (_work.source.startsWith('custom')) {
@@ -1264,24 +1370,27 @@ class _DetailActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isJavDb = work.source == 'javdb';
+    final missavOnly = work.source == 'javdb' || work.source == 'javlib';
     final green = const Color(0xFF3DDC84);
     final red = const Color(0xFFFF5D6C);
     final checking = sourceState == _PlaybackSourceState.checking;
     final available =
         sourceState == _PlaybackSourceState.available &&
-        sourceMatches.isNotEmpty;
+        (sourceMatches.isNotEmpty || missavOnly);
     final sourceBtnColor = checking
         ? Colors.white24
         : (available ? green : red);
-    final sourceNames = sourceMatches
-        .map((e) => e.source.name)
-        .toList(growable: false);
+    final sourceNames = missavOnly
+        ? (available ? const ['MissAV'] : const <String>[])
+        : sourceMatches.map((e) => e.source.name).toList(growable: false);
     final sourceLabel = checking
-        ? '正在识别片源…'
+        ? (missavOnly ? '正在 MissAV 识别片源…' : '正在识别片源…')
         : available
-        ? (sourceMatches.length == 1
-              ? '片源播放 · ${sourceNames.first}'
-              : '片源播放 · ${sourceMatches.length} 个源')
+        ? (missavOnly
+              ? '片源播放 · MissAV'
+              : (sourceMatches.length == 1
+                    ? '片源播放 · ${sourceNames.first}'
+                    : '片源播放 · ${sourceMatches.length} 个源'))
         : '无可用片源';
     final buttons = Wrap(
       spacing: 10,
@@ -1315,7 +1424,7 @@ class _DetailActions extends StatelessWidget {
                 ),
           label: Text(sourceLabel),
         ),
-        if (available)
+        if (available && !missavOnly)
           OutlinedButton.icon(
             onPressed: onDownload,
             style: OutlinedButton.styleFrom(
@@ -1368,9 +1477,7 @@ class _DetailActions extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           ),
           icon: Icon(
-            isFavorite
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
+            isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             size: 18,
           ),
           label: Text(isFavorite ? '已本地收藏' : '本地收藏'),
@@ -1420,10 +1527,10 @@ class _DetailActions extends StatelessWidget {
       ],
     );
     final hint = checking
-        ? '正在已开启的片源中按番号或标题搜索…'
+        ? (missavOnly ? '正在 MissAV 中识别本片…' : '正在已开启的片源中按番号或标题搜索…')
         : available
-        ? '已识别片源：${sourceNames.join('、')}'
-        : '已开启的片源中未找到本片';
+        ? (missavOnly ? '已识别片源：MissAV' : '已识别片源：${sourceNames.join('、')}')
+        : (missavOnly ? 'MissAV 中未找到本片' : '已开启的片源中未找到本片');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
