@@ -31,6 +31,7 @@ Future<NovelLibraryEditResult?> showNovelFolderDialog(
   required bool initialInPlace,
   required String confirmLabel,
   bool showPath = true,
+  int? epubCount,
 }) async {
   final controller = TextEditingController(text: initialName);
   var inPlace = initialInPlace;
@@ -56,6 +57,45 @@ Future<NovelLibraryEditResult?> showNovelFolderDialog(
                       color: Colors.white54,
                       fontSize: 11.5,
                       height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (epubCount != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF9BE7C4).withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF9BE7C4).withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.library_books_outlined,
+                          size: 18,
+                          color: Color(0xFF9BE7C4),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            epubCount == 0
+                                ? '当前文件夹里没有找到 EPUB 文件'
+                                : '共找到 $epubCount 本 EPUB，确认后会一本一本导入并显示进度',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -193,11 +233,17 @@ Future<({NovelLibrary library, bool accessible})> resolveNovelLibraryAccess(
   return (library: next, accessible: true);
 }
 
-/// 扫描一个文件夹分组并把新书加入书架。
+/// 扫描一个文件夹分组并把新书逐本加入书架。
+///
+/// 每解析完一本就立刻写入书架并回调进度，导入弹窗可以实时显示
+/// 「已导入 x / 总数」；`shouldCancel` 可在下一本前安全停止。
 Future<NovelFolderSyncSummary> scanNovelLibraryFolder(
   WidgetRef ref,
   NovelLibrary library, {
   bool copyNew = false,
+  void Function(int processed, int total, String currentPath)? onProgress,
+  Future<void> Function(NovelBook book)? onBookAdded,
+  bool Function()? shouldCancel,
 }) async {
   final access = await resolveNovelLibraryAccess(ref, library);
   if (!access.accessible) {
@@ -213,13 +259,24 @@ Future<NovelFolderSyncSummary> scanNovelLibraryFolder(
     library: resolvedLibrary,
     existingBooks: latestBooks,
     copyNew: copyNew,
+    onProgress: onProgress,
+    shouldCancel: shouldCancel,
+    onAdded: (book) async {
+      // 逐本刷新书架界面，让用户看到书籍一本一本出现；持久化留到扫描结束
+      // 后由下方 addBooks 统一写一次，避免 O(N²) 的整表序列化卡住主线程。
+      ref.read(novelBooksProvider.notifier).stageBook(book);
+      await onBookAdded?.call(book);
+    },
   );
   if (scan.updated.isNotEmpty) {
     await ref.read(novelBooksProvider.notifier).replaceBooks(scan.updated);
   }
   if (scan.added.isNotEmpty) {
+    // 统一落盘并把本批书籍补齐到书架；逐本回调只负责刷新界面。
     await ref.read(novelBooksProvider.notifier).addBooks(scan.added);
-    for (final book in scan.added) {
+    // 大文件夹一次导入几百本时，只预热最前面一小批；其余在首次打开时
+    // 按需生成缓存，避免后台解包整批 EPUB 拖慢设备。
+    for (final book in scan.added.take(20)) {
       EpubService.schedulePrepare(bookId: book.id, epubPath: book.filePath);
     }
   }

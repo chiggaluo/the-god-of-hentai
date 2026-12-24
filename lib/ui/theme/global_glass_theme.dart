@@ -2,6 +2,46 @@ import 'package:flutter/material.dart';
 
 import '../../kiko/src/utils/theme.dart';
 
+/// 全局主文字色：比纯白略柔和，但比原来的灰白更亮，叠加在自适应深色
+/// 背景遮罩上仍有足够的对比度。
+const Color kReadableTextColor = Color(0xFFF8FAFF);
+
+/// 全局次级文字色：用于提示、日期、说明等，避免过暗在背景图上消失。
+const Color kReadableSecondaryTextColor = Color(0xFFD6DFEC);
+
+/// 轻量文字阴影：即使文字直接叠在复杂的背景图上，也不容易被相近颜色吞掉。
+/// 放在全局 TextTheme 里，页面里只覆写颜色的 TextStyle 也会自动继承。
+const List<Shadow> kReadableTextShadows = [
+  Shadow(color: Color(0xD9000000), offset: Offset(0, 1), blurRadius: 2.2),
+  Shadow(color: Color(0x99000000), offset: Offset(0, 0), blurRadius: 7),
+];
+
+TextTheme applyReadableTextTheme(TextTheme theme) {
+  final colored = theme.apply(
+    bodyColor: kReadableTextColor,
+    displayColor: kReadableTextColor,
+  );
+  TextStyle withShadow(TextStyle? style) =>
+      (style ?? const TextStyle()).copyWith(shadows: kReadableTextShadows);
+  return colored.copyWith(
+    displayLarge: withShadow(colored.displayLarge),
+    displayMedium: withShadow(colored.displayMedium),
+    displaySmall: withShadow(colored.displaySmall),
+    headlineLarge: withShadow(colored.headlineLarge),
+    headlineMedium: withShadow(colored.headlineMedium),
+    headlineSmall: withShadow(colored.headlineSmall),
+    titleLarge: withShadow(colored.titleLarge),
+    titleMedium: withShadow(colored.titleMedium),
+    titleSmall: withShadow(colored.titleSmall),
+    bodyLarge: withShadow(colored.bodyLarge),
+    bodyMedium: withShadow(colored.bodyMedium),
+    bodySmall: withShadow(colored.bodySmall),
+    labelLarge: withShadow(colored.labelLarge),
+    labelMedium: withShadow(colored.labelMedium),
+    labelSmall: withShadow(colored.labelSmall),
+  );
+}
+
 /// 全局透明玻璃主题：统一音声、里番3D、漫画等模块的深色半透明容器与弹出层。
 ///
 /// 页面骨架与底部胶囊导航由 unified shell 提供；模块只需使用透明 Scaffold，
@@ -10,6 +50,8 @@ ThemeData buildGlobalGlassTheme() {
   final base = AppTheme.darkTheme(null);
   final cs = base.colorScheme;
   final scheme = cs.copyWith(
+    onSurface: kReadableTextColor,
+    onSurfaceVariant: kReadableSecondaryTextColor,
     surface: const Color(0x4D101826),
     surfaceContainerLowest: const Color(0x2E0C1320),
     surfaceContainerLow: const Color(0x3D101927),
@@ -24,6 +66,8 @@ ThemeData buildGlobalGlassTheme() {
   );
   return base.copyWith(
     colorScheme: scheme,
+    textTheme: applyReadableTextTheme(base.textTheme),
+    iconTheme: base.iconTheme.copyWith(color: kReadableTextColor),
     scaffoldBackgroundColor: Colors.transparent,
     canvasColor: Colors.transparent,
     // 列表卡片、弹层、下拉菜单必须有不透明度，否则滚动内容透出来会与

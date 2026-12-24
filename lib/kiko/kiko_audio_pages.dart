@@ -22,7 +22,7 @@ import '../ui/theme/global_glass_theme.dart';
 import 'src/widgets/liquid_glass.dart';
 import 'src/widgets/mini_player.dart';
 import '../ui/unified/capsule_refresh.dart';
-import '../ui/unified/custom_background.dart';
+import '../ui/theme/readable_backdrop.dart';
 import '../ui/unified/unified_chrome.dart';
 
 /// 音频模块的全局运行时启动：恢复登录态，并初始化播放器（否则播放会抛
@@ -442,71 +442,74 @@ Future<void> openKikoAudioSearch(BuildContext context) {
 
 /// 全局玻璃背景：透明 Scaffold 的子页面会透出这层背景，避免路由
 /// 背景变成纯黑，让半透明卡片/按钮看起来始终是同一套液态玻璃。
-/// 用户自定义背景图后，这里也会同步显示同一张图。
-class KikoGlassBackdrop extends ConsumerWidget {
+/// 用户自定义背景图后，这里也会同步显示同一张图，并自动叠加可读性遮罩。
+class KikoGlassBackdrop extends StatelessWidget {
   const KikoGlassBackdrop({super.key, this.child});
 
   final Widget? child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final customBg = ref.watch(customBackgroundProvider);
+  Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (customBg != null) ...[
-          Image.memory(
-            customBg,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            filterQuality: FilterQuality.high,
-          ),
-          const ColoredBox(color: Color(0x66070C18)),
-        ] else ...[
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xFF070C18),
-                  Color(0xFF0D1C34),
-                  Color(0xFF1B1638),
-                  Color(0xFF081321),
-                ],
-                stops: [0.0, 0.36, 0.72, 1.0],
-              ),
-            ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(-0.72, -0.78),
-                radius: 1.05,
-                colors: [Color(0x3646D8C8), Colors.transparent],
-              ),
-            ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(0.82, 0.72),
-                radius: 1.15,
-                colors: [Color(0x335D6BFF), Colors.transparent],
-              ),
-            ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(0.15, 0.15),
-                radius: 0.9,
-                colors: [Color(0x24FF8FB8), Colors.transparent],
-              ),
-            ),
-          ),
-        ],
+        const ReadableBackground(fallback: _KikoDefaultBackdrop()),
         if (child != null) child!,
+      ],
+    );
+  }
+}
+
+class _KikoDefaultBackdrop extends StatelessWidget {
+  const _KikoDefaultBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF070C18),
+                Color(0xFF0D1C34),
+                Color(0xFF1B1638),
+                Color(0xFF081321),
+              ],
+              stops: [0.0, 0.36, 0.72, 1.0],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(-0.72, -0.78),
+              radius: 1.05,
+              colors: [Color(0x3646D8C8), Colors.transparent],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.82, 0.72),
+              radius: 1.15,
+              colors: [Color(0x335D6BFF), Colors.transparent],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.15, 0.15),
+              radius: 0.9,
+              colors: [Color(0x24FF8FB8), Colors.transparent],
+            ),
+          ),
+        ),
       ],
     );
   }

@@ -61,6 +61,90 @@ class _ZipItem {
   final String path;
 }
 
+Map<String, String?> _inspectImportedBookInIsolate({
+  required String bookId,
+  required String epubPath,
+  required String coversDirPath,
+  String? fallbackTitle,
+}) {
+  final input = InputFileStream(epubPath);
+  try {
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBuffer(input);
+    } catch (_) {
+      throw const FormatException('无法解析 EPUB 压缩包，请确认文件完整后重试');
+    }
+    final items = EpubService._mapEntries(archive);
+    final containerItem = items['meta-inf/container.xml'];
+    if (containerItem == null) {
+      throw const FormatException('EPUB 缺少 META-INF/container.xml');
+    }
+    final containerXml = EpubService._decodeEntry(containerItem.entry);
+    final opfHref = EpubService._matchFirst(
+      containerXml,
+      RegExp(r'''full-path\s*=\s*["']([^"']+)["']''', caseSensitive: false),
+    );
+    if (opfHref == null) {
+      throw const FormatException('EPUB 缺少 OPF 文件');
+    }
+    final opfPath = EpubService._cleanZipPath(EpubService._safeDecode(opfHref));
+    final opfItem = items[opfPath.toLowerCase()];
+    if (opfItem == null) {
+      throw const FormatException('EPUB 的 OPF 文件不存在');
+    }
+    final opfText = EpubService._decodeEntry(opfItem.entry);
+    final manifest = EpubService._parseManifest(opfText);
+    final title = EpubService._cleanText(
+      EpubService._matchFirst(
+        opfText,
+        RegExp(r'<dc:title[^>]*>(.*?)</dc:title>', dotAll: true),
+      ),
+    );
+    final author = EpubService._cleanText(
+      EpubService._matchFirst(
+        opfText,
+        RegExp(r'<dc:creator[^>]*>(.*?)</dc:creator>', dotAll: true),
+      ),
+    );
+    final baseName = EpubService._cleanText(
+      p.basenameWithoutExtension(fallbackTitle ?? epubPath),
+    ).replaceAll(RegExp(r'[_\-]+'), ' ').trim();
+    final finalTitle = title.isEmpty
+        ? (baseName.isEmpty ? '未命名书籍' : baseName)
+        : title;
+
+    String? coverPath;
+    final coverSource = EpubService._findCoverPath(
+      opfText,
+      opfPath,
+      manifest,
+      items,
+    );
+    if (coverSource != null) {
+      final coverItem = items[coverSource.toLowerCase()];
+      final raw = coverItem?.entry.content;
+      if (raw is List<int> && raw.isNotEmpty) {
+        final ext = p.extension(coverSource).isEmpty
+            ? '.jpg'
+            : p.extension(coverSource);
+        final covers = Directory(coversDirPath);
+        if (!covers.existsSync()) covers.createSync(recursive: true);
+        final target = File(p.join(covers.path, '$bookId$ext'));
+        target.writeAsBytesSync(raw, flush: false);
+        coverPath = target.path;
+      }
+    }
+    return {
+      'title': finalTitle,
+      'author': author,
+      'coverPath': coverPath,
+    };
+  } finally {
+    input.closeSync();
+  }
+}
+
 class EpubService {
   static const Set<String> _imageExts = {
     '.jpg',
@@ -689,81 +773,28 @@ class EpubService {
 
   /// 读取刚写入书架目录的 EPUB 的标题、作者与封面。只解压封面这一张图，
   /// 不展开正文/插图/音频；正文缓存留给后台预热或首次打开时生成。
+  ///
+  /// ZIP 解析放到后台 isolate，避免导入整个文件夹时大量 EPUB 解码阻塞主线程
+  /// 导致界面卡死 / 被系统看门狗终止。
   static Future<EpubImportResult> inspectImportedBook({
     required String bookId,
     required String epubPath,
     String? fallbackTitle,
   }) async {
-    final input = InputFileStream(epubPath);
-    try {
-      final Archive archive;
-      try {
-        archive = ZipDecoder().decodeBuffer(input);
-      } catch (_) {
-        throw const FormatException('无法解析 EPUB 压缩包，请确认文件完整后重试');
-      }
-      final items = _mapEntries(archive);
-      final containerItem = items['meta-inf/container.xml'];
-      if (containerItem == null) {
-        throw const FormatException('EPUB 缺少 META-INF/container.xml');
-      }
-      final containerXml = _decodeEntry(containerItem.entry);
-      final opfHref = _matchFirst(
-        containerXml,
-        RegExp(r'''full-path\s*=\s*["']([^"']+)["']''', caseSensitive: false),
-      );
-      if (opfHref == null) {
-        throw const FormatException('EPUB 缺少 OPF 文件');
-      }
-      final opfPath = _cleanZipPath(_safeDecode(opfHref));
-      final opfItem = items[opfPath.toLowerCase()];
-      if (opfItem == null) {
-        throw const FormatException('EPUB 的 OPF 文件不存在');
-      }
-      final opfText = _decodeEntry(opfItem.entry);
-      final manifest = _parseManifest(opfText);
-      final title = _cleanText(
-        _matchFirst(
-          opfText,
-          RegExp(r'<dc:title[^>]*>(.*?)</dc:title>', dotAll: true),
-        ),
-      );
-      final author = _cleanText(
-        _matchFirst(
-          opfText,
-          RegExp(r'<dc:creator[^>]*>(.*?)</dc:creator>', dotAll: true),
-        ),
-      );
-      final baseName = _cleanText(
-        p.basenameWithoutExtension(fallbackTitle ?? epubPath),
-      ).replaceAll(RegExp(r'[_\-]+'), ' ').trim();
-      final finalTitle = title.isEmpty
-          ? (baseName.isEmpty ? '未命名书籍' : baseName)
-          : title;
-
-      String? coverPath;
-      final coverSource = _findCoverPath(opfText, opfPath, manifest, items);
-      if (coverSource != null) {
-        final coverItem = items[coverSource.toLowerCase()];
-        final raw = coverItem?.entry.content;
-        if (raw is List<int> && raw.isNotEmpty) {
-          final ext = p.extension(coverSource).isEmpty
-              ? '.jpg'
-              : p.extension(coverSource);
-          final covers = await novelCoversDir();
-          final target = File(p.join(covers.path, '$bookId$ext'));
-          await target.writeAsBytes(raw, flush: false);
-          coverPath = target.path;
-        }
-      }
-      return EpubImportResult(
-        title: finalTitle,
-        author: author,
-        coverPath: coverPath,
-      );
-    } finally {
-      input.closeSync();
-    }
+    final covers = await novelCoversDir();
+    final data = await Isolate.run<Map<String, String?>>(
+      () => _inspectImportedBookInIsolate(
+        bookId: bookId,
+        epubPath: epubPath,
+        coversDirPath: covers.path,
+        fallbackTitle: fallbackTitle,
+      ),
+    );
+    return EpubImportResult(
+      title: data['title'] ?? '未命名书籍',
+      author: data['author'] ?? '',
+      coverPath: data['coverPath'],
+    );
   }
 
   static Future<Archive> _openArchive(String path) async {

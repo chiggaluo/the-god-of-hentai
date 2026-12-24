@@ -37,7 +37,7 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
   String get _importLabel =>
       _importTotal > 1 ? '导入中 $_importDone/$_importTotal' : '导入中';
 
-  bool get _busy => _importing || _folderBusy;
+  bool get _busy => _importing || _folderBusy || _scanning;
 
   @override
   void initState() {
@@ -82,9 +82,10 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
     try {
       var added = 0;
       for (final library in libraries) {
-        if (!mounted) break;
+        if (!mounted || _folderBusy || _importing) break;
         final summary = await scanNovelLibraryFolder(ref, library);
         added += summary.added;
+        if (_folderBusy || _importing) break;
       }
       if (added > 0 && mounted && showSnackBar) {
         final messenger = ScaffoldMessenger.of(context);
@@ -295,53 +296,91 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
     if (_busy) return;
     final pickedRaw = await NovelFolderAccess.pickFolder();
     if (pickedRaw == null || !mounted) return;
-    var picked = await NovelFolderAccess.resolveFolder(
-      pickedRaw.path,
-      bookmark: pickedRaw.bookmark,
-    );
-    if (!mounted) return;
-    var folderPath = NovelFolderLibraryService.normalizePath(picked.path);
-    if (picked.accessible && !await Directory(folderPath).exists()) {
-      // iCloud Drive / 文件提供程序首次授权后，底层路径可能稍晚才在 Dart 侧可见；
-      // 稍等片刻重新解析一次，避免刚选完文件夹就误报没有访问权限。
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (!mounted) return;
-      picked = await NovelFolderAccess.resolveFolder(
-        pickedRaw.path,
-        bookmark: picked.bookmark ?? pickedRaw.bookmark,
-      );
-      if (!mounted) return;
-      folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+    // 选完文件夹就立刻锁住导入入口，避免选择器关闭触发生命周期自动扫描时
+    // 与本次导入并发扫描同一个书库。
+    setState(() {
+      _folderBusy = true;
+      _importDone = 0;
+      _importTotal = 0;
+    });
+    var progressDialogShown = false;
+    var dialogClosed = false;
+    BuildContext? progressDialogContextRef;
+    void closeProgressDialog() {
+      if (dialogClosed) return;
+      dialogClosed = true;
+      final ctx = progressDialogContextRef;
+      if (ctx != null && ctx.mounted) {
+        Navigator.of(ctx).pop();
+      } else if (mounted) {
+        // progressDialogShown 为 true 时顶层路由就是进度弹窗；PopScope 会拦住
+        // maybePop，这里必须用程序化 pop 关闭它。
+        Navigator.of(context, rootNavigator: true).pop();
+      }
     }
-    if (!picked.accessible || !await Directory(folderPath).exists()) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            picked.accessible
-                ? '文件夹暂时还没准备好，请稍后再试或重新选择文件夹'
-                : '无法访问这个文件夹，请重新选择；如之前在系统设置中关闭过「文件与文件夹」权限，请重新打开后再试',
-          ),
-        ),
-      );
-      return;
-    }
-    if (!mounted) return;
-    var defaultName = p.basename(folderPath);
-    if (defaultName.trim().isEmpty) defaultName = '外部书库';
-    final config = await showNovelFolderDialog(
-      context,
-      title: '从文件夹导入',
-      folderPath: folderPath,
-      initialName: defaultName,
-      initialInPlace: true,
-      confirmLabel: '确定导入',
-    );
-    if (config == null || !mounted) return;
 
-    setState(() => _folderBusy = true);
-    final id = 'novel_lib_${DateTime.now().microsecondsSinceEpoch}';
     try {
+      var picked = await NovelFolderAccess.resolveFolder(
+        pickedRaw.path,
+        bookmark: pickedRaw.bookmark,
+      );
+      if (!mounted) return;
+      var folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+      if (picked.accessible && !await Directory(folderPath).exists()) {
+        // iCloud Drive / 文件提供程序首次授权后，底层路径可能稍晚才在 Dart 侧可见；
+        // 稍等片刻重新解析一次，避免刚选完文件夹就误报没有访问权限。
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (!mounted) return;
+        picked = await NovelFolderAccess.resolveFolder(
+          pickedRaw.path,
+          bookmark: pickedRaw.bookmark ?? picked.bookmark,
+        );
+        if (!mounted) return;
+        folderPath = NovelFolderLibraryService.normalizePath(picked.path);
+      }
+      if (!picked.accessible || !await Directory(folderPath).exists()) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              picked.accessible
+                  ? '文件夹暂时还没准备好，请稍后再试或重新选择文件夹'
+                  : '无法访问这个文件夹，请重新选择；如之前在系统设置中关闭过「文件与文件夹」权限，请重新打开后再试',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
+
+      // 先统计文件夹里的 EPUB 总数，让用户在确认前就看到共有多少本书。
+      List<File> epubFiles;
+      try {
+        epubFiles = await NovelFolderLibraryService.listEpubFiles(folderPath);
+      } catch (_) {
+        epubFiles = <File>[];
+      }
+      if (!mounted) return;
+      final total = epubFiles.length;
+
+      var defaultName = p.basename(folderPath);
+      if (defaultName.trim().isEmpty) defaultName = '外部书库';
+      final config = await showNovelFolderDialog(
+        context,
+        title: '从文件夹导入',
+        folderPath: folderPath,
+        initialName: defaultName,
+        initialInPlace: true,
+        confirmLabel: '确定导入',
+        epubCount: total,
+      );
+      if (config == null || !mounted) return;
+
+      setState(() {
+        _importTotal = total;
+      });
+      final id = 'novel_lib_${DateTime.now().microsecondsSinceEpoch}';
+      final mode = config.inPlace ? '原位读取' : '已复制到书库';
       final library = NovelLibrary(
         id: id,
         name: config.name,
@@ -351,38 +390,209 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
         bookmark: picked.bookmark,
       );
       await ref.read(novelLibrariesProvider.notifier).addLibrary(library);
-      final summary = await scanNovelLibraryFolder(ref, library);
       if (!mounted) return;
+
+      if (total == 0) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(content: Text('已绑定书库「${config.name}」（$mode），当前文件夹里没有 EPUB')),
+        );
+        return;
+      }
+
+      final progressState = ValueNotifier<_FolderImportProgress>(
+        _FolderImportProgress(
+          processed: 0,
+          total: total,
+          currentName: '',
+        ),
+      );
+      var cancelled = false;
+      final dialogFuture = showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          progressDialogContextRef = ctx;
+          return ValueListenableBuilder<_FolderImportProgress>(
+            valueListenable: progressState,
+            builder: (context, value, _) => PopScope(
+              canPop: false,
+              child: AlertDialog(
+                backgroundColor: const Color(0xFF121821),
+                title: Text(
+                  '正在导入「${config.name}」',
+                  style: const TextStyle(color: Colors.white),
+                ),
+                content: SizedBox(
+                  width: 420,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '已导入 ${value.processed} / ${value.total} 本',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: value.fraction,
+                          minHeight: 7,
+                          backgroundColor: Colors.white12,
+                          color: const Color(0xFF9BE7C4),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        value.cancelling
+                            ? '正在取消，已读取的书籍会保留…'
+                            : value.currentName.isEmpty
+                            ? '正在准备导入…'
+                            : '正在读取：${value.currentName}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: value.cancelling || value.finished
+                        ? null
+                        : () {
+                            cancelled = true;
+                            progressState.value = progressState.value.copyWith(
+                              cancelling: true,
+                            );
+                          },
+                    child: Text(value.cancelling ? '取消中…' : '取消导入'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+      progressDialogShown = true;
+      // 先让进度弹窗完成首帧绘制，再开始逐本解析。
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!mounted) {
+        closeProgressDialog();
+        await dialogFuture;
+        return;
+      }
+
+      NovelFolderSyncSummary summary;
+      try {
+        summary = await scanNovelLibraryFolder(
+          ref,
+          library,
+          onProgress: (processed, scannedTotal, currentPath) {
+            progressState.value = _FolderImportProgress(
+              processed: processed,
+              total: scannedTotal,
+              currentName: currentPath.isEmpty ? '' : p.basename(currentPath),
+              cancelling: cancelled,
+            );
+            // 进度弹窗自己监听 ValueNotifier；这里只同步头部按钮数字，
+            // 不额外 setState，避免每本书触发两次整页重建。
+            if (mounted) {
+              _importDone = processed;
+              _importTotal = scannedTotal;
+            }
+          },
+          shouldCancel: () => cancelled,
+        );
+      } catch (_) {
+        summary = const NovelFolderSyncSummary(added: 0, errors: 1);
+      }
+
+      progressState.value = progressState.value.copyWith(
+        finished: true,
+        cancelling: cancelled,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      closeProgressDialog();
+      await dialogFuture;
+      if (!mounted) return;
+
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
-      final mode = config.inPlace ? '原位读取' : '已复制到书库';
-      if (summary.inaccessible) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('已绑定书库「${config.name}」，但暂时无法访问该文件夹；请稍后下拉刷新或重新选择授权'),
-          ),
-        );
-      } else if (summary.added > 0) {
+      if (cancelled) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              '已绑定书库「${config.name}」（$mode），发现 ${summary.added} 本 EPUB',
+              summary.added > 0
+                  ? '已取消导入，已保留导入的 ${summary.added} 本 EPUB'
+                  : '已取消导入',
+            ),
+          ),
+        );
+      } else if (summary.inaccessible) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '已绑定书库「${config.name}」，但暂时无法访问该文件夹；请稍后下拉刷新或重新选择授权',
             ),
           ),
         );
       } else if (summary.errors > 0) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text('已绑定书库「${config.name}」，有 ${summary.errors} 本读取失败'),
+            content: Text(
+              summary.added > 0
+                  ? '已导入 ${summary.added} 本，${summary.errors} 本读取失败'
+                  : '导入失败，有 ${summary.errors} 本读取失败',
+            ),
+          ),
+        );
+      } else if (summary.added > 0) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '已绑定书库「${config.name}」（$mode），导入 ${summary.added} 本 EPUB',
+            ),
           ),
         );
       } else {
         messenger.showSnackBar(
-          SnackBar(content: Text('已绑定书库「${config.name}」（$mode），当前文件夹里没有 EPUB')),
+          SnackBar(
+            content: Text(
+              '已绑定书库「${config.name}」（$mode），共 ${total} 本，书架已是最新',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(content: Text('导入书库失败：${friendlyEpubError(e)}')),
         );
       }
     } finally {
-      if (mounted) setState(() => _folderBusy = false);
+      if (progressDialogShown && !dialogClosed) {
+        closeProgressDialog();
+      }
+      if (mounted) {
+        setState(() {
+          _folderBusy = false;
+          _importDone = 0;
+          _importTotal = 0;
+        });
+      }
     }
   }
 
@@ -479,7 +689,7 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '游戏小说化 · EPUB 书架',
+                      'EPUB 小说 · 书架',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 15,
@@ -518,7 +728,9 @@ class _NovelLibraryViewState extends ConsumerState<NovelLibraryView>
                   _importing
                       ? _importLabel
                       : _folderBusy
-                      ? '读取中'
+                      ? (_importTotal > 0
+                            ? '导入中 $_importDone/$_importTotal'
+                            : '读取中')
                       : '导入书籍',
                 ),
               ),
@@ -882,4 +1094,38 @@ class _LibraryGroupCard extends StatelessWidget {
       ),
     );
   }
+}
+
+
+class _FolderImportProgress {
+  const _FolderImportProgress({
+    required this.processed,
+    required this.total,
+    required this.currentName,
+    this.cancelling = false,
+    this.finished = false,
+  });
+
+  final int processed;
+  final int total;
+  final String currentName;
+  final bool cancelling;
+  final bool finished;
+
+  double get fraction =>
+      total <= 0 ? 0 : (processed / total).clamp(0.0, 1.0);
+
+  _FolderImportProgress copyWith({
+    int? processed,
+    int? total,
+    String? currentName,
+    bool? cancelling,
+    bool? finished,
+  }) => _FolderImportProgress(
+    processed: processed ?? this.processed,
+    total: total ?? this.total,
+    currentName: currentName ?? this.currentName,
+    cancelling: cancelling ?? this.cancelling,
+    finished: finished ?? this.finished,
+  );
 }

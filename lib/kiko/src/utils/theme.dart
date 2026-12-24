@@ -1,10 +1,22 @@
 import 'dart:io';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import '../providers/theme_provider.dart';
 
 class AppTheme {
-  // iOS 使用 Cupertino 转场以支持侧滑返回
-  static const _pageTransitionsTheme = PageTransitionsTheme();
+  // iOS 使用 Cupertino 转场（带系统级从左边缘右滑返回手势）。
+  // 显式指定平台映射，避免不同 Flutter 版本默认 PageTransitionsTheme
+  // 在 iOS 上回退成无侧滑返回的淡入转场。
+  static const _pageTransitionsTheme = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: ZoomPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+      TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+      TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+    },
+  );
 
   /// Apple 平台对应语言的原生 CJK 字体。
   ///

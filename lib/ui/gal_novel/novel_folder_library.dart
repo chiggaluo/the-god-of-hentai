@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -301,7 +302,9 @@ class NovelFolderLibraryService {
     required NovelLibrary library,
     required List<NovelBook> existingBooks,
     bool copyNew = false,
-    void Function(NovelBook book)? onAdded,
+    FutureOr<void> Function(NovelBook book)? onAdded,
+    void Function(int processed, int total, String currentPath)? onProgress,
+    bool Function()? shouldCancel,
   }) async {
     final added = <NovelBook>[];
     final updated = <NovelBook>[];
@@ -340,16 +343,22 @@ class NovelFolderLibraryService {
     }
 
     final files = await listEpubFiles(folderPath);
+    final total = files.length;
+    onProgress?.call(0, total, '');
     final shouldCopy = copyNew || !library.inPlace;
-    for (final file in files) {
+    for (var index = 0; index < files.length; index++) {
+      if (shouldCancel?.call() ?? false) break;
+      final file = files[index];
       final sourcePath = normalizePath(file.path);
       final key = pathKey(sourcePath);
       final relative = relativeFromFolder(folderPath, sourcePath);
       final relKey =
           relative.isEmpty ? '' : NovelFolderLibraryService.relativeKey(relative);
+      void reportProgress() => onProgress?.call(index + 1, total, sourcePath);
       if (library.hiddenSourceKeys.contains(key) ||
           (relKey.isNotEmpty &&
               library.hiddenSourceKeys.contains('rel:$relKey'))) {
+        reportProgress();
         continue;
       }
 
@@ -376,6 +385,8 @@ class NovelFolderLibraryService {
         }
         if (relKey.isNotEmpty) knownByRelative[relKey] = existing;
         knownBySource[key] = existing;
+        reportProgress();
+        if (index % 25 == 0) await Future<void>.delayed(Duration.zero);
         continue;
       }
 
@@ -403,7 +414,11 @@ class NovelFolderLibraryService {
             inPlace: false,
           );
           added.add(book);
-          onAdded?.call(book);
+          try {
+            await onAdded?.call(book);
+          } catch (_) {
+            // 单本入库回调失败不影响继续扫描，最终仍会由调用方批量补写。
+          }
         } else {
           final meta = await EpubService.inspectImportedBook(
             bookId: id,
@@ -423,7 +438,11 @@ class NovelFolderLibraryService {
             inPlace: true,
           );
           added.add(book);
-          onAdded?.call(book);
+          try {
+            await onAdded?.call(book);
+          } catch (_) {
+            // 单本入库回调失败不影响继续扫描。
+          }
         }
         knownBySource[key] = added.last;
         if (relKey.isNotEmpty) knownByRelative[relKey] = added.last;
@@ -432,6 +451,9 @@ class NovelFolderLibraryService {
         // 失败时清掉可能残留的封面 / 半成品副本；不会删外部原文件。
         await cleanupNovelBookFiles(id);
       }
+      reportProgress();
+      // 大批量扫描时主动让出事件循环，避免 UI 长时间没有响应。
+      if (index % 10 == 0) await Future<void>.delayed(Duration.zero);
     }
     return NovelFolderScanResult(
       added: added,

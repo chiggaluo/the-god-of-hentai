@@ -31,6 +31,8 @@ import '../gal_novel/novel_store.dart';
 import '../jav/jav_settings_screen.dart';
 import '../jav/jav_store.dart';
 import '../settings/favorites_transfer_service.dart';
+import '../theme/global_glass_theme.dart';
+import '../theme/readable_backdrop.dart';
 import '../video/video_module.dart';
 import '../western/western_settings_screen.dart';
 import '../western/western_store.dart';
@@ -77,9 +79,20 @@ class _ModuleSpec {
 
 const _modules = <_ModuleSpec>[
   _ModuleSpec(
+    label: '小说',
+    en: 'NOVEL',
+    index: '01',
+    icon: Icons.menu_book_outlined,
+    selectedIcon: Icons.menu_book_rounded,
+    accent: Color(0xFFB9C6FF),
+    accentSoft: Color(0xFF44548F),
+    headline: '把故事放进书架',
+    subline: 'EPUB 小说书架：单本导入、文件夹原位书库、阅读进度与批注集中管理。',
+  ),
+  _ModuleSpec(
     label: '音频',
     en: 'AUDIO',
-    index: '01',
+    index: '02',
     icon: Icons.headphones_outlined,
     selectedIcon: Icons.headphones_rounded,
     accent: Color(0xFF6DF2D2),
@@ -90,7 +103,7 @@ const _modules = <_ModuleSpec>[
   _ModuleSpec(
     label: '漫画',
     en: 'MANGA',
-    index: '02',
+    index: '03',
     icon: Icons.auto_stories_outlined,
     selectedIcon: Icons.auto_stories_rounded,
     accent: Color(0xFFD1A2FF),
@@ -101,7 +114,7 @@ const _modules = <_ModuleSpec>[
   _ModuleSpec(
     label: '视频',
     en: 'VIDEO',
-    index: '03',
+    index: '04',
     icon: Icons.movie_outlined,
     selectedIcon: Icons.movie_rounded,
     accent: Color(0xFFFF8A7A),
@@ -110,20 +123,20 @@ const _modules = <_ModuleSpec>[
     subline: '片源（里番与 3D）、Dick Drainer、JAVDB、JAVLib 统一整合，保留片源管理、收藏、搜索与内置播放。',
   ),
   _ModuleSpec(
-    label: 'gal和小说',
+    label: 'Gal',
     en: 'GALGAME',
-    index: '04',
+    index: '05',
     icon: Icons.sports_esports_outlined,
     selectedIcon: Icons.sports_esports_rounded,
     accent: Color(0xFFFFC46B),
     accentSoft: Color(0xFF8A5A1F),
     headline: '剧情与选择的乐园',
-    subline: 'DLsite 游戏资讯与 EPUB 小说：喜欢/标记、自动翻译与阅读批注，书评和摘录汇总到「我的喜欢」。',
+    subline: 'DLsite 游戏资讯与我的喜欢：喜欢/标记、游戏收藏与评分，汇总到「我的喜欢」。',
   ),
   _ModuleSpec(
     label: '我的',
     en: 'LIBRARY',
-    index: '05',
+    index: '06',
     icon: Icons.person_outline_rounded,
     selectedIcon: Icons.person_rounded,
     accent: Color(0xFFD8DEEA),
@@ -137,7 +150,7 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview>
     with WidgetsBindingObserver {
   late int _index;
   late final Set<int> _visitedModules = {_index};
-  static const _lastModuleIndex = 4;
+  static const _lastModuleIndex = 5;
 
   @override
   void initState() {
@@ -212,14 +225,7 @@ class _UnifiedShellPreviewState extends State<UnifiedShellPreview>
         backgroundColor: const Color(0xFF070B14),
         body: Stack(
           children: [
-            Positioned.fill(
-              child: Consumer(
-                builder: (context, ref, _) {
-                  final customBg = ref.watch(customBackgroundProvider);
-                  return _BackgroundLayer(customBackgroundBytes: customBg);
-                },
-              ),
-            ),
+            const Positioned.fill(child: _BackgroundLayer()),
             Positioned.fill(
               child: SafeArea(
                 bottom: false,
@@ -289,22 +295,22 @@ class _PersistentModuleStack extends StatelessWidget {
 }
 
 ThemeData _unifiedPreviewTheme(ThemeData base) {
-  final text = base.textTheme.apply(
-    fontFamilyFallback: const [
-      'Microsoft YaHei',
-      'PingFang SC',
-      'Noto Sans CJK SC',
-      'sans-serif',
-    ],
-    bodyColor: const Color(0xFFF4F7FB),
-    displayColor: const Color(0xFFF4F7FB),
+  final text = applyReadableTextTheme(
+    base.textTheme.apply(
+      fontFamilyFallback: const [
+        'Microsoft YaHei',
+        'PingFang SC',
+        'Noto Sans CJK SC',
+        'sans-serif',
+      ],
+    ),
   );
   return base.copyWith(
     scaffoldBackgroundColor: const Color(0xFF070B14),
     colorScheme: base.colorScheme.copyWith(
       surface: const Color(0xFF070B14),
-      onSurface: const Color(0xFFF4F7FB),
-      onSurfaceVariant: const Color(0xFF9AA8BA),
+      onSurface: kReadableTextColor,
+      onSurfaceVariant: kReadableSecondaryTextColor,
       primary: const Color(0xFFB9C6FF),
       surfaceContainer: const Color(0xFF111827),
       surfaceContainerLowest: const Color(0xFF0B111C),
@@ -315,7 +321,7 @@ ThemeData _unifiedPreviewTheme(ThemeData base) {
 }
 
 // ---------------------------------------------------------------------------
-// 底部导航：音频 / 漫画 / 视频 / Gal / 我的 / 清晰·模糊 合并为同一个胶囊
+// 底部导航：小说 / 音频 / 漫画 / 视频 / Gal / 我的 / 清晰·模糊 合并为同一个胶囊
 // ---------------------------------------------------------------------------
 
 class _UnifiedBottomBar extends StatelessWidget {
@@ -346,7 +352,7 @@ class _UnifiedBottomBar extends StatelessWidget {
   }
 }
 
-/// 6 个按键共用同一块液态玻璃胶囊，固定在屏幕底部（二级页面由
+/// 一级板块按键与清晰/模糊按键共用同一块液态玻璃胶囊，固定在屏幕底部（二级页面由
 /// [UnifiedFloatingCapsuleOverlay] 复用同一组件）。
 class _UnifiedDockCapsule extends StatelessWidget {
   const _UnifiedDockCapsule({
@@ -361,13 +367,13 @@ class _UnifiedDockCapsule extends StatelessWidget {
 
   static const _height = 64.0;
   static const _inset = 4.0;
-  static const _count = 6;
 
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final itemWidth = screenWidth >= 720 ? 68.0 : 58.0;
-    final totalWidth = _count * itemWidth + _inset * 2;
+    final count = _modules.length + 1;
+    final totalWidth = count * itemWidth + _inset * 2;
     final safe = SafeModeScope.enabledOf(context);
     return FittedBox(
       fit: BoxFit.scaleDown,
@@ -376,8 +382,8 @@ class _UnifiedDockCapsule extends StatelessWidget {
         height: _height,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final pitch = (constraints.maxWidth - _inset * 2) / _count;
-            final hasSelection = selectedIndex >= 0 && selectedIndex < 5;
+            final pitch = (constraints.maxWidth - _inset * 2) / count;
+            final hasSelection = selectedIndex >= 0 && selectedIndex < _modules.length;
             final selection = hasSelection
                 ? Rect.fromLTWH(
                     _inset + selectedIndex * pitch + 2,
@@ -399,33 +405,23 @@ class _UnifiedDockCapsule extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: _inset),
                 child: Row(
                   children: [
-                    for (var i = 0; i < 4; i++)
+                    for (var i = 0; i < _modules.length; i++)
                       Expanded(
                         child: _UnifiedDockItem(
                           key: ValueKey('unified-nav-${_modules[i].en}'),
                           icon: _modules[i].icon,
                           selectedIcon: _modules[i].selectedIcon,
-                          label: i == 3 ? 'Gal' : _modules[i].label,
+                          label: _modules[i].label,
                           selected: selectedIndex == i,
                           accent: _modules[i].accent,
+                          showDot: i == _modules.length - 1,
+                          tooltip: i == _modules.length - 1
+                              ? '我的 · 账号与本地收藏'
+                              : null,
                           onTap: () => onSelected(i),
                           onDoubleTap: onItemDoubleTap,
                         ),
                       ),
-                    Expanded(
-                      child: _UnifiedDockItem(
-                        key: const ValueKey('unified-nav-MY'),
-                        icon: Icons.person_outline_rounded,
-                        selectedIcon: Icons.person_rounded,
-                        label: '我的',
-                        selected: selectedIndex == 4,
-                        accent: _modules.last.accent,
-                        showDot: true,
-                        tooltip: '我的 · 账号与本地收藏',
-                        onTap: () => onSelected(4),
-                        onDoubleTap: onItemDoubleTap,
-                      ),
-                    ),
                     Expanded(
                       child: _UnifiedSafeModeDockItem(
                         safe: safe,
@@ -1023,13 +1019,14 @@ class _ModuleBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 音频、漫画、视频、gal和小说直接使用真实页面；「我的」是二级设置入口。
+    // 小说、音频、漫画、视频、Gal 直接使用真实页面；「我的」是二级设置入口。
     final Widget content = switch (index) {
-      0 => const KikoAudioModule(),
-      1 => const MangaModule(),
-      2 => const VideoModule(),
-      3 => const GalNovelModule(),
-      4 => const _GlobalMineHub(),
+      0 => const NovelModule(),
+      1 => const KikoAudioModule(),
+      2 => const MangaModule(),
+      3 => const VideoModule(),
+      4 => const GalNovelModule(),
+      5 => const _GlobalMineHub(),
       _ => LayoutBuilder(
         builder: (context, box) {
           final width = box.maxWidth;
@@ -3495,7 +3492,7 @@ class _GlobalMineHubState extends ConsumerState<_GlobalMineHub> {
                   ),
                   const SizedBox(height: 26),
                   const _MineSectionLabel(
-                    label: 'gal和小说模块',
+                    label: '小说与 Gal 模块',
                     accent: Color(0xFFFFC46B),
                   ),
                   const SizedBox(height: 10),
@@ -5522,21 +5519,12 @@ class _PlaylistPanel extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _BackgroundLayer extends StatelessWidget {
-  const _BackgroundLayer({this.customBackgroundBytes});
-
-  final Uint8List? customBackgroundBytes;
+  const _BackgroundLayer();
 
   @override
   Widget build(BuildContext context) {
-    final customBg = customBackgroundBytes;
-    if (customBg == null) {
-      return const ColoredBox(color: Color(0xFF070B14));
-    }
-    return Image.memory(
-      customBg,
-      fit: BoxFit.cover,
-      gaplessPlayback: true,
-      filterQuality: FilterQuality.high,
+    return const ReadableBackground(
+      fallback: ColoredBox(color: Color(0xFF070B14)),
     );
   }
 }

@@ -8,9 +8,25 @@ import 'my_likes_view.dart';
 import 'novel_library_view.dart';
 import 'novel_reader_screen.dart';
 
-/// 第四个板块：「gal 和小说」。
+/// 顶级板块「EPUB 小说」：独立书架页面。
+class NovelModule extends StatelessWidget {
+  const NovelModule({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(top: 12),
+      child: UnifiedCapsuleRefreshScope(
+        active: true,
+        child: NovelLibraryView(),
+      ),
+    );
+  }
+}
+
+/// 顶级板块「Gal」。
 ///
-/// 二级导航「游戏资讯 / 我的喜欢 / 小说」以浮动胶囊显示在全局底部大胶囊
+/// 二级导航「游戏资讯 / 我的喜欢」以浮动胶囊显示在全局底部大胶囊
 /// 正上方，内容区域占满整屏宽度。
 class GalNovelModule extends ConsumerStatefulWidget {
   const GalNovelModule({super.key});
@@ -32,11 +48,6 @@ class _GalNovelModuleState extends ConsumerState<GalNovelModule> {
       icon: Icons.favorite_border_rounded,
       selectedIcon: Icons.favorite_rounded,
       label: '我的喜欢',
-    ),
-    (
-      icon: Icons.menu_book_outlined,
-      selectedIcon: Icons.menu_book_rounded,
-      label: '小说',
     ),
   ];
 
@@ -76,10 +87,6 @@ class _GalNovelModuleState extends ConsumerState<GalNovelModule> {
               child: MyLikesView(
                 onOpenBook: (book) => openNovelReader(context, book),
               ),
-            ),
-            UnifiedCapsuleRefreshScope(
-              active: _leftIndex == 2,
-              child: const NovelLibraryView(),
             ),
           ],
         ),

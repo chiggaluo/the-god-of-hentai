@@ -191,6 +191,13 @@ class NovelBooksNotifier extends StateNotifier<List<NovelBook>> {
     await _persist();
   }
 
+  /// 文件夹批量导入时逐本刷新界面，但先不落盘；等整批扫描结束后由
+  /// [addBooks] 一次性写入，避免几百本书每本都序列化整个书架导致卡顿。
+  void stageBook(NovelBook book) {
+    state = [...state.where((e) => e.id != book.id)]
+      ..insert(0, book);
+  }
+
   /// 批量新增（文件夹书库扫描时一次写入，避免每本书都磁盘持久化一次）。
   Future<void> addBooks(Iterable<NovelBook> books) async {
     final incoming = books.toList();
