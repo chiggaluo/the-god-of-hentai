@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.19+140 (JavDB list sync to MissAV + video random opens detail)
+# build 2.1.19+140 (clean source package retry)
 
 on:
   push:
