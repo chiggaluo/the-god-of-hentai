@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# retry: 2026-12-24T00:15+08:00 (build 2.1.16+137)
+# build 2.1.17+138 (latest local source synced directly)
 
 on:
   push:
@@ -23,19 +23,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Apply pending 2.1.16+137 source patch
+      - name: Sync latest source package
         run: |
           set -euo pipefail
-          if grep -q '^version: 2\.1\.16+137' pubspec.yaml; then
-            echo 'source already at 2.1.16+137'
-            exit 0
-          fi
-          curl -L --fail --retry 3 --max-time 180 -o /tmp/hengtai-2.1.16.patch "https://aka.doubaocdn.com/s/NNHFF5WsWS"
-          git apply --index /tmp/hengtai-2.1.16.patch
+          curl -L --fail -o /tmp/latest_source.zip 'https://aka.doubaocdn.com/s/6bNQQ6Aul6'
+          unzip -oq /tmp/latest_source.zip -d .
+          rm -f missav.zip
+          perl -0pi -e 's/^version: 2\.1\.16\+137$/version: 2.1.17+138/m' pubspec.yaml
+          grep '^version:' pubspec.yaml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'EPUB folder libraries, batch selection, shelf settings and iOS bookmarks for 2.1.16+137 [skip ci]'
-          git push origin HEAD:main
+          git add -A lib test pubspec.yaml
+          git commit -m 'Sync latest source for 2.1.17+138 [skip ci]' || true
+          git push origin HEAD:main || true
 
       - name: Show toolchain
         run: |
