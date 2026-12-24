@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.19+140 (clean source package retry)
+# build 2.1.20+141 (rescue stuck EPUB external folders)
 
 on:
   push:
@@ -23,17 +23,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Sync latest source package
+      - name: Sync rescue source package
         run: |
           set -euo pipefail
-          curl -L --fail -o /tmp/latest_source.zip 'https://aka.doubaocdn.com/s/4MuUvq1WQG'
-          unzip -oq /tmp/latest_source.zip -d .
-          rm -f missav.zip
+          curl -L --fail -o /tmp/rescue_source.zip 'https://aka.doubaocdn.com/s/8cHyJI0x6G'
+          unzip -oq /tmp/rescue_source.zip -d .
           grep '^version:' pubspec.yaml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A lib test ios pubspec.yaml
-          git commit -m 'Sync latest source for 2.1.19+140 [skip ci]' || true
+          git commit -m 'Sync rescue source for 2.1.20+141 [skip ci]' || true
           git push origin HEAD:main || true
 
       - name: Show toolchain
