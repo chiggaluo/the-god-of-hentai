@@ -750,35 +750,52 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     final controller = TextEditingController(text: initial);
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF121821),
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 5,
-          minLines: 3,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: '写下这一段的笔记、摘要或想法…',
-            hintStyle: TextStyle(color: Colors.white38),
-            border: OutlineInputBorder(),
+      builder: (ctx) {
+        void closeAndSave() => Navigator.of(ctx).pop(controller.text.trim());
+        return AlertDialog(
+          backgroundColor: const Color(0xFF121821),
+          titlePadding: const EdgeInsets.fromLTRB(24, 18, 12, 0),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(title, style: const TextStyle(color: Colors.white)),
+              ),
+              IconButton(
+                tooltip: '关闭并保存',
+                onPressed: closeAndSave,
+                icon: const Icon(Icons.close_rounded, color: Colors.white70),
+              ),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 5,
+                minLines: 3,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  hintText: '写下这一段的笔记、摘要或想法…',
+                  hintStyle: TextStyle(color: Colors.white38),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '关闭窗口时自动保存',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+        );
+      },
     );
+    final draft = controller.text.trim();
     controller.dispose();
-    return result ?? '';
+    return result ?? draft;
   }
 
   Future<void> _openAnnotationById(String id) async {
@@ -871,6 +888,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     } else if (action == 'edit') {
       final note = await _askForNote(title: '编辑笔记', initial: ann.note);
       if (!mounted) return;
+      if (note == ann.note) return;
       await ref
           .read(novelAnnotationsProvider.notifier)
           .update(

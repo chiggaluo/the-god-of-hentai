@@ -122,6 +122,69 @@ body {
   transform: translateY(0);
   opacity: 1;
 }
+#sticky-prev #sticky-prev-toggle {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1f2937;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#sticky-prev:not(.visible) #sticky-prev-toggle { pointer-events: none; }
+#sticky-prev #sticky-prev-toggle svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+  transition: transform 0.18s ease;
+  transform: rotate(180deg);
+}
+#sticky-prev.collapsed {
+  left: auto;
+  right: calc(10px + var(--reader-safe-right, 0px));
+  top: calc(8px + var(--reader-safe-top, 0px));
+  width: auto;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: translateY(-16px);
+}
+#sticky-prev.collapsed.visible {
+  transform: translateY(0);
+  opacity: 1;
+}
+#sticky-prev.collapsed #sticky-prev-img,
+#sticky-prev.collapsed #sticky-prev-stack { display: none; }
+#sticky-prev.collapsed #sticky-prev-toggle {
+  position: static;
+  height: 34px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.96);
+}
+#sticky-prev.collapsed #sticky-prev-toggle svg { transform: rotate(0deg); }
 #sticky-prev #sticky-prev-img {
   display: block;
   max-width: 100%;
@@ -355,6 +418,9 @@ const String kNovelReaderJs = r'''
   var stickyEl = document.getElementById('sticky-prev');
   var stickyImg = document.getElementById('sticky-prev-img');
   var stickyStack = document.getElementById('sticky-prev-stack');
+  var stickyToggle = document.getElementById('sticky-prev-toggle');
+  var stickyToggleLabel = document.getElementById('sticky-prev-toggle-label');
+  var stickyCollapsed = false;
   var pinnedGroup = null;
   var stickyGroups = null;
   var stickyDirty = true;
@@ -1987,6 +2053,43 @@ const String kNovelReaderJs = r'''
       stickyStack.appendChild(img);
     }
     return stickyStack.childNodes.length > 0;
+  }
+
+  function applyStickyCollapsed() {
+    if (!stickyEl) return;
+    stickyEl.classList.toggle('collapsed', stickyCollapsed);
+    if (!stickyToggle) return;
+    var label = stickyCollapsed ? '展开图片' : '收起图片';
+    if (stickyToggleLabel) stickyToggleLabel.textContent = label;
+    stickyToggle.setAttribute('aria-label', label);
+    stickyToggle.setAttribute('title', label);
+    stickyToggle.setAttribute('aria-expanded', stickyCollapsed ? 'false' : 'true');
+  }
+
+  function toggleStickyCollapsed() {
+    stickyCollapsed = !stickyCollapsed;
+    applyStickyCollapsed();
+    if (!stickyEl) return;
+    if (pinnedGroup) {
+      stickyEl.classList.add('visible');
+      if (!stickyCollapsed) {
+        // 收起时面板缩成按钮大小；展开后按完整面板重新排版多图层。
+        var current = pinnedGroup;
+        pinnedGroup = null;
+        showStickyGroup(current);
+      }
+    }
+  }
+
+  if (stickyToggle) {
+    stickyToggle.addEventListener('click', function (ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      toggleStickyCollapsed();
+    });
+    applyStickyCollapsed();
   }
 
   function showStickyGroup(group) {

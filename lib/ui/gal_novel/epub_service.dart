@@ -716,7 +716,7 @@ class EpubService {
       ..write(chapterHtml)
       ..writeln('</div>')
       ..writeln(
-        '<div id="sticky-prev"><div id="sticky-prev-stack"></div><img id="sticky-prev-img" alt=""></div>',
+        '<div id="sticky-prev"><div id="sticky-prev-stack"></div><img id="sticky-prev-img" alt=""><button id="sticky-prev-toggle" type="button" aria-label="收起图片" title="收起图片" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg><span id="sticky-prev-toggle-label">收起图片</span></button></div>',
       )
       ..writeln('<script>$kNovelReaderJs</script>')
       ..writeln('</body>')

@@ -255,40 +255,61 @@ class _NovelBookEditorScreenState
     final controller = TextEditingController(text: ann.note);
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF121821),
-        title: const Text('编辑笔记', style: TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 6,
-          minLines: 3,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: '写下这段文字对应的笔记、总结或想法…',
-            hintStyle: TextStyle(color: Colors.white38),
-            border: OutlineInputBorder(),
+      builder: (ctx) {
+        void closeAndSave() => Navigator.of(ctx).pop(controller.text.trim());
+        return AlertDialog(
+          backgroundColor: const Color(0xFF121821),
+          titlePadding: const EdgeInsets.fromLTRB(24, 18, 12, 0),
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '编辑笔记',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              IconButton(
+                tooltip: '关闭并保存',
+                onPressed: closeAndSave,
+                icon: const Icon(Icons.close_rounded, color: Colors.white70),
+              ),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 6,
+                minLines: 3,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  hintText: '写下这段文字对应的笔记、总结或想法…',
+                  hintStyle: TextStyle(color: Colors.white38),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '关闭窗口时自动保存',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+        );
+      },
     );
+    final nextNote = (result ?? controller.text).trim();
     controller.dispose();
-    if (result == null || !mounted) return;
+    if (!mounted) return;
+    if (nextNote == ann.note.trim()) return;
     await ref
         .read(novelAnnotationsProvider.notifier)
-        .update(ann.copyWith(note: result));
+        .update(ann.copyWith(note: nextNote));
     if (!mounted) return;
-    _snack(result.isEmpty ? '已清空该条笔记' : '笔记已保存');
+    _snack(nextNote.isEmpty ? '已清空该条笔记' : '笔记已自动保存');
   }
 
   Future<void> _deleteAnnotation(NovelAnnotation ann) async {
