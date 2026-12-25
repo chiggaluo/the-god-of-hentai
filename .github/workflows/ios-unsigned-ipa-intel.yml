@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.23+144 (EPUB selection toolbar + auto-save)
+# build 2.1.24+145 (ASMR One login failover + ExHentai cookie login fixes)
 
 on:
   push:
@@ -27,14 +27,26 @@ jobs:
         run: |
           set -euo pipefail
           if grep -q '^version: 2\.1\.23+144' pubspec.yaml; then
-            echo 'source patch already applied'
+            echo '2.1.23 patch already applied'
           else
             base64 -D -i .ci-source-2.1.23.patch.b64 | gunzip > /tmp/source.patch
             git apply --check /tmp/source.patch
             git apply /tmp/source.patch
           fi
+
+      - name: Apply source patch 2.1.24+145
+        run: |
+          set -euo pipefail
+          if grep -q '^version: 2\.1\.24+145' pubspec.yaml; then
+            echo '2.1.24 patch already applied'
+          else
+            base64 -D -i .ci-source-2.1.24.patch.b64 | gunzip > /tmp/source-2.1.24.patch
+            git apply --check /tmp/source-2.1.24.patch
+            git apply /tmp/source-2.1.24.patch
+          fi
           grep '^version:' pubspec.yaml
-          grep -n "onSelectionCleared" lib/ui/gal_novel/novel_reader_screen.dart | head -n 2
+          grep -n "_tryValidateTokenOnOfficialHosts" lib/kiko/src/providers/auth_provider.dart | head -n 2
+          grep -n "_loginFromManualCookie" lib/manga/manga_settings_screen.dart | head -n 2
 
       - name: Show toolchain
         run: |
