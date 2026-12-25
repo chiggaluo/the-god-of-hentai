@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.24+145 (ASMR One login failover + ExHentai cookie login fixes)
+# build 2.1.25+146 (remove manga entry, full JAVDB lists, direct cross-source details)
 
 on:
   push:
@@ -47,6 +47,24 @@ jobs:
           grep '^version:' pubspec.yaml
           grep -n "_tryValidateTokenOnOfficialHosts" lib/kiko/src/providers/auth_provider.dart | head -n 2
           grep -n "_loginFromManualCookie" lib/manga/manga_settings_screen.dart | head -n 2
+
+      - name: Apply source patch 2.1.25+146
+        env:
+          PATCH_URL: https://aka.doubaocdn.com/s/SGvSf8BzBZ
+          PATCH_SHA256: bd73600e01514a61dc473637157d103379a2d65ce5d11c3767bbbd1ce327bff0
+        run: |
+          set -euo pipefail
+          if grep -q '^version: 2\.1\.25+146' pubspec.yaml; then
+            echo '2.1.25 patch already applied'
+          else
+            curl -L --fail --silent --show-error "$PATCH_URL" -o /tmp/source-2.1.25.patch.gz
+            actual_sha="$(shasum -a 256 /tmp/source-2.1.25.patch.gz | awk '{print $1}')"
+            test "$actual_sha" = "$PATCH_SHA256"
+            gunzip -c /tmp/source-2.1.25.patch.gz > /tmp/source-2.1.25.patch
+            git apply --check /tmp/source-2.1.25.patch
+            git apply /tmp/source-2.1.25.patch
+          fi
+          grep '^version:' pubspec.yaml
 
       - name: Show toolchain
         run: |
