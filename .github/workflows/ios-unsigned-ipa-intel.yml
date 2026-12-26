@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.29+150 (custom EPUB selection menu with copy/dictionary/translate/highlight)
+# build 2.1.30+151 (remove EPUB Writing Tools menu and show selection toolbar immediately)
 
 on:
   push:
@@ -48,21 +48,21 @@ jobs:
           grep -n "_tryValidateTokenOnOfficialHosts" lib/kiko/src/providers/auth_provider.dart | head -n 2
           grep -n "_loginFromManualCookie" lib/manga/manga_settings_screen.dart | head -n 2
 
-      - name: Apply source patch 2.1.29+150
+      - name: Apply source patch 2.1.30+151
         env:
-          PATCH_URL: https://aka.doubaocdn.com/s/WQCmL5tyVq
-          PATCH_SHA256: cebef7dc7ce36e6eb80610c62c2631d0f39f9b91b5542df7f1bae1e988fe46c6
+          PATCH_URL: https://aka.doubaocdn.com/s/oDYDbtJ8gX
+          PATCH_SHA256: edc16ca5ead79c4ab730d57af82a887344a01944098a22b1681630a0f340bd39
         run: |
           set -euo pipefail
-          if grep -q '^version: 2\.1\.29+150' pubspec.yaml; then
-            echo '2.1.29 patch already applied'
+          if grep -q '^version: 2\.1\.30+151' pubspec.yaml; then
+            echo '2.1.30 patch already applied'
           else
-            curl -L --fail --silent --show-error "$PATCH_URL" -o /tmp/source-2.1.29.patch.gz
-            actual_sha="$(shasum -a 256 /tmp/source-2.1.29.patch.gz | awk '{print $1}')"
+            curl -L --fail --silent --show-error "$PATCH_URL" -o /tmp/source-2.1.30.patch.gz
+            actual_sha="$(shasum -a 256 /tmp/source-2.1.30.patch.gz | awk '{print $1}')"
             test "$actual_sha" = "$PATCH_SHA256"
-            gunzip -c /tmp/source-2.1.29.patch.gz > /tmp/source-2.1.29.patch
-            git apply --check /tmp/source-2.1.29.patch
-            git apply /tmp/source-2.1.29.patch
+            gunzip -c /tmp/source-2.1.30.patch.gz > /tmp/source-2.1.30.patch
+            git apply --check /tmp/source-2.1.30.patch
+            git apply /tmp/source-2.1.30.patch
           fi
           grep '^version:' pubspec.yaml
 
