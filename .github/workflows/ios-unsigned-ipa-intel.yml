@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.30+154 retry (compact EPUB toolbar and suppress reader edit menu)
+# build 2.1.30+154 retry 3 (download intact compact-toolbar patch)
 
 on:
   push:
@@ -92,14 +92,32 @@ jobs:
           grep -q 'hentait_copyWithZone' ios/Runner/AppDelegate.swift
 
       - name: Apply source patch 2.1.30+154 incremental
+        env:
+          PATCH_URL: https://aka.doubaocdn.com/s/wbIT22c5eW
+          PATCH_SHA256: 7a62cb14ae33aa2528a6a06d3640591d5b13e8be2ea837837a64a56309649ec8
         run: |
           set -euo pipefail
           if grep -q '^version: 2\.1\.30+154' pubspec.yaml; then
             echo '2.1.30+154 patch already applied'
           else
-            base64 -D -i '.ci-source-2.1.30+154-incr.patch.b64' | gunzip > /tmp/source-2.1.30-154-incr.patch
-            git apply --check /tmp/source-2.1.30-154-incr.patch
-            git apply /tmp/source-2.1.30-154-incr.patch
+            download_ok=0
+            for attempt in 1 2 3; do
+              echo "Downloading 154 patch, attempt $attempt"
+              if curl -L --fail --silent --show-error --connect-timeout 20 --max-time 120 "$PATCH_URL" -o /tmp/source-2.1.30-154.patch.gz \
+                && [ -s /tmp/source-2.1.30-154.patch.gz ]; then
+                actual_sha="$(shasum -a 256 /tmp/source-2.1.30-154.patch.gz | awk '{print $1}')"
+                echo "actual_sha=$actual_sha"
+                if [ "$actual_sha" = "$PATCH_SHA256" ]; then
+                  download_ok=1
+                  break
+                fi
+              fi
+              sleep 3
+            done
+            test "$download_ok" = "1"
+            gunzip -c /tmp/source-2.1.30-154.patch.gz > /tmp/source-2.1.30-154.patch
+            git apply --check /tmp/source-2.1.30-154.patch
+            git apply /tmp/source-2.1.30-154.patch
           fi
           grep '^version:' pubspec.yaml
           grep -q 'hengtai_presentEditMenuWithConfiguration' ios/Runner/AppDelegate.swift
