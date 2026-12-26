@@ -57,11 +57,27 @@ jobs:
           if grep -q '^version: 2\.1\.30+152' pubspec.yaml; then
             echo '2.1.30 patch already applied'
           else
-            curl -L --fail --silent --show-error "$PATCH_URL" -o /tmp/source-2.1.30.patch.gz
-            actual_sha="$(shasum -a 256 /tmp/source-2.1.30.patch.gz | awk '{print $1}')"
-            test "$actual_sha" = "$PATCH_SHA256"
+            download_ok=0
+            for attempt in 1 2 3 4 5; do
+              echo "Downloading 152 patch, attempt $attempt"
+              if curl -L --fail --silent --show-error --retry 2 "$PATCH_URL" -o /tmp/source-2.1.30.patch.gz \
+                && [ -s /tmp/source-2.1.30.patch.gz ]; then
+                actual_sha="$(shasum -a 256 /tmp/source-2.1.30.patch.gz | awk '{print $1}')"
+                echo "actual_sha=$actual_sha"
+                if [ "$actual_sha" = "$PATCH_SHA256" ]; then
+                  download_ok=1
+                  break
+                fi
+              fi
+              sleep 5
+            done
+            test "$download_ok" = "1"
             gunzip -c /tmp/source-2.1.30.patch.gz > /tmp/source-2.1.30.patch
-            git apply --check /tmp/source-2.1.30.patch
+            if ! git apply --check /tmp/source-2.1.30.patch; then
+              echo '::error::152 patch apply check failed'
+              git apply --check -v /tmp/source-2.1.30.patch || true
+              exit 1
+            fi
             git apply /tmp/source-2.1.30.patch
           fi
           grep '^version:' pubspec.yaml
@@ -131,7 +147,10 @@ jobs:
           if [ -f /tmp/ci-build.log ]; then
             tail -n 700 /tmp/ci-build.log > .ci-build-failure.txt
           else
-            echo 'no build log captured' > .ci-build-failure.txt
+            {
+              echo 'No Xcode build log was captured; failure occurred before scripts/build_ios.py.'
+              echo "Run: $GITHUB_RUN_ID"
+            } > .ci-build-failure.txt
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
