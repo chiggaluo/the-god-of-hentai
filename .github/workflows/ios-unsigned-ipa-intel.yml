@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.30+152 (remove EPUB Writing Tools menu and show selection toolbar immediately)
+# build 2.1.30+153 (remove EPUB Writing Tools menu and show selection toolbar immediately)
 
 on:
   push:
@@ -48,15 +48,14 @@ jobs:
           grep -n "_tryValidateTokenOnOfficialHosts" lib/kiko/src/providers/auth_provider.dart | head -n 2
           grep -n "_loginFromManualCookie" lib/manga/manga_settings_screen.dart | head -n 2
 
-      - name: Apply source patch 2.1.30+151
-        if: ${{ !contains(env.CI_VERSION, '2.1.30+152') }}
+      - name: Apply source patch 2.1.30+151 base
         env:
           PATCH_URL: https://aka.doubaocdn.com/s/oDYDbtJ8gX
           PATCH_SHA256: edc16ca5ead79c4ab730d57af82a887344a01944098a22b1681630a0f340bd39
         run: |
           set -euo pipefail
-          if grep -q '^version: 2\.1\.30+151' pubspec.yaml; then
-            echo '2.1.30+151 patch already applied'
+          if grep -qE '^version: 2\.1\.30\+(151|152|153)' pubspec.yaml; then
+            echo '151+ patch already applied'
           else
             download_ok=0
             for attempt in 1 2 3; do
@@ -79,18 +78,18 @@ jobs:
           fi
           grep '^version:' pubspec.yaml
 
-      - name: Apply source patch 2.1.30+152 incremental
+      - name: Apply source patch 2.1.30+153 incremental
         run: |
           set -euo pipefail
-          if grep -q '^version: 2\.1\.30+152' pubspec.yaml; then
-            echo '2.1.30+152 patch already applied'
+          if grep -q '^version: 2\.1\.30+153' pubspec.yaml; then
+            echo '2.1.30+153 patch already applied'
           else
-            base64 -D -i '.ci-source-2.1.30+152-incr.patch.b64' | gunzip > /tmp/source-2.1.30-152-incr.patch
-            git apply --check /tmp/source-2.1.30-152-incr.patch
-            git apply /tmp/source-2.1.30-152-incr.patch
+            base64 -D -i '.ci-source-2.1.30+153-incr.patch.b64' | gunzip > /tmp/source-2.1.30-153-incr.patch
+            git apply --check /tmp/source-2.1.30-153-incr.patch
+            git apply /tmp/source-2.1.30-153-incr.patch
           fi
           grep '^version:' pubspec.yaml
-          grep -q 'hengtai_init' ios/Runner/AppDelegate.swift
+          grep -q 'hentait_copyWithZone' ios/Runner/AppDelegate.swift
 
       - name: Show toolchain
         run: |
