@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.30+153 (remove EPUB Writing Tools menu and show selection toolbar immediately)
+# build 2.1.30+154 (compact EPUB selection toolbar and suppress reader edit menu)
 
 on:
   push:
@@ -90,6 +90,20 @@ jobs:
           fi
           grep '^version:' pubspec.yaml
           grep -q 'hentait_copyWithZone' ios/Runner/AppDelegate.swift
+
+      - name: Apply source patch 2.1.30+154 incremental
+        run: |
+          set -euo pipefail
+          if grep -q '^version: 2\.1\.30+154' pubspec.yaml; then
+            echo '2.1.30+154 patch already applied'
+          else
+            base64 -D -i '.ci-source-2.1.30+154-incr.patch.b64' | gunzip > /tmp/source-2.1.30-154-incr.patch
+            git apply --check /tmp/source-2.1.30-154-incr.patch
+            git apply /tmp/source-2.1.30-154-incr.patch
+          fi
+          grep '^version:' pubspec.yaml
+          grep -q 'hengtai_presentEditMenuWithConfiguration' ios/Runner/AppDelegate.swift
+          grep -q "label: '高亮'" lib/ui/gal_novel/novel_reader_screen.dart
 
       - name: Show toolchain
         run: |
