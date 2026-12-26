@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.30+151 (remove EPUB Writing Tools menu and show selection toolbar immediately)
+# build 2.1.30+152 (remove EPUB Writing Tools menu and show selection toolbar immediately)
 
 on:
   push:
@@ -48,13 +48,13 @@ jobs:
           grep -n "_tryValidateTokenOnOfficialHosts" lib/kiko/src/providers/auth_provider.dart | head -n 2
           grep -n "_loginFromManualCookie" lib/manga/manga_settings_screen.dart | head -n 2
 
-      - name: Apply source patch 2.1.30+151
+      - name: Apply source patch 2.1.30+152
         env:
-          PATCH_URL: https://aka.doubaocdn.com/s/oDYDbtJ8gX
-          PATCH_SHA256: edc16ca5ead79c4ab730d57af82a887344a01944098a22b1681630a0f340bd39
+          PATCH_URL: https://aka.doubaocdn.com/s/ijRH2lT9UG
+          PATCH_SHA256: b755c2f800e7a45d8cc7e9c8b06c5150adb47777dd3cb7bcb78502574e564276
         run: |
           set -euo pipefail
-          if grep -q '^version: 2\.1\.30+151' pubspec.yaml; then
+          if grep -q '^version: 2\.1\.30+152' pubspec.yaml; then
             echo '2.1.30 patch already applied'
           else
             curl -L --fail --silent --show-error "$PATCH_URL" -o /tmp/source-2.1.30.patch.gz
