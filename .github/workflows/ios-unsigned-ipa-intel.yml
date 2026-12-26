@@ -1,5 +1,5 @@
 name: Build iOS Unsigned IPA (intel)
-# build 2.1.30+154 (compact EPUB selection toolbar and suppress reader edit menu)
+# build 2.1.30+154 retry (compact EPUB toolbar and suppress reader edit menu)
 
 on:
   push:
